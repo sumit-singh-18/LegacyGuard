@@ -590,7 +590,10 @@ over-cap routes were worded as callers).
   framework table, not a fallback; the URLconf-cap report text says "routes of edited handlers" for a urls.py edit.
   Unverified: DRF (not installed), Django 4.2 and 6.0, backends other than sqlite and dummy, GuardBlocked through
   asgiref, streaming bodies, PUT/PATCH form encoding, Linux bubblewrap, `ci.run` end to end on Django, a Stop run with
-  skipped routes, any real Django project (D16, the user decides which and whether to clone it).
+  skipped routes. D16 real-project check (wagtail/bakerydemo, Django 6.0): `docs/validation/2026-11-d16-bakerydemo.md`;
+  it found that a root urls.py with `urlpatterns +=` gives no removed-route break and targets the first 6 rows of the
+  file (unrelated, reported verified), and that a route whose handler is outside the project reads "the handler the
+  handler". Neither is fixed yet.
 - **Fix after 7.5 (name lookups, 2026-11-29):** the first CI run timed out test 29 on every macOS job: Django's SMTP
   backend calls `socket.getfqdn()` before connecting, and the worker did not block `gethostbyaddr`, so a real reverse
   lookup ran (slow on GitHub's macOS runners; C code the per-call alarm cannot cut). `install_blocks` now answers

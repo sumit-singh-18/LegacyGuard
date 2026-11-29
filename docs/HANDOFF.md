@@ -2,7 +2,7 @@
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
-**Next task: Sprint 7.7 (`/legacyguard:characterize`), or 7.5b (DRF ViewSets; the user allowed installing `djangorestframework`).** 7.5 (Django routes) and 7.6 (contract tools) are complete; ask the user which first. See "Next (start here)" below. Run it with `/sprint-loop`
+**Next task: fix the two bugs the D16 check found (`docs/validation/2026-11-d16-bakerydemo.md`: `urlpatterns +=` turns off the urls.py checks and gives false "verified" routes; "the handler the handler" wording), then Sprint 7.7 (`/legacyguard:characterize`) or 7.5b (DRF ViewSets; the user allowed installing `djangorestframework`).** 7.5 (Django routes) and 7.6 (contract tools) are complete; ask the user which first. See "Next (start here)" below. Run it with `/sprint-loop`
 (plan first, reviewed, user decisions asked, then build and review).
 
 ## Rules the user set (keep these)
@@ -183,8 +183,7 @@ layout from a project `buf.yaml`.
 diffed through the test client (`DEBUG=False` per route run), the database blocked in every Django process ("needs a
 database"; ends a false pass under `io: stub`, but an added or removed query is now untested, not different), CSRF
 randomness seeded, urls.py edits targeting baseline rows, a static `route:django <METHOD> <path>` break. D15 (a handler
-absent in the old tree is not entered) applies to all frameworks. **Still to ask the user (D16):** which real Django
-project to validate on, and whether cloning it is allowed. Optional follow-ups: the URLconf-cap report text says
+absent in the old tree is not entered) applies to all frameworks. **D16 done** (see below). Optional follow-ups: the URLconf-cap report text says
 "routes of edited handlers" for a urls.py edit; a session-map test for skipped routes and a Stop run end to end with
 them; a test-database mode; DRF (7.5b); `Base.get` with a `super()` override in a subclass.
 
@@ -192,6 +191,14 @@ them; a test-database mode; DRF (7.5b); `Base.get` with a `super()` override in 
 (Ubuntu green): `socket.getfqdn()` from Django's SMTP backend ran a real reverse lookup, which the worker did not block.
 The worker now answers lookups about this machine locally and refuses every other name lookup; see CLAUDE.md "Fix after
 7.5". Reviewer PASS round 2.
+
+**D16 real-project check (2026-11-29, not committed code; write-up `docs/validation/2026-11-d16-bakerydemo.md`):** the user
+chose wagtail/bakerydemo and allowed the clone and installs (scratchpad only). 646 route rows in 3.05 s (1 is a project
+view; Wagtail serves pages through one catch-all), `django.setup()` 0.56 to 0.86 s, checks 0.7 to 1.5 s. None of 5 edits
+was checked. **Two bugs, not fixed:** (1) a root urls.py with `urlpatterns +=` (Django's documented DEBUG static
+pattern) makes `django_urls._urlpatterns_value` give up, so a removed route gets no static break and
+`urlconf_route_targets` runs the first 6 rows of the file (Django admin), which read "verified": a false pass;
+(2) "the handler the handler could not be traced" when a route's handler is outside the project (`diff.py` name fallback).
 
 **Flaky test seen in CI on f3a7621 (pre-existing, not fixed):** `test_warm.py::test_process_ids_agree_across_warm_children`
 failed once on ubuntu 3.13: the generated input `x=10054` equalled a live pid, so `lg_codec` masked the plain input

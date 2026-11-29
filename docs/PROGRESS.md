@@ -289,3 +289,10 @@ until the reviewer passes it. Newest entries at the bottom.
   refuses every other name lookup (patches and audit hook). Review round 1: REVISE (blocking `getfqdn` dropped every
   Django e-mail, even locmem; loopback reverse lookups still hit the real resolver); round 2: PASS. 833 passed, 2
   skipped on Python 3.12 and 3.10.
+
+- D16 (2026-11-29): Sprint 7.5 run on a real Django project, wagtail/bakerydemo at 890285b (Django 6.0.10, Wagtail 8.1).
+  The index built 646 rows (1 is a project view) in 3.05 s; `django.setup()` takes 0.56 to 0.86 s; checks take 0.7 to
+  1.5 s (warm saves about 0.4 to 0.7 s). Five edits; none checked (all untested through the database block, or
+  unrelated routes). Bug 1: `urlpatterns +=` in the root urls.py makes the parser give up, so a removed route gets no
+  break and the first 6 admin rows run and read "verified". Bug 2: "the handler the handler" for routes whose handler
+  is outside the project. Write-up: docs/validation/2026-11-d16-bakerydemo.md.

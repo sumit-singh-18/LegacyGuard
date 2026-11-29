@@ -10,6 +10,8 @@ Researcher agent, 2026-11-27, main at f3a7621 (Task 7.6 Part D on top). **Review
   - **D10:** (a) 7.5 is plain Django only; 7.5b may download `djangorestframework` (dev venvs and CI) when it starts. 7.5 downloads nothing.
   - **D1, D3-D9, D11-D14, D17:** accepted as recommended (D17 (b): test environment set up and torn down per route run only).
   - **D16:** asked after the build (which real Django project, and whether cloning it is allowed).
+- 2026-11-29, asked after the build:
+  - **D16:** wagtail/bakerydemo; cloning it and pip-installing its requirements into a throwaway scratchpad venv is allowed. Nothing from it is committed.
 - Reviewer round-4 optional items to take in the build: test 29 reads counters through `diff._run_worker(...)` (as
   `tests/test_warm.py` line 152 does), not `differ.run`; when `include()` is given a module object, record its `__name__`.
 

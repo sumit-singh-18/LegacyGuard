@@ -382,6 +382,10 @@ blocked ("needs a database") and CSRF randomness seeded; urls.py edits target th
 item left: 7.7 (`/legacyguard:characterize`). Follow-ups: 7.5b DRF ViewSets (the user allowed installing
 `djangorestframework`); a test-database mode so database views can be compared; a real Django project (D16).
 
+**D16 (2026-11-29):** 7.5 on wagtail/bakerydemo (Django 6.0): indexing and setup hold up (646 rows in 3.05 s), but no
+edit was checked, and a root urls.py with `urlpatterns +=` disables the urls.py checks and gives false "verified"
+routes. Fix that before 7.7 or 7.5b. See `docs/validation/2026-11-d16-bakerydemo.md`.
+
 **Sprint 7, open roadmap items that need no new research:** C5 contract tools (oasdiff, squawk, `makemigrations
 --check`, buf when present); D3 `/legacyguard:characterize`; C3 Django route diffing; A2 layer 3 (throwaway copy-on-write working folder); route-diff
 validation on the FastAPI and Flask apps picked in run 1's research.
