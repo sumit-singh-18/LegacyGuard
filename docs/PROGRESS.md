@@ -296,3 +296,12 @@ until the reviewer passes it. Newest entries at the bottom.
   unrelated routes). Bug 1: `urlpatterns +=` in the root urls.py makes the parser give up, so a removed route gets no
   break and the first 6 admin rows run and read "verified". Bug 2: "the handler the handler" for routes whose handler
   is outside the project. Write-up: docs/validation/2026-11-d16-bakerydemo.md.
+
+- Fix after 7.5, URLconf reading (2026-11-29): plan docs/research/2026-11-sprint7-5-fix-urlconf-plan.md (plan review
+  REVISE x4, round-4 test-spec corrections folded in by user choice; user decisions (a) for D1-D13). `urlpatterns +=`
+  and friends are read; opaque additions make the list partial; conditions are part of an entry; DEBUG-only rows are
+  skipped; one shared `claim_rows`; whole-file and unclaimed-row targets can never read verified; removing the
+  `urlpatterns` binding removes every route; "the handler the handler" gone; the warm baseline server no longer warms
+  a DEBUG-dependent URLconf (fixes a false DIFFERENT on DEBUG-only routes). Build review REVISE round 1 (step-1 path
+  check, D10 gate and claim step 4 not pinned), PASS round 2. 851 passed, 11 skipped on 3.12 and 3.10. D16 rerun:
+  renaming or removing a real route now targets that route only and files its break.

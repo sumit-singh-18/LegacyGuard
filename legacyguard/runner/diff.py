@@ -69,6 +69,11 @@ class Target:
     # result's reason (the path read from a decorator may lack a router or blueprint prefix).
     old_handler: dict = field(default_factory=dict)
     route_note: str = ""
+    # Sprint 7.5 fix, routes from a URLconf edit: why the route was picked when no readable entry the edit changed serves
+    # it ("unclaimed": an opaque part of urlpatterns changed; "file": urlpatterns could not be read), so equal responses
+    # never pass (URLCONF_BASIS_REASON); and, display only, the qualname of a handler outside the project (D8).
+    route_basis: str = ""
+    handler_name: str = ""
 
 
 @dataclass
@@ -758,6 +763,18 @@ def _route_facts(r: Result, target: Target, a: dict, n: dict, parts: list) -> di
             "any_entered_new": any(p[4] is True for p in pairs), "entry_unknown": not pairs or any(p[4] is None for p in pairs)}
 
 
+URLCONF_BASIS_REASON = ("this route was not chosen by an entry the edit changed, so equal responses do not show the edit was "
+                        "checked")
+
+
+def _basis_verdict(r: Result) -> Result:
+    """Sprint 7.5 fix (D5): a route picked only because the URLconf could not be read entry by entry (or because an opaque
+    part of it changed) never passes on equal responses."""
+    r.status = UNTESTED
+    r.reason = URLCONF_BASIS_REASON + (f" (responses before the edit: {_codes(r.status_counts)})" if r.status_counts else "")
+    return r
+
+
 def _route_verdict(r: Result, target: Target, facts: dict, untraced: bool, missed: list, missed_old: list) -> Result:
     """Sprint 7.2a: the status of a route with no difference. With changed statements to reach (M > 0) the statement rule
     decides: verified only when the compared requests ran every one of them; the early-4xx wording is added to the text
@@ -765,7 +782,11 @@ def _route_verdict(r: Result, target: Target, facts: dict, untraced: bool, misse
     function) while the handler is never entered, so "early" alone never decides when M > 0. With no gate (M == 0: the
     handler only reads a changed constant) the same-early-4xx rule decides, then some compared request must have entered
     the handler in the edited code."""
-    name = callee_names(target.callees) if target.callees else (target.handler or {}).get("qualname", "the handler").rsplit(".", 1)[-1]
+    short = callee_names(target.callees) if target.callees else ((target.handler or {}).get("qualname") or "").rsplit(".", 1)[-1]
+    # D8: one noun phrase, never "the handler the handler"
+    who = (f"the handler `{target.handler_name}` (outside the project)" if target.handler_name and not short else
+           f"the handler {short}" if short else "the handler")
+    name = short or "the handler"
     count = r.inputs_compared
     early = (f"; every request was answered {facts['codes_old']} before the handler ran, in both versions"
              + ("" if facts["known"] else "; the handler could not be traced, so it may never have run")) if facts["same_early"] else ""
@@ -773,7 +794,7 @@ def _route_verdict(r: Result, target: Target, facts: dict, untraced: bool, misse
         r.reason = f"the changed lines of {name} could not be traced while the requests ran"
         return r
     if _deleted_handler(target):
-        return _deleted_verdict(r, target, facts, name)
+        return _deleted_verdict(r, target, facts, short)
     if r.statements_total:
         if not r.statements_reached:
             r.reason = (f"none of the {count} requests reached the changed lines of {name}, so the edit itself was not "
@@ -796,36 +817,41 @@ def _route_verdict(r: Result, target: Target, facts: dict, untraced: bool, misse
                        ("" if facts["known"] else "; the handler could not be traced, so it may never have run")
             return r
         if not facts["entry_unknown"] and not facts["any_entered_new"]:
-            r.reason = (f"no request reached the handler {name} in the edited code"
+            r.reason = (f"no request reached {who} in the edited code"
                         + (f" (responses before the edit: {_codes(r.status_counts)})" if r.status_counts else ""))
             return r
         if facts["entry_unknown"]:
+            if target.route_basis:
+                return _basis_verdict(r)
             # Passed on responses alone: whether any request ran the handler is not known.
             r.status = DONE
-            r.reason = (f"entry unknown: the handler {name} could not be traced, so whether any request ran it is not "
+            r.reason = (f"entry unknown: {who} could not be traced, so whether any request ran it is not "
                         f"known (responses before the edit: {_codes(r.status_counts)})" if r.status_counts else
-                        f"entry unknown: the handler {name} could not be traced")
+                        f"entry unknown: {who} could not be traced")
             return r
+    if target.route_basis:
+        return _basis_verdict(r)
     r.status = DONE
     return r
 
 
-def _deleted_verdict(r: Result, target: Target, facts: dict, name: str) -> Result:
+def _deleted_verdict(r: Result, target: Target, facts: dict, short: str) -> Result:
     """Sprint 7.2b: a route whose handler was deleted, with no difference. It passes only when the old handler ran and
     the edited code still serves the path (a handler moved to another file): some compared request matched a route of
     the edited app, or entered a handler there. Agreeing responses alone prove nothing: a handler that answers 404 for
     an unknown id gives the same 404 as a router that no longer has the route."""
     count = r.inputs_compared
     route = target.qualname
+    old = "the old handler" + (f" {short}" if short else "")
     if not r.statements_reached:
-        r.reason = (f"none of the {count} requests ran the old handler {name} (deleted in this edit), so the route was "
+        r.reason = (f"none of the {count} requests ran {old} (deleted in this edit), so the route was "
                     f"not exercised" + (f"; responses before the edit: {_codes(r.status_counts)}" if r.status_counts else ""))
         return r
     if not facts["served_new"]:
         both = (f"every request was answered {facts['codes_old']} in both versions" if facts["codes_old"] == facts["codes_new"]
                 else f"responses: {facts['codes_old'] or 'none'} before the edit, {facts['codes_new'] or 'none'} after")
-        r.reason = (f"the edited code no longer serves {route}: no request matched a route there; {both} (the old handler "
-                    f"{name} ran on {r.requests_reached} of {count} requests and answered them itself), so the responses "
+        r.reason = (f"the edited code no longer serves {route}: no request matched a route there; {both} ({old} "
+                    f"ran on {r.requests_reached} of {count} requests and answered them itself), so the responses "
                     "agreeing shows nothing about the route")
         return r
     r.status = DONE

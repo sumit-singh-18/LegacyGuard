@@ -54,7 +54,7 @@ by a re-run under the full limit; never a detection, never fails CI, waivable). 
 
 ## Sprint 1 (branch sprint1-foundations, 2026-11-13)
 
-- **Tests:** `tests/` (pytest; 833 tests after 7.5). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
+- **Tests:** `tests/` (pytest; 851 tests after the 7.5 URLconf fix). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
   another interpreter: `LG_TEST_TARGET_PY=/path/to/python3.x`. CI: `.github/workflows/tests.yml`.
 - **Sandbox, 3 layers:** (1) OS sandbox around the worker (`runner/os_sandbox.py`: sandbox-exec on macOS,
   bubblewrap on Linux, probed once; config `behavioral_diff.os_sandbox: auto|off`). (2) PEP 578 audit hook in
@@ -593,7 +593,7 @@ over-cap routes were worded as callers).
   skipped routes. D16 real-project check (wagtail/bakerydemo, Django 6.0): `docs/validation/2026-11-d16-bakerydemo.md`;
   it found that a root urls.py with `urlpatterns +=` gives no removed-route break and targets the first 6 rows of the
   file (unrelated, reported verified), and that a route whose handler is outside the project reads "the handler the
-  handler". Neither is fixed yet.
+  handler". Both fixed: see "Fix after 7.5 (URLconf reading)".
 - **Fix after 7.5 (name lookups, 2026-11-29):** the first CI run timed out test 29 on every macOS job: Django's SMTP
   backend calls `socket.getfqdn()` before connecting, and the worker did not block `gethostbyaddr`, so a real reverse
   lookup ran (slow on GitHub's macOS runners; C code the per-call alarm cannot cut). `install_blocks` now answers
@@ -607,7 +607,47 @@ over-cap routes were worded as callers).
   `from socket import gethostbyaddr` taken before the blocks gets loopback refused; `_socket.getnameinfo` with
   `NI_NUMERICHOST` is refused (the audit event has no flags); C extensions that resolve or connect themselves (pycares,
   pycurl, grpc) bypass both Python layers and are stopped only by the OS sandbox.
-- Tests: `tests/test_django_routes.py` (51, real Django on both versions); `tests/test_worker.py::test_name_lookups_blocked`;
+- **Fix after 7.5 (URLconf reading, 2026-11-29; plan `docs/research/2026-11-sprint7-5-fix-urlconf-plan.md`, plan
+  review REVISE x4 then folded in by user choice, build review PASS round 2; user decisions: (a) for D1-D13):**
+  - `django_urls._pattern_parts` reads `urlpatterns = [...]` plus `+=`, `.extend`, `.append`, `.insert`,
+    `urlpatterns = urlpatterns + X` / `X + urlpatterns`, at module level and inside `if`/`try` at any depth (D1); a
+    `def`/`class` binding its own `urlpatterns` is ignored; anything else (loops, `with`, `match`, other writes) is
+    unreadable. A non-literal addition is an opaque part: the list is "partial" and visible entries still pair and
+    break (D3). `readability()`: literal, partial, unreadable, none, syntax (a parse error gives nothing).
+  - `Entry.condition` is part of identity (D2): moving an entry under a condition is a change with an "only when ..."
+    note; loosening a condition to none is no change. `Entry.debug_only` = a positive `settings.DEBUG`/`DEBUG` test (or
+    an `and` holding one), or a Django `static()`/`staticfiles_urlpatterns()` call. Route runs have DEBUG off, so those
+    rows always answer 404: they are not targeted (D12, skipped with a reason); their removal still breaks.
+  - `claim_rows` (shared by engine and checks, D6, no index change) decides which index rows an entry serves: own rows
+    by route and display path (a ported `regex_display` for `re_path`), include by file (absolute import aliases
+    resolved; relative ones left to prefix rules), longest non-empty prefix, then the one empty-route include takes the
+    leftover rows of other files. The row set is all rows for the root URLconf, own rows plus rows under the prefix
+    for others.
+  - Targets: removed pairs, then changed pairs; a changed opaque part targets the unclaimed rows (D4); a truly
+    non-literal list targets the file's rows (D5); both project-handler first, at most 6. D4/D5 routes carry
+    `Target.route_basis` and can never read verified (`URLCONF_BASIS_REASON`, untested). An edit that removes the
+    `urlpatterns` binding counts as an empty list (D13): every route removed, project-handler targets first, one
+    `django-urlconf-removed` note. An unreadable list in a URLconf the index knows gives a `django-urlconf-unread`
+    note (D10). `_django_breaks` fails open.
+  - Wording (D8): a route handler outside the project is named from the index row, "the handler `X` (outside the
+    project)", else plain "the handler"; "the handler the handler" is gone.
+  - Warm server (D11): with warm workers on, the baseline server imported the URLconf with the project's DEBUG while
+    cold new-tree runs import it under DEBUG off, so DEBUG-only routes read DIFFERENT (200 against 404) on any view
+    edit. `lg_worker.urlconf_reads_debug` scans the root URLconf and the project URLconfs it includes (ast, realpaths,
+    200 files, depth 30); when one mentions DEBUG or `static()`, or cannot be read, the baseline server neither walks
+    the URLconf nor pre-imports Django route spec modules, so each child imports it once, cold, as cold runs do. No
+    URLconf code ever runs twice (a reload broke `register_converter` and `admin.site.register` in urls.py).
+  - Real project (D16 rerun): renaming `search/` now targets only `GET /search/` and files `route:django GET /search/`;
+    removing `sitemap.xml` targets only `GET /sitemap.xml` and breaks.
+  - Limits: no URLconf/view warmth for DEBUG-dependent URLconfs; DEBUG reached only through a third-party URLconf or
+    helper module is still warmed and can mismatch; view edits (`route_targets`) still target DEBUG-only rows (untested,
+    404, using route slots); step 3's longest prefix lets a plain `path()` entry claim rows from an opaque part under
+    its path (they can then pass verified on a rename); an after-text that imports `urlpatterns` (`from .base import
+    urlpatterns`, star import) reads as "binding removed" (waivable breaks for every route); a whole deleted urls.py
+    file; a removed catch-all include gives one break per row (D9).
+  - Tests: `tests/test_django_routes.py` 78 (`test_uc01`-`test_uc27*`, `test_26_added_pattern_and_dynamic_urlpatterns`
+    rewritten).
+- Tests: `tests/test_django_routes.py` (51 at 7.5, real Django on both versions); `tests/test_worker.py::test_name_lookups_blocked`;
   `tests/test_route_rename.py` inserts name their columns.
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph

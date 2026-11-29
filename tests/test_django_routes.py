@@ -979,10 +979,11 @@ def test_26_added_pattern_and_dynamic_urlpatterns(tmp_path, make_cfg):
     cfg, root, base = build(tmp_path, make_cfg, None, {"config/urls.py": added})
     assert engine.urlconf_route_targets(cfg, "config/urls.py", URLS.lstrip("\n"), added.lstrip("\n")) == []
     assert _static(cfg, "config/urls.py", URLS.lstrip("\n"), added.lstrip("\n")) == []
-    dynamic = URLS + '\nurlpatterns += [path("more/", views.hello)]\n'
-    got = engine.urlconf_route_targets(cfg, "config/urls.py", URLS.lstrip("\n"), dynamic.lstrip("\n"))
-    own = [r for r in rows(cfg, "baseline_routes") if r.urlconf_file == "config/urls.py"]
-    assert len(got) == min(6, len(own)) == 6
+    # Sprint 7.5 fix (test 18): an `+=` addition is read entry by entry, so it is an addition like any other (no target,
+    # no break). The non-literal case is test_uc11's shape.
+    plus = URLS + '\nurlpatterns += [path("more/", views.hello)]\n'
+    assert engine.urlconf_route_targets(cfg, "config/urls.py", URLS.lstrip("\n"), plus.lstrip("\n")) == []
+    assert _static(cfg, "config/urls.py", URLS.lstrip("\n"), plus.lstrip("\n")) == []
 
 
 def test_26b_include_changes_target_the_rows_under_it(tmp_path, make_cfg):
@@ -1029,6 +1030,607 @@ def test_26c_pairing_by_name_and_reordering(tmp_path, make_cfg):
     assert django_urls.changed(URLS, swapped) == ([], False)
     assert engine.urlconf_route_targets(cfg, "config/urls.py", URLS.lstrip("\n"), swapped.lstrip("\n")) == []
     assert _static(cfg, "config/urls.py", URLS.lstrip("\n"), swapped.lstrip("\n")) == []
+
+
+# ------------------------------------------------- Sprint 7.5 fix: `urlpatterns +=` URLconfs and the handler wording
+
+ROOT_PLUS = '''
+from django.conf import settings
+from django.conf.urls.static import static
+from django.urls import include, path
+from django.views.generic import RedirectView
+
+from api import urls as api_urls
+from shop import views
+
+urlpatterns = [
+    path("go/", RedirectView.as_view(url="/hello/"), name="go"),
+    path("items/<int:pk>/", views.ItemView.as_view(), name="item"),
+    path("hello/", views.hello, name="hello"),
+    path("submit/", views.submit, name="submit"),
+]
+
+if settings.DEBUG:
+    urlpatterns += static("/media/", document_root="/nonexistent")
+    urlpatterns += [path("debug-hello/", views.hello, name="debug-hello")]
+
+urlpatterns += [path("", include(api_urls))]
+'''
+
+PLUS = {**PROJECT, "config/urls.py": ROOT_PLUS}
+R = "config/urls.py"
+DEBUG_HELLO = '    urlpatterns += [path("debug-hello/", views.hello, name="debug-hello")]\n'
+HELLO = '    path("hello/", views.hello, name="hello"),\n'
+GREET = edit(ROOT_PLUS, 'path("hello/"', 'path("greet/"')
+NO_HELLO = edit(ROOT_PLUS, HELLO, "")
+
+
+def _p(text: str) -> str:
+    return text.lstrip("\n")
+
+
+def _names(targets) -> list[str]:
+    return [t.qualname for t in targets]
+
+
+def _worker():
+    import sys
+    sys.path.insert(0, str(diff.WORKER.parent))
+    import lg_worker as W
+    return W
+
+
+def test_uc01_entries_of_the_common_root_shape():
+    got = django_urls.entries(ROOT_PLUS)
+    assert got is not None
+    assert [e.route for e in got if e.kind != "other"] == ["go/", "items/<int:pk>/", "hello/", "submit/", "debug-hello/", ""]
+    dh = next(e for e in got if e.route == "debug-hello/")
+    assert dh.condition == "settings.DEBUG" and dh.debug_only is True
+    others = [e for e in got if e.kind == "other"]
+    assert len(others) == 1 and others[0].text.startswith("static(") and others[0].debug_only is True
+    assert next(e for e in got if e.route == "").include_target == "api.urls"
+    assert all(not e.debug_only for e in got if e.route in ("go/", "hello/", ""))
+    # Django's documented unconditional form: the static() operand is DEBUG-only, the literal part is not
+    documented = ('from django.conf import settings\nfrom django.conf.urls.static import static\nfrom django.urls import path\n'
+                  'from shop import views\n\nurlpatterns = [path("a/", views.hello)] + static(settings.MEDIA_URL, document_root="/x")\n')
+    assert [(e.kind, e.debug_only) for e in django_urls.entries(documented)] == [("path", False), ("other", True)]
+    # not DEBUG-only: a negated test, an `or`, an else branch
+    for text in (edit(ROOT_PLUS, "if settings.DEBUG:", "if not settings.DEBUG:"),
+                 edit(ROOT_PLUS, "if settings.DEBUG:", "if settings.DEBUG or X:"),
+                 edit(ROOT_PLUS, "if settings.DEBUG:\n", "if settings.DEBUG:\n    pass\nelse:\n")):
+        entry = next(e for e in django_urls.entries(text) if e.route == "debug-hello/")
+        assert entry.debug_only is False, text
+    assert next(e for e in django_urls.entries(edit(ROOT_PLUS, "if settings.DEBUG:\n", "if settings.DEBUG:\n    pass\nelse:\n"))
+                if e.route == "debug-hello/").condition == "not (settings.DEBUG)"
+    relative = edit(ROOT_PLUS, "from api import urls as api_urls", "from . import api_urls")
+    assert next(e for e in django_urls.entries(relative) if e.route == "").include_target == "api_urls"
+
+
+def test_uc02_changed_rename_on_the_root_shape():
+    pairs, dynamic = django_urls.changed(ROOT_PLUS, GREET)
+    assert dynamic is False
+    assert [(a.route, b.route) for a, b in pairs] == [("hello/", "greet/")]
+
+
+def test_uc03_removed_routes_on_the_root_shape():
+    assert [e.route for e in django_urls.removed_routes(ROOT_PLUS, NO_HELLO)] == ["hello/"]
+
+
+H = "from django.conf import settings\nfrom django.conf.urls.static import static\nfrom django.urls import path\nfrom shop import views\n\n"
+
+
+def test_uc04_readable_and_unreadable_forms(tmp_path, make_cfg):
+    def routes(text):
+        return [(e.route, e.condition) for e in django_urls.entries(H + text) if e.kind != "other"]
+    base = 'urlpatterns = [path("a/", views.hello)]\n'
+    readable = {
+        'urlpatterns = [path("a/", views.hello)] + static("/m/", document_root="/x")\n': [("a/", "")],
+        base + 'urlpatterns = [path("b/", views.hello)] + urlpatterns\n': [("b/", ""), ("a/", "")],
+        base + 'urlpatterns.append(path("b/", views.hello))\n': [("a/", ""), ("b/", "")],
+        base + 'urlpatterns.extend([path("b/", views.hello)])\n': [("a/", ""), ("b/", "")],
+        base + 'urlpatterns.insert(0, path("b/", views.hello))\n': [("b/", ""), ("a/", "")],
+        base + 'try:\n    import debug_toolbar\n    urlpatterns += [path("b/", views.hello)]\nexcept ImportError:\n    pass\n':
+            [("a/", ""), ("b/", "try")],
+        base + 'if settings.DEBUG:\n    pass\nelse:\n    urlpatterns += [path("b/", views.hello)]\n':
+            [("a/", ""), ("b/", "not (settings.DEBUG)")],
+        base + 'def helper():\n    urlpatterns = []\n    urlpatterns.append(1)\n    return urlpatterns\n': [("a/", "")],
+    }
+    for text, want in readable.items():
+        assert django_urls.readability(H + text) in ("literal", "partial"), text
+        assert routes(text) == want, text
+    unreadable = [
+        'BASE = [path("a/", views.hello)]\nurlpatterns = [p for p in BASE]\n',
+        'urlpatterns = build()\n',
+        base + 'for p in ["b/"]:\n    urlpatterns.append(path(p, views.hello))\n',
+        base + 'if settings.DEBUG:\n    urlpatterns = [path("b/", views.hello)]\n',
+        base + 'def grow():\n    urlpatterns.append(path("b/", views.hello))\n',
+        base + 'urlpatterns[0] = path("b/", views.hello)\n',
+        base + 'del urlpatterns[0]\n',
+        base + 'match settings.DEBUG:\n    case True:\n        urlpatterns += [path("b/", views.hello)]\n',
+    ]
+    for text in unreadable:
+        assert django_urls.readability(H + text) == "unreadable", text
+        assert django_urls.entries(H + text) is None, text
+    assert django_urls.readability('# urlpatterns are elsewhere\nNOTE = "urlpatterns"\n') == "none"
+    assert django_urls.readability('class Conf:\n    urlpatterns = []\n') == "none"
+    broken = edit(ROOT_PLUS, 'name="submit"),\n]', 'name="submit"),\n')
+    assert django_urls.readability(broken) == "syntax"
+    cfg, _, _ = build(tmp_path, make_cfg, PLUS)
+    assert engine.urlconf_route_targets(cfg, R, _p(ROOT_PLUS), _p(broken)) == []
+
+
+def test_uc05_rename_targets_only_that_entry(tmp_path, make_cfg):
+    cfg, _, _ = build(tmp_path, make_cfg, PLUS)
+    assert _names(engine.urlconf_route_targets(cfg, R, _p(ROOT_PLUS), _p(GREET))) == ["GET /hello/"]
+
+
+def test_uc06_rename_breaks_only_that_entry(tmp_path, make_cfg):
+    cfg, _, _ = build(tmp_path, make_cfg, PLUS)
+    breaks = _static(cfg, R, _p(ROOT_PLUS), _p(GREET))
+    assert [b.item for b in breaks] == ["route:django GET /hello/"]
+    assert not any("may still be served" in b.subject for b in breaks)
+
+
+def test_uc07_rename_end_to_end(tmp_path, make_cfg):
+    cfg, root, base = build(tmp_path, make_cfg, PLUS, {R: GREET})
+    targets, results = check(cfg, root, base, R)
+    assert "GET /go/" not in _names(targets)
+    r = results["GET /hello/"]
+    assert r.status == diff.DIFFERENT and "404" in r.differences[0]["after"], r.reason
+
+
+def test_uc08_conditions_and_debug_only_entries(tmp_path, make_cfg):
+    # (a) an unconditional entry moved under `if settings.DEBUG:`: a break, and a target that shows the 404
+    moved = edit(NO_HELLO, DEBUG_HELLO, '    urlpatterns += [path("hello/", views.hello, name="hello")]\n' + DEBUG_HELLO)
+    cfg, root, base = build(tmp_path, make_cfg, PLUS, {R: moved})
+    breaks = _static(cfg, R, _p(ROOT_PLUS), _p(moved))
+    assert [b.item for b in breaks] == ["route:django GET /hello/"]
+    assert "only when `settings.DEBUG`" in breaks[0].subject
+    targets, results = check(cfg, root, base, R)
+    assert "GET /hello/" in _names(targets)
+    r = results["GET /hello/"]
+    assert r.status == diff.DIFFERENT and "404" in r.differences[0]["after"], r.reason
+    assert engine.URLCONF_CONDITION_NOTE.format(cond="settings.DEBUG") in r.reason
+    # (b) a removed DEBUG-only addition
+    gone = edit(ROOT_PLUS, DEBUG_HELLO, "")
+    breaks = _static(cfg, R, _p(ROOT_PLUS), _p(gone))
+    assert [b.item for b in breaks] == ["route:django GET /debug-hello/"]
+    assert "served only when `settings.DEBUG`" in breaks[0].subject
+    # (c) loosening a condition is an addition: no pair, no target, no break
+    out = edit(edit(ROOT_PLUS, DEBUG_HELLO, ""), 'urlpatterns += [path("", include(api_urls))]',
+               'urlpatterns += [path("debug-hello/", views.hello, name="debug-hello")]\nurlpatterns += [path("", include(api_urls))]')
+    assert django_urls.changed(ROOT_PLUS, out) == ([], False)
+    assert engine.urlconf_route_targets(cfg, R, _p(ROOT_PLUS), _p(out)) == []
+    assert _static(cfg, R, _p(ROOT_PLUS), _p(out)) == []
+    # (d) a changed DEBUG-only entry is not run: route runs have DEBUG off
+    renamed = edit(ROOT_PLUS, 'name="debug-hello"', 'name="dbg"')
+    skipped: list = []
+    assert engine.urlconf_route_targets(cfg, R, _p(ROOT_PLUS), _p(renamed), skipped=skipped) == []
+    assert [(s["qualname"], s["kind"]) for s in skipped] == [("GET /debug-hello/", "route")]
+    assert "served only when `settings.DEBUG`" in skipped[0]["reason"]
+
+
+def test_uc09_debug_only_opaque_part_is_skipped(tmp_path, make_cfg):
+    files_ = edit(ROOT_PLUS, 'static("/media/"', 'static("/files/"')
+    got = django_urls.changed_opaque(ROOT_PLUS, files_)
+    assert [e.text for e in got] == ["static('/media/', document_root='/nonexistent')"]
+    cfg, _, _ = build(tmp_path, make_cfg, PLUS)
+    media = [f"{r.method} {r.path}" for r in rows(cfg, "baseline_routes") if r.path.startswith("/media/")]
+    assert media
+    skipped: list = []
+    assert engine.urlconf_route_targets(cfg, R, _p(ROOT_PLUS), _p(files_), skipped=skipped) == []
+    assert sorted(s["qualname"] for s in skipped) == sorted(media)
+    assert all("served only when `settings.DEBUG`" in s["reason"] for s in skipped)
+
+
+EXTRA = '''
+from django.urls import path
+
+from shop import views
+
+
+def helper_patterns(prefix="extra/"):
+    return [path(prefix, views.hello)]
+'''
+HELPER_ROOT = edit(ROOT_PLUS, "from shop import views\n", "from shop import views\nfrom shop.extra import helper_patterns\n") \
+    + "urlpatterns += helper_patterns()\n"
+
+
+def test_uc10_changed_opaque_part_targets_unclaimed_rows_and_never_passes(tmp_path, make_cfg):
+    files = {**PLUS, "config/urls.py": HELPER_ROOT, "shop/extra.py": EXTRA}
+    called = edit(HELPER_ROOT, "urlpatterns += helper_patterns()", 'urlpatterns += helper_patterns("extra/")')
+    cfg, root, base = build(tmp_path, make_cfg, files, {R: called})
+    targets, results = check(cfg, root, base, R)
+    t = next(t for t in targets if t.qualname == "GET /extra/")
+    assert t.route_basis == "unclaimed"
+    r = results["GET /extra/"]
+    assert r.status == diff.UNTESTED, r.reason
+    assert r.reason.startswith("this route was not chosen by an entry the edit changed"), r.reason
+    assert engine.URLCONF_UNCLAIMED_NOTE.format(expr="helper_patterns()") in r.reason
+    more = HELPER_ROOT + 'urlpatterns += helper_patterns("more/")\n'
+    assert engine.urlconf_route_targets(cfg, R, _p(HELPER_ROOT), _p(more)) == []
+
+
+COMP = '''
+from django.urls import include, path
+from django.views.generic import RedirectView
+
+from shop import views
+
+BASE = [
+    path("go/", RedirectView.as_view(url="/hello/"), name="go"),
+    path("items/<int:pk>/", views.ItemView.as_view(), name="item"),
+    path("hello/", views.hello, name="hello"),
+    path("submit/", views.submit, name="submit"),
+    path("api/", include("api.urls", namespace="api")),
+]
+
+urlpatterns = [p for p in BASE]
+'''
+COMP_EDIT = edit(COMP, '    path("api/"', '    path("other/", views.submit),\n    path("api/"')
+
+
+def test_uc11_unreadable_list_runs_project_rows_first_and_never_passes(tmp_path, make_cfg):
+    files = {**PROJECT, "config/urls.py": COMP}
+    cfg, root, base = build(tmp_path, make_cfg, files, {R: COMP_EDIT})
+    file_of = {f"{r.method} {r.path}": r.file for r in rows(cfg, "baseline_routes")}
+    planned = engine.urlconf_route_targets(cfg, R, _p(COMP), _p(COMP_EDIT))
+    names = _names(planned)
+    assert len(names) == 6 and all(n in file_of for n in names)
+    assert names and any(file_of[n].startswith("/") for n in names)
+    outside = [i for i, n in enumerate(names) if file_of[n].startswith("/")]
+    inside = [i for i, n in enumerate(names) if not file_of[n].startswith("/")]
+    assert inside and max(inside) < min(outside), names
+    assert all(t.route_basis == "file" for t in planned)
+    targets, results = check(cfg, root, base, R)
+    assert sorted(_names(targets)) == sorted(names)
+    for n in names:
+        r = results[n]
+        assert r.status != diff.DONE, (n, r.reason)
+        if not r.differences:
+            assert r.status == diff.UNTESTED and r.reason.startswith(diff.URLCONF_BASIS_REASON), (n, r.reason)
+            assert "could not be read entry by entry" in r.reason, (n, r.reason)
+
+
+def test_uc12_catch_all_include_claims_only_its_rows(tmp_path, make_cfg):
+    cfg, _, _ = build(tmp_path, make_cfg, PLUS)
+    gone = edit(ROOT_PLUS, 'urlpatterns += [path("", include(api_urls))]\n', "")
+    assert _names(engine.urlconf_route_targets(cfg, R, _p(ROOT_PLUS), _p(gone))) == ["GET /things/<uuid:tid>/"]
+    assert [b.item for b in _static(cfg, R, _p(ROOT_PLUS), _p(gone))] == ["route:django GET /things/<uuid:tid>/"]
+    two = ('from django.urls import include, path\n\nurlpatterns = [\n    path("", include("api.urls")),\n'
+           '    path("shop/", include("shop.urls")),\n]\n')
+    shop_urls = 'from django.urls import path\n\nfrom shop import views\n\nurlpatterns = [\n    path("hello/", views.hello, name="hello"),\n]\n'
+    files = {**PROJECT, "config/urls.py": two, "shop/urls.py": shop_urls}
+    cfg, _, _ = build(tmp_path / "b", make_cfg, files)
+    assert {r.path for r in rows(cfg, "baseline_routes")} >= {"/shop/hello/", "/things/<uuid:tid>/"}
+    without = edit(two, '    path("", include("api.urls")),\n', "")
+    assert _names(engine.urlconf_route_targets(cfg, R, two, without)) == ["GET /things/<uuid:tid>/"]
+    assert [b.item for b in _static(cfg, R, two, without)] == ["route:django GET /things/<uuid:tid>/"]
+
+
+def test_uc13_non_root_urlconf_with_an_empty_prefix(tmp_path, make_cfg):
+    root_urls = ('from django.urls import include, path\n\nurlpatterns = [\n    path("", include("shop.urls")),\n'
+                 '    path("api/", include("api.urls")),\n]\n')
+    shop_urls = ('from django.urls import include, path\n\nfrom shop import views\n\nurlpatterns = [\n'
+                 '    path("hello/", views.hello, name="hello"),\n    path("submit/", views.submit, name="submit"),\n'
+                 '    path("", include("extra.urls")),\n]\n')
+    extra_urls = 'from django.urls import path\n\nfrom shop import views\n\nurlpatterns = [\n    path("extra/", views.hello, name="extra"),\n]\n'
+    files = {**PROJECT, "config/urls.py": root_urls, "shop/urls.py": shop_urls, "extra/__init__.py": "", "extra/urls.py": extra_urls}
+    cfg, _, _ = build(tmp_path, make_cfg, files)
+    assert {r.path for r in rows(cfg, "baseline_routes")} >= {"/extra/", "/api/things/<uuid:tid>/", "/hello/"}
+    gone = edit(shop_urls, '    path("", include("extra.urls")),\n', "")
+    assert _names(engine.urlconf_route_targets(cfg, "shop/urls.py", shop_urls, gone)) == ["GET /extra/"]
+    assert [b.item for b in _static(cfg, "shop/urls.py", shop_urls, gone)] == ["route:django GET /extra/"]
+    # D6 step 4: the root's single empty-route include also takes the rows of a URLconf that shop/urls.py includes
+    # (extra/urls.py matches no include of the root by file, and no non-empty prefix)
+    without = edit(root_urls, '    path("", include("shop.urls")),\n', "")
+    want = ["GET /hello/", "POST /submit/", "GET /extra/"]
+    assert sorted(_names(engine.urlconf_route_targets(cfg, R, root_urls, without))) == sorted(want)
+    assert sorted(b.item for b in _static(cfg, R, root_urls, without)) == sorted("route:django " + n for n in want)
+
+
+LIB = '''
+from django.urls import path
+
+from shop import views
+
+lib_patterns = [
+    path("one/", views.hello, name="one"),
+    path("two/", views.submit, name="two"),
+    path("x/", views.submit),
+]
+'''
+LIB_ENTRY = '    path("lib/", (lib_patterns, "lib", "lib")),\n'
+LIB_URLS = edit(URLS, "from shop import views\n", "from shop import views\nfrom shop.lib import lib_patterns\n")
+LIB_URLS = edit(LIB_URLS, '    path("api/"', LIB_ENTRY + '    path("x/", views.hello),\n    path("api/"')
+
+
+def test_uc14_list_include_rows_are_claimed_by_its_entry(tmp_path, make_cfg):
+    files = {**PROJECT, "config/urls.py": LIB_URLS, "shop/lib.py": LIB}
+    cfg, _, _ = build(tmp_path, make_cfg, files)
+    lib_rows = sorted(f"{r.method} {r.path}" for r in rows(cfg, "baseline_routes") if r.path.startswith("/lib/"))
+    assert lib_rows == ["GET /lib/one/", "POST /lib/two/", "POST /lib/x/"]
+    gone = edit(LIB_URLS, LIB_ENTRY, "")
+    breaks = _static(cfg, R, _p(LIB_URLS), _p(gone))
+    assert sorted(b.item for b in breaks) == ["route:django " + n for n in lib_rows]
+    assert not any(checks.DJANGO_NO_ROWS in b.subject for b in breaks)
+    assert sorted(_names(engine.urlconf_route_targets(cfg, R, _p(LIB_URLS), _p(gone)))) == lib_rows
+
+
+def test_uc15_own_pattern_alone_does_not_claim_a_list_include_row(tmp_path, make_cfg):
+    files = {**PROJECT, "config/urls.py": LIB_URLS, "shop/lib.py": LIB}
+    cfg, _, _ = build(tmp_path, make_cfg, files)
+    moved = edit(LIB_URLS, 'path("x/", views.hello', 'path("y/", views.hello')
+    assert _names(engine.urlconf_route_targets(cfg, R, _p(LIB_URLS), _p(moved))) == ["GET /x/"]
+    assert [b.item for b in _static(cfg, R, _p(LIB_URLS), _p(moved))] == ["route:django GET /x/"]
+
+
+def test_uc16_handler_outside_the_project_is_named_once(tmp_path, make_cfg):
+    renamed = edit(ROOT_PLUS, 'name="go"', 'name="goto"')
+    cfg, root, base = build(tmp_path, make_cfg, PLUS, {R: renamed})
+    go = next(r for r in rows(cfg, "baseline_routes") if (r.method, r.path) == ("GET", "/go/"))
+    assert go.file.startswith("/")
+    _, results = check(cfg, root, base, R)
+    r = results["GET /go/"]
+    assert r.status == diff.DONE, r.reason
+    assert r.reason.startswith("entry unknown: the handler `RedirectView.get` (outside the project) could not be traced"), r.reason
+    assert "the handler the handler" not in r.reason
+
+
+def test_uc17_route_verdict_wording_on_every_branch():
+    bad = ("the handler the handler", "the old handler the handler", "not traced) could not be traced")
+    facts = {"same_early": False, "known": False, "new_route": False, "codes_old": "200 (3)", "served_new": False,
+             "codes_new": "200 (3)", "any_entered_new": False, "entry_unknown": False}
+    reasons = []
+    for handler_name in ("", "RedirectView.get"):
+        t = diff.Target("config/urls.py", "GET /go/", "route", [], "h", callees=[], handler={}, handler_name=handler_name)
+        for f, counts in (({**facts}, {}), ({**facts, "entry_unknown": True}, {"200": 3}), ({**facts, "entry_unknown": True}, {})):
+            r = diff.Result("config/urls.py", "GET /go/", diff.UNTESTED, "h", inputs_compared=3)
+            r.status_counts = counts
+            reasons.append(diff._route_verdict(r, t, f, False, [], []).reason)
+        old = diff.Target("config/urls.py", "GET /go/", "route", [], "h", callees=[], handler={},
+                          old_handler={"module": "shop.views", "qualname": "gone"}, handler_name=handler_name)
+        for reached in (0, 1):
+            r = diff.Result("config/urls.py", "GET /go/", diff.UNTESTED, "h", inputs_compared=3)
+            r.statements_reached, r.requests_reached, r.status_counts = reached, reached, {"404": 3}
+            reasons.append(diff._route_verdict(r, old, {**facts, "codes_new": "404 (3)", "codes_old": "404 (3)"}, False, [], []).reason)
+    assert len(reasons) == 10 and all(reasons)
+    for text in reasons:
+        assert not any(b in text for b in bad), text
+    assert reasons[0].startswith("no request reached the handler in the edited code")
+    assert reasons[5].startswith("no request reached the handler `RedirectView.get` (outside the project) in the edited code")
+    assert reasons[6].startswith("entry unknown: the handler `RedirectView.get` (outside the project) could not be traced")
+    assert "ran the old handler (deleted in this edit)" in reasons[3] and "(the old handler ran on" in reasons[4]
+
+
+def test_uc19_unreadable_list_gives_one_note(tmp_path, make_cfg):
+    cfg, _, _ = build(tmp_path, make_cfg, {**PROJECT, "config/urls.py": COMP})
+    notes: list = []
+    assert _static(cfg, R, _p(COMP), _p(COMP_EDIT), notes) == []
+    assert [k for k, _ in notes] == ["django-urlconf-unread"]
+    assert "config/urls.py" in notes[0][1]
+
+
+def test_uc20_no_unread_note_outside_known_urlconfs(tmp_path, make_cfg):
+    cfg, _, _ = build(tmp_path, make_cfg, PLUS)
+    for rel, before, after in (
+            ("shop/helpers.py", "extra = build(urlpatterns_from_elsewhere)\n", "extra = build(urlpatterns_from_elsewhere, 1)\n"),
+            # a truly unreadable binding in a module that is not a URLconf (no route row, not the root): no note (R1-7)
+            ("shop/helpers.py", "X = [1]\nurlpatterns = [p for p in X]\n", "X = [1, 2]\nurlpatterns = [p for p in X]\n"),
+            ("tests/test_more.py", 'def test_x():\n    assert "urlpatterns"\n', 'def test_x():\n    assert "urlpatterns" * 2\n')):
+        notes: list = []
+        _static(cfg, rel, before, after, notes)
+        assert not any(k in ("django-urlconf-unread", "django-urlconf-removed") for k, _ in notes), (rel, notes)
+    notes = []
+    broken = edit(ROOT_PLUS, 'name="submit"),\n]', 'name="submit"),\n')
+    assert _static(cfg, R, _p(ROOT_PLUS), _p(broken), notes) == []
+    assert notes == []
+
+
+def test_uc21_urlconf_paths_read_the_additions(tmp_path, make_cfg):
+    cfg, _, _ = build(tmp_path, make_cfg, PLUS)
+    conn = db.connect(cfg.root)
+    try:
+        assert index_routes._urlconf_paths(conn, str(cfg.root), "hello") == ["/hello/", "/debug-hello/"]
+    finally:
+        conn.close()
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="warm workers need fork()")
+def test_uc22_warm_server_agrees_with_cold_on_debug_only_routes(tmp_path, make_cfg):
+    from guardlib import config as cfgmod
+    from runner import warm
+    new = edit(VIEWS, 'return HttpResponse(f"hello {name}")', 'return HttpResponse(f"hi {name}")')
+    cfg, root, base = build(tmp_path, make_cfg, PLUS, {"shop/views.py": new}, behavioral_diff={"mutants": 0, "warm": True})
+    py = cfgmod.target_python(cfg)
+    try:
+        for i in range(3):
+            _, results = check(cfg, root, base, "shop/views.py")
+            dbg = results["GET /debug-hello/"]
+            assert dbg.status == diff.UNTESTED and "answered 404 before the handler ran" in dbg.reason, (i, dbg.reason)
+            assert results["GET /hello/"].status == diff.DIFFERENT, (i, results["GET /hello/"].reason)
+    finally:
+        warm.stop_all(cfg, py, [(str(base), "baseline"), (str(root), "work")])
+
+
+def test_uc23_static_check_and_targets_fail_open(tmp_path, make_cfg, monkeypatch):
+    cfg, _, _ = build(tmp_path, make_cfg, PLUS)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(django_urls, "claim_rows", boom)
+    assert _static(cfg, R, _p(ROOT_PLUS), _p(NO_HELLO)) == []
+    assert engine.urlconf_route_targets(cfg, R, _p(ROOT_PLUS), _p(NO_HELLO)) == []
+
+
+FLAGS = '''
+from django.conf import settings
+
+FLAG = settings.DEBUG
+
+
+def flag():
+    return FLAG
+'''
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="warm workers need fork()")
+def test_uc24_views_keep_the_projects_debug_when_warm(tmp_path, make_cfg):
+    from guardlib import config as cfgmod
+    from runner import warm
+    views = "import shop.flags  # noqa: F401\n" + VIEWS
+    new = edit(FLAGS, "    return FLAG\n", "    value = FLAG\n    return value\n")
+    for label, urls in (("plain", URLS), ("plus", ROOT_PLUS)):
+        files = {**PROJECT, "config/urls.py": urls, "shop/views.py": views, "shop/flags.py": FLAGS}
+        cfg, root, base = build(tmp_path / label, make_cfg, files, {"shop/flags.py": new},
+                                behavioral_diff={"mutants": 0, "warm": True})
+        py = cfgmod.target_python(cfg)
+        try:
+            for i in range(3):
+                _, results = check(cfg, root, base, "shop/flags.py")
+                assert results["flag"].status == diff.DONE, (label, i, results["flag"].reason)
+        finally:
+            warm.stop_all(cfg, py, [(str(base), "baseline"), (str(root), "work")])
+
+
+RE_PLUS = edit(edit(ROOT_PLUS, "from django.urls import include, path\n", "from django.urls import include, path, re_path\n"),
+               HELLO, HELLO + '    re_path(r"^page/(\\d+)/$", views.legacy),\n    re_path(r"^about/?$", views.hello),\n')
+
+
+def test_uc25_regex_entries_are_claimed_by_their_display_path(tmp_path, make_cfg):
+    W = _worker()
+    for raw in (r"^page/(\d+)/$", r"^about/?$", r"^legacy/(?P<year>[0-9]{4})/$", r"^(?:x)/$", r"^a\.b/$"):
+        assert django_urls.regex_display(raw) == W._regex_display(raw), raw
+    cfg, _, _ = build(tmp_path, make_cfg, {**PROJECT, "config/urls.py": RE_PLUS})
+    by_pattern = {r.own_pattern: r for r in rows(cfg) if r.urlconf_file == R}
+    for old, new in ((r'r"^page/(\d+)/$"', r'r"^p/(\d+)/$"'), (r'r"^about/?$"', r'r"^about-us/?$"')):
+        row = by_pattern[old[2:-1]]
+        assert row.path == "/" + W._regex_display(old[2:-1])
+        moved = edit(RE_PLUS, old, new)
+        assert _names(engine.urlconf_route_targets(cfg, R, _p(RE_PLUS), _p(moved))) == [f"GET {row.path}"]
+        breaks = _static(cfg, R, _p(RE_PLUS), _p(moved))
+        assert [b.item for b in breaks] == [f"route:django GET {row.path}"]
+        assert not any(checks.DJANGO_NO_ROWS in b.subject for b in breaks)
+
+
+def test_uc26_removed_binding_removes_every_route(tmp_path, make_cfg):
+    cfg, _, _ = build(tmp_path, make_cfg, PLUS)
+    table = rows(cfg, "baseline_routes")
+    names = [f"{r.method} {r.path}" for r in table]
+    go = [n for n in names if n.endswith(" /go/")]
+    assert go[0] == "GET /go/" and len(go) == 5
+    want = ["GET /items/<int:pk>/", "POST /items/<int:pk>/", "GET /hello/", "POST /submit/", "GET /things/<uuid:tid>/", "GET /go/"]
+    assert set(want) <= set(names)
+    media = [n for n in names if " /media/" in n]
+    assert media
+    renamed = ROOT_PLUS.replace("urlpatterns", "patterns")
+    skipped: list = []
+    assert _names(engine.urlconf_route_targets(cfg, R, _p(ROOT_PLUS), _p(renamed), skipped=skipped)) == want
+    over = [s["qualname"] for s in skipped if "over the limit" in s["reason"]]
+    assert over == go[1:]
+    debug = sorted(s["qualname"] for s in skipped if "served only when `settings.DEBUG`" in s["reason"])
+    assert debug == sorted(["GET /debug-hello/"] + media)
+    notes: list = []
+    breaks = _static(cfg, R, _p(ROOT_PLUS), _p(renamed), notes)
+    expected = {f"route:django {n}" for n in names if " /media/" not in n}
+    assert {b.item for b in breaks} == expected
+    assert "settings.DEBUG" in next(b for b in breaks if b.item == "route:django GET /debug-hello/").subject
+    kinds = [k for k, _ in notes]
+    assert kinds.count("django-urlconf-removed") == 1 and "django-urlconf-unread" not in kinds
+    assert "removed urlpatterns from config/urls.py" in next(t for k, t in notes if k == "django-urlconf-removed")
+    # a module that is not a URLconf
+    notes = []
+    assert engine.urlconf_route_targets(cfg, "shop/helpers.py", "urlpatterns = []\n", "patterns = []\n") == []
+    assert _static(cfg, "shop/helpers.py", "urlpatterns = []\n", "patterns = []\n", notes) == []
+    assert notes == []
+
+
+CONV_URLS = '''
+from django.conf import settings
+from django.urls import path, register_converter
+
+from shop import views
+
+
+class YearConverter:
+    regex = "[0-9]{4}"
+
+    def to_python(self, value):
+        return int(value)
+
+    def to_url(self, value):
+        return str(value)
+
+
+register_converter(YearConverter, "yyyy")
+
+urlpatterns = [
+    path("year/<yyyy:y>/", views.year_view, name="year"),
+]
+
+if settings.DEBUG:
+    urlpatterns += [path("debug-year/<yyyy:y>/", views.year_view, name="debug-year")]
+'''
+YEAR_VIEWS = VIEWS + '''
+
+def year_view(request, y):
+    return HttpResponse(str(y))
+'''
+
+
+def test_uc27_urlconf_reads_debug(tmp_path, monkeypatch):
+    W = _worker()
+
+    def project(name, files):
+        root = write_tree(tmp_path / name, {"config/__init__.py": "", "shop/__init__.py": "", **files})
+        return os.path.realpath(root)
+    for name, urls, want in (("conv", CONV_URLS, True), ("plus", ROOT_PLUS, True), ("plain", URLS, False),
+                             ("broken", "urlpatterns = [\n", True),
+                             ("static", 'from django.conf import settings\nfrom django.conf.urls.static import static\n'
+                                        'from django.urls import path\nfrom shop import views\n\n'
+                                        'urlpatterns = [path("a/", views.hello)] + static(settings.MEDIA_URL, document_root="/x")\n', True)):
+        root = project(name, {"config/urls.py": urls})
+        assert W.urlconf_reads_debug(root, "config.urls", [root]) is want, name
+    included = project("included", {"config/urls.py": 'from django.urls import include, path\n\nurlpatterns = [path("shop/", include("shop.urls"))]\n',
+                                    "shop/urls.py": 'from django.conf import settings\nurlpatterns = []\nif settings.DEBUG:\n    urlpatterns += []\n'})
+    assert W.urlconf_reads_debug(included, "config.urls", [included]) is True
+    assert W.urlconf_reads_debug(included, "config.nothere", [included]) is True
+    plain = project("plain2", {"config/urls.py": URLS})
+    # a symlinked path entry: the candidate is realpathed before the project check
+    plus = project("plus2", {"config/urls.py": ROOT_PLUS})
+    for real, want in ((plain, False), (plus, True)):
+        link = tmp_path / ("link-" + os.path.basename(real))
+        link.symlink_to(real)
+        monkeypatch.syspath_prepend(str(link))
+        assert W.urlconf_reads_debug(real, "config.urls") is want, real
+        monkeypatch.undo()
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="warm workers need fork()")
+def test_uc27_warm_never_runs_a_urlconf_twice(tmp_path, make_cfg):
+    from guardlib import config as cfgmod
+    from runner import warm
+    files = {**PROJECT, "config/urls.py": CONV_URLS, "shop/views.py": YEAR_VIEWS}
+    new = edit(YEAR_VIEWS, "    return HttpResponse(str(y))\n", "    return HttpResponse(str(y + 0))\n")
+    cfg, root, base = build(tmp_path, make_cfg, files, {"shop/views.py": new}, behavioral_diff={"mutants": 0, "warm": True})
+    py = cfgmod.target_python(cfg)
+    cold = make_cfg(root, django_settings="config.settings", behavioral_diff={"mutants": 0, "warm": False})
+    targets = engine.targets_for(cfg, "shop/views.py", {"findings": []})
+    routes = [t for t in targets if t.kind == "route"]
+    assert {t.qualname for t in routes} >= {"GET /year/<yyyy:y>/", "GET /debug-year/<yyyy:y>/"}
+    try:
+        got = [{r.qualname: r for r in diff.run(cfg, str(base), str(root), targets, harvest={})} for _ in range(3)]
+        ref = {r.qualname: r for r in diff.run(cold, str(base), str(root), targets, harvest={})}
+        for i, results in enumerate(got):
+            for t in routes:
+                r, c = results[t.qualname], ref[t.qualname]
+                assert (r.status, r.reason) == (c.status, c.reason), (i, t.qualname, r.reason, c.reason)
+                assert not any(s in r.reason for s in ("already registered", "could not be set up", "ImportError")), r.reason
+            assert results["GET /debug-year/<yyyy:y>/"].status != diff.DIFFERENT
+        ping = warm._send(warm.socket_path(cfg, py, str(base), "baseline"), {"cmd": "ping"}, 2)
+        assert "config.urls" not in ping["warm"] and ping["django_env"] is False
+    finally:
+        warm.stop_all(cfg, py, [(str(base), "baseline"), (str(root), "work")])
 
 
 # ------------------------------------------------------------------------------------------ absent handlers (D15)

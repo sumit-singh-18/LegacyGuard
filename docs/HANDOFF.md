@@ -2,7 +2,7 @@
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
-**Next task: fix the two bugs the D16 check found (`docs/validation/2026-11-d16-bakerydemo.md`: `urlpatterns +=` turns off the urls.py checks and gives false "verified" routes; "the handler the handler" wording), then Sprint 7.7 (`/legacyguard:characterize`) or 7.5b (DRF ViewSets; the user allowed installing `djangorestframework`).** 7.5 (Django routes) and 7.6 (contract tools) are complete; ask the user which first. See "Next (start here)" below. Run it with `/sprint-loop`
+**Next task: Sprint 7.7 (`/legacyguard:characterize`) or 7.5b (DRF ViewSets; the user allowed installing `djangorestframework`).** 7.5 (Django routes) and 7.6 (contract tools) are complete; ask the user which first. See "Next (start here)" below. Run it with `/sprint-loop`
 (plan first, reviewed, user decisions asked, then build and review).
 
 ## Rules the user set (keep these)
@@ -31,7 +31,7 @@ Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read 
   3.10, 3.12, 3.13; the `guard` job runs on PRs only). Working tree clean apart from the runtime folders
   `.legacyguard/` and `.claude/worktrees/` (never commit them). Recent commits: e839724 7.2b, ebd86f6 7.4 Part B,
   c3fe2f0 7.1, e90ff7f 7.6 Part A, fe0d0c5 7.6 Part B, ab1edb3 process-group fix, 6060062 7.6 Part C, then 7.6 Part D (see `git log`).
-- **833 tests** (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
+- **851 tests** (11 skipped here, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
   real-binary tests run). The 9 real-buf tests need `LEGACYGUARD_TEST_BUF=<path to buf 1.75.0>` (or buf on `PATH`); without
   it they skip (expect 11 skipped). The verified binary was left at
   `/private/tmp/claude-501/-Users-sumit-Documents-LegacyGuard/51a1ac6f-efe0-499a-958b-a667b5aa61b9/scratchpad/buf-bin/buf`
@@ -199,6 +199,13 @@ was checked. **Two bugs, not fixed:** (1) a root urls.py with `urlpatterns +=` (
 pattern) makes `django_urls._urlpatterns_value` give up, so a removed route gets no static break and
 `urlconf_route_targets` runs the first 6 rows of the file (Django admin), which read "verified": a false pass;
 (2) "the handler the handler could not be traced" when a route's handler is outside the project (`diff.py` name fallback).
+
+**Fix after 7.5 (URLconf reading, committed on main):** both D16 bugs fixed; see CLAUDE.md "Fix after 7.5 (URLconf
+reading)" and `docs/research/2026-11-sprint7-5-fix-urlconf-plan.md`. Plan review REVISE in all 4 rounds (the user chose
+to fold the round-4 test-spec corrections in and build); build review REVISE round 1 (three decisions not pinned by
+tests), PASS round 2. It also fixed a false DIFFERENT found on the way: with warm workers, DEBUG-only routes read 200
+against 404 on any view edit. 851 passed, 11 skipped on Python 3.12 and 3.10. The D16 rerun on the real project now
+targets and breaks the right route.
 
 **Flaky test seen in CI on f3a7621 (pre-existing, not fixed):** `test_warm.py::test_process_ids_agree_across_warm_children`
 failed once on ubuntu 3.13: the generated input `x=10054` equalled a live pid, so `lg_codec` masked the plain input

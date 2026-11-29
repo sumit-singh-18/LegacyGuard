@@ -89,3 +89,16 @@ once.
 - On a Wagtail-style, database-backed site the route diff checks nothing, because of the D2 database block and because
   pages are served through the catch-all. Until there is a test-database mode, the realistic value of 7.5 on such
   projects is the static urls.py check, and Bug 1 currently disables that check for the most common root urls.py shape.
+
+## Rerun after the fix (2026-11-29)
+
+Both bugs were fixed (plan `docs/research/2026-11-sprint7-5-fix-urlconf-plan.md`). Same clone, same scripts:
+
+| Edit | Targets | Result |
+|---|---|---|
+| root urls.py: `search/` → `find/` | `GET /search/` only | untested "needs a database"; break `route:django GET /search/` |
+| root urls.py: remove `sitemap.xml` | `GET /sitemap.xml` only | untested "needs a database; the edit removed its entry"; break `route:django GET /sitemap.xml` |
+| the three view and model edits | unchanged | unchanged (untested through the database block) |
+
+No unrelated admin route runs and nothing reads "verified". Bug 2's wording is not reached by these edits (no target
+with an outside handler); it is pinned by fixture tests.

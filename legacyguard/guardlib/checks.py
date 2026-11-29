@@ -260,48 +260,82 @@ DJANGO_NAME_NOTE = ("LegacyGuard: the URL name {name!r} is no longer in {rel} or
                     "reverse({name!r}) would fail")
 
 
+DJANGO_UNREAD_NOTE = ("LegacyGuard: urlpatterns in {rel} is built in a way the guard cannot read, so removed routes in it "
+                      "are not checked")
+DJANGO_REMOVED_NOTE = "LegacyGuard: the edit removed urlpatterns from {rel}; every route it served is gone"
+
+
+class DjangoRows(list):
+    """Baseline route rows, plus the root URLconf module from the index meta (`django_root_urlconf`)."""
+    root_urlconf = ""
+
+
 def _django_breaks(rel: str, before: str, after: str, rows, notes: list | None) -> list[Break]:
-    """Sprint 7.5 (D9): entries removed from a literal `urlpatterns` list (their literal route text is in no new entry).
-    One break per method of the entry's index rows, keyed `route:django <METHOD> <path>` like the Flask/FastAPI
-    `route:{owner} {method} {path}`; a removed include() gives one per method per row under it. Without index rows,
-    one GET break on the entry's own route, with a prefix caveat. Filed under the URLconf itself (there is no OpenAPI
-    document for a Django route). A URL name that disappears from every URLconf is a context note, never a break."""
+    """Sprint 7.5 (D9): entries removed from `urlpatterns` (their literal route is served by no new entry that is
+    unconditional or under the same condition). One break per method of the entry's index rows (the rows it claims,
+    django_urls.claim_rows), keyed `route:django <METHOD> <path>` like the Flask/FastAPI `route:{owner} {method}
+    {path}`. Without index rows, one GET break on the entry's own route, with a prefix caveat. Filed under the URLconf
+    itself (there is no OpenAPI document for a Django route). A URL name that disappears from every URLconf is a
+    context note, never a break; so is a known URLconf whose list cannot be read (D10) or whose binding the edit
+    removed (D13). Fails open: any error gives no breaks and no notes."""
+    try:
+        return _django_breaks_body(rel, before, after, rows, notes)
+    except Exception:  # noqa: BLE001 - hooks fail open (R1-6)
+        return []
+
+
+def _django_breaks_body(rel: str, before: str, after: str, rows, notes: list | None) -> list[Break]:
     from runner import django_urls
-    gone = django_urls.removed_routes(before, after)
+    rb, ra = django_urls.readability(before), django_urls.readability(after)
+    if "syntax" in (rb, ra):
+        return []   # R2-4: the edited file no longer imports; the diff reports that on its own
+    root_module = getattr(rows, "root_urlconf", "") or ""
     out: dict[str, Break] = {}
     rows = [r for r in (rows or []) if r.method != "ANY"]
     own = [r for r in rows if r.urlconf_file == rel]
+    is_root = bool(root_module) and any(rel == f or rel.endswith("/" + f) for f in django_urls.module_files(root_module))
+    known = bool(own) or is_root
+    removed_binding = known and rb in ("literal", "partial") and ra == "none"
     prefix = ""
-    for r in own:
-        if r.own_pattern and r.path.endswith(r.own_pattern):
-            prefix = r.path[1:len(r.path) - len(r.own_pattern)]
-            break
+    if not is_root:
+        for r in own:
+            if r.own_pattern and r.path.endswith(r.own_pattern):
+                prefix = r.path[1:len(r.path) - len(r.own_pattern)]
+                break
+    gone = django_urls.removed_routes(before, after, missing_as_empty=removed_binding)
+    old_entries = django_urls.entries(before) or []
+    claimed, _ = django_urls.claim_rows(old_entries, rows, rel, prefix, is_root) if gone else ([], [])
+    new_entries = django_urls.entries(after) or []
     for e in gone or []:
-        if e.is_include:
-            files = django_urls.module_files(e.include_target or "")
-            start = "/" + prefix + django_urls.route_display(e)
-            matched = [r for r in rows if r.urlconf_file != rel and (any(r.urlconf_file == f or r.urlconf_file.endswith("/" + f)
-                                                                         for f in files) or r.path.startswith(start))]
-        else:
-            matched = [r for r in own if r.own_pattern == e.route]
+        idx = next((i for i, x in enumerate(old_entries) if x == e), None)
+        matched = claimed[idx] if idx is not None else []
+        cond = django_urls.only_when(new_entries, e)
+        extra = (f" (it was served only when `{e.condition}`)" if e.condition else "") + \
+                (f"; the edited URLconf serves it only when `{cond}`" if cond else "")
         if matched:
             for r in matched:
                 item = f"route:django {r.method} {r.path}"
-                out.setdefault(item, Break("http", item, f"route removed: {r.path} (view {e.view_text})", "routes", rel))
+                out.setdefault(item, Break("http", item, f"route removed: {r.path} (view {e.view_text}){extra}", "routes", rel))
         else:
             path = "/" + django_urls.route_display(e)
             item = f"route:django GET {path}"
-            out.setdefault(item, Break("http", item, f"route removed: {path} (view {e.view_text}); {DJANGO_NO_ROWS}", "routes", rel))
+            out.setdefault(item, Break("http", item, f"route removed: {path} (view {e.view_text}){extra}; {DJANGO_NO_ROWS}",
+                                       "routes", rel))
     if notes is not None:
         elsewhere = {r.url_name.split(":")[-1] for r in rows if r.url_name and r.urlconf_file != rel}
         for name in django_urls.removed_names(before, after):
             if name not in elsewhere:
                 notes.append(("django-url-name", DJANGO_NAME_NOTE.format(name=name, rel=rel)))
+        if known and before != after and "unreadable" in (rb, ra):
+            notes.append(("django-urlconf-unread", DJANGO_UNREAD_NOTE.format(rel=rel)))
+        if removed_binding:
+            notes.append(("django-urlconf-removed", DJANGO_REMOVED_NOTE.format(rel=rel)))
     return list(out.values())
 
 
 def _django_rows(cfg):
-    """Baseline route rows (else the routes table) in Django mode; None when routes are not Django's."""
+    """Baseline route rows (else the routes table) in Django mode, as DjangoRows with the root URLconf module; None
+    when routes are not Django's."""
     try:
         from guardlib import engine
         from indexer import db
@@ -312,7 +346,9 @@ def _django_rows(cfg):
             return []
         conn = db.connect(cfg.root)
         try:
-            return routes_diff.rows_from(conn, "baseline_routes") or routes_diff.rows_from(conn, "routes")
+            out = DjangoRows(routes_diff.rows_from(conn, "baseline_routes") or routes_diff.rows_from(conn, "routes"))
+            out.root_urlconf = db.get_meta(conn, "django_root_urlconf", "") or ""
+            return out
         finally:
             conn.close()
     except Exception:  # noqa: BLE001 - hooks fail open: no rows, the caveat break

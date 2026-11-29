@@ -56,7 +56,8 @@ def _django_warm() -> None:
     W.GUARD_WRITES["allowed"] = False
     try:
         with W.setup_phase():
-            STATE["warm"].update(W.django_warm())
+            STATE["urlconf_debug"] = W.urlconf_reads_debug(STATE["root_real"])
+            STATE["warm"].update(W.django_warm(STATE["root_real"]))
     except BaseException:  # noqa: BLE001
         pass
     finally:
@@ -78,7 +79,10 @@ def _run(msg: dict) -> dict:
     W.add_paths(request)
     warm = list(request.get("warm") or [])
     if STATE["mode"] == "baseline":
-        warm += [spec["module"] for spec in request["functions"]]
+        # Sprint 7.5 fix (D11): a Django route spec's module is the URLconf; one that mentions DEBUG is imported only in
+        # the child, after its route run set DEBUG off, as in a cold run (and so never twice).
+        warm += [spec["module"] for spec in request["functions"]
+                 if not (STATE.get("urlconf_debug") and spec.get("framework") == "django")]
     _warm(warm)
     pid = os.fork()
     if pid == 0:  # the child: one check, then exit without returning into the server loop

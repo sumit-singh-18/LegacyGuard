@@ -5,6 +5,7 @@ Blocks network, databases, file writes and subprocesses before any target code i
 """
 from __future__ import annotations
 
+import ast
 import asyncio
 import builtins
 import datetime as _dt
@@ -2050,12 +2051,141 @@ def django_determinism() -> None:
     crypto.secrets = _SeededSecrets(real)
 
 
-def django_warm() -> list[str]:
+# Sprint 7.5 fix (D11): Django's helpers that test DEBUG themselves, by module.
+_DEBUG_HELPERS = {"django.conf.urls.static": "static", "django.contrib.staticfiles.urls": "staticfiles_urlpatterns"}
+MAX_URLCONF_FILES = 200
+MAX_URLCONF_DEPTH = 30
+
+
+def _module_file(module: str, root_real: str, path_entries) -> str | None:
+    """The project file of a dotted module, found on the path entries without importing it: <entry>/<a>/<b>.py or
+    <entry>/<a>/<b>/__init__.py, realpathed before the project check (R4-3 a). None when no candidate is in the project."""
+    parts = [p for p in module.split(".") if p]
+    if not parts:
+        return None
+    for entry in path_entries:
+        if not isinstance(entry, str):
+            continue
+        base = entry or os.getcwd()
+        for cand in (os.path.join(base, *parts) + ".py", os.path.join(base, *parts, "__init__.py")):
+            if os.path.isfile(cand):
+                real = os.path.realpath(cand)
+                if _in_tree(real, root_real):
+                    return real
+    return None
+
+
+def _ast_dotted(node):
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    parts.append(node.id)
+    return ".".join(reversed(parts))
+
+
+def _urlconf_scan(tree) -> tuple[bool, list[str]]:
+    """(mentions DEBUG, modules it includes) for one URLconf's ast: a DEBUG name or attribute, or a call to Django's
+    static()/staticfiles_urlpatterns() (they test DEBUG themselves, R4-3 b); the string first argument of include()
+    calls, and the modules of imported names used as an include() argument."""
+    imports: dict = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.asname:
+                    imports[a.asname] = a.name
+                else:
+                    imports[a.name.split(".", 1)[0]] = a.name.split(".", 1)[0]
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for a in node.names:
+                if a.name != "*":
+                    imports[a.asname or a.name] = f"{node.module}.{a.name}"
+
+    def resolve(dotted):
+        head, _, rest = dotted.partition(".")
+        return imports[head] + ("." + rest if rest else "") if head in imports else dotted
+    mentions, included = False, []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Name) and node.id == "DEBUG") or (isinstance(node, ast.Attribute) and node.attr == "DEBUG"):
+            mentions = True
+        if not isinstance(node, ast.Call):
+            continue
+        dotted = _ast_dotted(node.func)
+        if dotted is None:
+            continue
+        full = resolve(dotted)
+        module, _, attr = full.rpartition(".")
+        if _DEBUG_HELPERS.get(module) == attr:
+            mentions = True
+        if dotted.rsplit(".", 1)[-1] == "include" and node.args:
+            arg = node.args[0]
+            if isinstance(arg, (ast.Tuple, ast.List)) and arg.elts:
+                arg = arg.elts[0]
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                included.append(arg.value)
+            else:
+                name = _ast_dotted(arg)
+                if name is not None and name.split(".", 1)[0] in imports:
+                    included.append(resolve(name))
+    return mentions, included
+
+
+def urlconf_reads_debug(root_real: str, root_urlconf: str | None = None, path_entries=None) -> bool:
+    """Sprint 7.5 fix (D11): whether the root URLconf, or a project URLconf it includes statically, mentions DEBUG (or
+    calls static()), read with ast and never imported. Route runs import the URLconf with DEBUG off, so the warm baseline
+    server must not import such a URLconf with the project's DEBUG; nor may it import it twice (register_converter and
+    admin.site.register refuse a second run). True also when the root file is not found under the project or a project
+    URLconf cannot be read or parsed, and on any error. root_urlconf defaults to settings.ROOT_URLCONF, path_entries to
+    sys.path."""
+    try:
+        if root_urlconf is None:
+            from django.conf import settings
+            root_urlconf = getattr(settings, "ROOT_URLCONF", None)
+        if not isinstance(root_urlconf, str) or not root_urlconf:
+            return True
+        entries = list(sys.path if path_entries is None else path_entries)
+        first = _module_file(root_urlconf, root_real, entries)
+        if first is None:
+            return True
+        seen, queue_ = set(), [(first, 0)]
+        while queue_:
+            file, depth = queue_.pop(0)
+            if file in seen:
+                continue
+            seen.add(file)
+            if len(seen) > MAX_URLCONF_FILES:
+                break
+            try:
+                with open(file, "rb") as fh:
+                    tree = ast.parse(fh.read())
+            except BaseException:  # noqa: BLE001 - cannot be read or parsed: do not warm
+                return True
+            mentions, included = _urlconf_scan(tree)
+            if mentions:
+                return True
+            if depth >= MAX_URLCONF_DEPTH:
+                continue
+            for module in included:
+                found = _module_file(module, root_real, entries)
+                if found is not None and found not in seen:
+                    queue_.append((found, depth + 1))
+        return False
+    except BaseException:  # noqa: BLE001
+        return True
+
+
+def django_warm(root_real: str = "") -> list[str]:
     """Sprint 7.5 (D13), baseline warm server: load the URLconf tree and the middleware modules once, so forked
-    children start from them. Never sets up the test environment (D17). Returns the URLconf module names it loaded."""
+    children start from them. Never sets up the test environment (D17). Returns the URLconf module names it loaded.
+
+    Sprint 7.5 fix (D11): with root_real given, a URLconf that mentions DEBUG (urlconf_reads_debug) is not loaded: each
+    child imports it once, after its route run set DEBUG off, exactly as a cold run does. The middleware still loads."""
     names = []
     try:
-        names = django_urlconf_walk()
+        if not (root_real and urlconf_reads_debug(root_real)):
+            names = django_urlconf_walk()
     except BaseException:  # noqa: BLE001
         pass
     try:

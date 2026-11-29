@@ -327,6 +327,14 @@ def route_targets(cfg, targets: list[differ.Target], skipped: list | None = None
 
 URLCONF_REMOVED_NOTE = "the edit removed its entry from {rel}"
 URLCONF_VIEW_NOTE = "the edited URLconf now routes it to `{view}`"
+# Sprint 7.5 fix (D2, D4, D5, D12).
+URLCONF_CONDITION_NOTE = ("the edit made its entry depend on `{cond}`; route runs use Django's test environment with DEBUG "
+                          "off, so an entry under `settings.DEBUG` is not served there")
+URLCONF_UNREAD_NOTE = ("the edited URLconf's urlpatterns in {rel} could not be read entry by entry, so this route was run "
+                       "only because it belongs to that URLconf")
+URLCONF_UNCLAIMED_NOTE = ("the edit changed a part of urlpatterns the guard cannot read ({expr}); this route was run because "
+                          "no readable entry serves it")
+URLCONF_DEBUG_SKIP = "served only when `{cond}`; route runs use Django's test environment with DEBUG off"
 
 
 def _urlconf_prefix(rows, rel: str, root_urlconf_files: set[str]) -> str:
@@ -339,17 +347,35 @@ def _urlconf_prefix(rows, rel: str, root_urlconf_files: set[str]) -> str:
     return ""
 
 
+def _project_first(rows: list) -> list:
+    """Rows whose handler file is in the project first, then the rest, each group in the order given."""
+    return [r for r in rows if _in_tree(r.file)] + [r for r in rows if not _in_tree(r.file)]
+
+
+def _debug_cond(entries) -> str:
+    return next((e.condition for e in entries if e.condition), "") or "settings.DEBUG"
+
+
 def urlconf_route_targets(cfg, rel: str, before: str | None, after: str | None,
                           taken: set[str] | frozenset = frozenset(), skipped: list | None = None) -> list[differ.Target]:
     """Sprint 7.5 (D8): an edit to a Django URLconf targets the baseline routes of the `urlpatterns` entries it removed
-    or changed (route text, view, kwargs, name): a removed or moved path answers 404 in the edited code (different); a
-    view swap is compared on its responses. An include() entry targets every row under it; a `urlpatterns` that is not
-    one literal list targets every row of the URLconf. Removed entries first, at most MAX_URLCONF_ROUTES. No gate
-    (M == 0): the baseline row's handler must be entered in the edited code. Additions get no target."""
+    or changed (route text, view, kwargs, name, condition): a removed or moved path answers 404 in the edited code
+    (different); a view swap is compared on its responses. Rows are assigned to entries by django_urls.claim_rows (D6).
+    Removed entries first, then changed ones, at most MAX_URLCONF_ROUTES. No gate (M == 0): the baseline row's handler
+    must be entered in the edited code. Additions get no target.
+
+    Sprint 7.5 fix: rows of an entry that was DEBUG-only are not run (route runs set DEBUG off) and go to `skipped`
+    (D12). When an opaque part of the list changed (D4), the rows no readable entry serves are run with basis
+    "unclaimed"; when the list cannot be read at all (D5), the URLconf's own rows, project handlers first, with basis
+    "file". Neither basis ever passes (diff._route_verdict). When the edit removed the binding (D13), every old entry
+    counts as removed, project-handler rows first."""
     from indexer import db
     from runner import django_urls, routes_diff
     if not django_mode(cfg) or before is None or after is None or before == after or not db.exists(cfg.root):
         return []
+    rb, ra = django_urls.readability(before), django_urls.readability(after)
+    if "syntax" in (rb, ra):
+        return []   # R2-4: the edited file no longer imports; the diff reports that on its own
     conn = db.connect(cfg.root)
     try:
         rows = routes_diff.rows_from(conn, "baseline_routes")
@@ -358,43 +384,67 @@ def urlconf_route_targets(cfg, rel: str, before: str | None, after: str | None,
         is_root = bool(root_module) and any(rel == f or rel.endswith("/" + f) for f in django_urls.module_files(root_module))
         if not own and not is_root:
             return []   # not a URLconf the index knows (a root URLconf of includes only has no rows of its own)
-        pairs, dynamic = django_urls.changed(before, after)
+        removed_binding = rb in ("literal", "partial") and ra == "none"
+        unreadable = "unreadable" in (rb, ra)
+        pairs, dynamic = django_urls.changed(before, after, missing_as_empty=removed_binding)
         prefix = _urlconf_prefix(rows, rel, {rel} if is_root else set())
-        chosen: list[tuple] = []   # (row, old entry, new entry)
-        if dynamic:
-            for r in own:
-                chosen.append((r, None, None))
+        old_entries = django_urls.entries(before) or []
+        claimed, unclaimed = django_urls.claim_rows(old_entries, rows, rel, prefix, is_root) if old_entries else ([], [])
+
+        def rows_of(entry) -> list:
+            for i, e in enumerate(old_entries):
+                if e is entry or e == entry:
+                    return claimed[i]
+            return []
+        chosen: list[tuple] = []   # (row, old entry, new entry, basis, skip reason)
         for old, new in pairs:
-            if old.is_include:
-                files = django_urls.module_files(old.include_target or "")
-                start = "/" + prefix + django_urls.route_display(old)
-                under = [r for r in rows if r.urlconf_file != rel and r.method != "ANY"
-                         and (any(r.urlconf_file == f or r.urlconf_file.endswith("/" + f) for f in files) or r.path.startswith(start))]
-                chosen += [(r, old, new) for r in under]
-            else:
-                chosen += [(r, old, new) for r in own if r.own_pattern == old.route
-                           and (not (old.name and r.url_name) or r.url_name.split(":")[-1] == old.name)]
+            skip = URLCONF_DEBUG_SKIP.format(cond=old.condition or "settings.DEBUG") if old.debug_only else ""
+            chosen += [(r, old, new, "", skip) for r in rows_of(old)]
+        if removed_binding:
+            chosen = [c for c in chosen if _in_tree(c[0].file)] + [c for c in chosen if not _in_tree(c[0].file)]
+        gone: list = []
+        if unreadable:
+            chosen += [(r, None, None, "file", "") for r in _project_first(own)]
+        elif dynamic or removed_binding:
+            gone = django_urls.changed_opaque(before, after, missing_as_empty=removed_binding)
+            if gone:
+                skip = URLCONF_DEBUG_SKIP.format(cond=_debug_cond(gone)) if all(e.debug_only for e in gone) else ""
+                chosen += [(r, None, None, "unclaimed", skip) for r in _project_first(unclaimed)]
         out: list[differ.Target] = []
         names = set(taken)
-        for r, old, new in chosen:
+        for r, old, new, basis, skip in chosen:
             name = f"{r.method} {r.path}"
             if name in names:
+                continue
+            names.add(name)
+            if skip:
+                if skipped is not None:
+                    skipped.append({"file": rel, "qualname": name, "via_file": rel, "kind": "route", "reason": skip})
                 continue
             if len(out) >= MAX_URLCONF_ROUTES:
                 if skipped is not None:
                     skipped.append({"file": rel, "qualname": name, "via_file": rel, "kind": "route",
                                     "reason": f"over the limit of {MAX_URLCONF_ROUTES} routes per URLconf edit"})
                 continue
-            names.add(name)
-            if old is None:
-                text, note = "dynamic|" + symbols.sha(before) + "|" + symbols.sha(after), ""
+            if basis == "file":
+                text, note = "dynamic|" + symbols.sha(before) + "|" + symbols.sha(after), URLCONF_UNREAD_NOTE.format(rel=rel)
+            elif basis == "unclaimed":
+                expr = ", ".join(e.text for e in gone)
+                text, note = "unclaimed|" + expr + "|" + symbols.sha(after), URLCONF_UNCLAIMED_NOTE.format(expr=expr)
             else:
                 text = old.text + "|" + (new.text if new is not None else "removed")
-                note = (URLCONF_REMOVED_NOTE.format(rel=rel) if new is None else
-                        URLCONF_VIEW_NOTE.format(view=new.view_text) if new.view_text != old.view_text and not old.is_include else "")
+                if new is not None and new.condition != old.condition:
+                    text += "|" + new.condition
+                notes = [URLCONF_REMOVED_NOTE.format(rel=rel) if new is None else
+                         URLCONF_VIEW_NOTE.format(view=new.view_text) if new.view_text != old.view_text and not old.is_include else ""]
+                if new is not None and new.condition and new.condition != old.condition:
+                    notes.append(URLCONF_CONDITION_NOTE.format(cond=new.condition))
+                note = "; ".join(n for n in notes if n)
+            handler = _route_handler(cfg, r.file, r.qualname)
             requests = routes_diff.requests_for(cfg.root, r.method, r.path, routes_diff.handler_params(conn, r.file, r.qualname), r)
             out.append(differ.Target(rel, name, "route", [], symbols.sha(f"{name}|urlconf|{text}"), requests=requests,
-                                     handler=_route_handler(cfg, r.file, r.qualname), route_note=note))
+                                     handler=handler, route_note=note, route_basis=basis,
+                                     handler_name="" if handler else (r.qualname or "")))
         return out
     except Exception:  # noqa: BLE001 - a route that cannot be planned is skipped, never a failed check
         return []
