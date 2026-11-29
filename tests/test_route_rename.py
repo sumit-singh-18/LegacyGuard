@@ -320,16 +320,16 @@ def test_old_handler_lookup_order(tmp_path):
     decorators = ['app.get("/plain")']
     try:
         assert index_routes.old_handler_routes(conn, "web/app.py", "h", decorators) == [("GET", "/plain", "decorator")]
-        conn.execute("INSERT INTO routes VALUES ('GET', '/head/h', 'h', 'web/app.py', 'framework')")
-        conn.execute("INSERT INTO routes VALUES ('ANY', '/dj/h', 'h', 'web/app.py', 'framework')")
+        conn.execute("INSERT INTO routes(method, path, handler_qualname, handler_file, source) VALUES ('GET', '/head/h', 'h', 'web/app.py', 'framework')")
+        conn.execute("INSERT INTO routes(method, path, handler_qualname, handler_file, source) VALUES ('ANY', '/dj/h', 'h', 'web/app.py', 'framework')")
         assert index_routes.old_handler_routes(conn, "web/app.py", "h", decorators) == [("GET", "/head/h", "framework")]
-        conn.execute("INSERT INTO baseline_routes VALUES ('POST', '/base/h', 'h', 'web/app.py', 'framework')")
-        conn.execute("INSERT INTO baseline_routes VALUES ('GET', '/base/h', 'h', 'web/app.py', 'framework')")
-        conn.execute("INSERT INTO baseline_routes VALUES ('GET', '/base/g', 'g', 'web/app.py', 'framework')")
+        conn.execute("INSERT INTO baseline_routes(method, path, handler_qualname, handler_file, source) VALUES ('POST', '/base/h', 'h', 'web/app.py', 'framework')")
+        conn.execute("INSERT INTO baseline_routes(method, path, handler_qualname, handler_file, source) VALUES ('GET', '/base/h', 'h', 'web/app.py', 'framework')")
+        conn.execute("INSERT INTO baseline_routes(method, path, handler_qualname, handler_file, source) VALUES ('GET', '/base/g', 'g', 'web/app.py', 'framework')")
         assert index_routes.old_handler_routes(conn, "web/app.py", "h", decorators) == [
             ("GET", "/base/h", "framework"), ("POST", "/base/h", "framework")]
         # A decorator row in an index (introspection failed when it was built) keeps its source, and so the caveat.
-        conn.execute("INSERT INTO baseline_routes VALUES ('GET', '/d', 'k', 'web/app.py', 'decorator')")
+        conn.execute("INSERT INTO baseline_routes(method, path, handler_qualname, handler_file, source) VALUES ('GET', '/d', 'k', 'web/app.py', 'decorator')")
         assert index_routes.old_handler_routes(conn, "web/app.py", "k", []) == [("GET", "/d", "decorator")]
         assert index_routes.old_handler_routes(None, "web/app.py", "k", decorators) == [("GET", "/plain", "decorator")]
     finally:

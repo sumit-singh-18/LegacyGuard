@@ -255,9 +255,77 @@ def _dict_keys(source: str) -> set[str]:
     return out
 
 
-def check_python_source(rel: str, before: str, after: str, http: dict[str, str] | None, contract_file: str | None) -> list[Break]:
-    """Route, handler-parameter and response-model changes visible in Python."""
+DJANGO_NO_ROWS = "the path may lack an include() prefix (no index rows for this URLconf)"
+DJANGO_NAME_NOTE = ("LegacyGuard: the URL name {name!r} is no longer in {rel} or any other URLconf the index knows; "
+                    "reverse({name!r}) would fail")
+
+
+def _django_breaks(rel: str, before: str, after: str, rows, notes: list | None) -> list[Break]:
+    """Sprint 7.5 (D9): entries removed from a literal `urlpatterns` list (their literal route text is in no new entry).
+    One break per method of the entry's index rows, keyed `route:django <METHOD> <path>` like the Flask/FastAPI
+    `route:{owner} {method} {path}`; a removed include() gives one per method per row under it. Without index rows,
+    one GET break on the entry's own route, with a prefix caveat. Filed under the URLconf itself (there is no OpenAPI
+    document for a Django route). A URL name that disappears from every URLconf is a context note, never a break."""
+    from runner import django_urls
+    gone = django_urls.removed_routes(before, after)
+    out: dict[str, Break] = {}
+    rows = [r for r in (rows or []) if r.method != "ANY"]
+    own = [r for r in rows if r.urlconf_file == rel]
+    prefix = ""
+    for r in own:
+        if r.own_pattern and r.path.endswith(r.own_pattern):
+            prefix = r.path[1:len(r.path) - len(r.own_pattern)]
+            break
+    for e in gone or []:
+        if e.is_include:
+            files = django_urls.module_files(e.include_target or "")
+            start = "/" + prefix + django_urls.route_display(e)
+            matched = [r for r in rows if r.urlconf_file != rel and (any(r.urlconf_file == f or r.urlconf_file.endswith("/" + f)
+                                                                         for f in files) or r.path.startswith(start))]
+        else:
+            matched = [r for r in own if r.own_pattern == e.route]
+        if matched:
+            for r in matched:
+                item = f"route:django {r.method} {r.path}"
+                out.setdefault(item, Break("http", item, f"route removed: {r.path} (view {e.view_text})", "routes", rel))
+        else:
+            path = "/" + django_urls.route_display(e)
+            item = f"route:django GET {path}"
+            out.setdefault(item, Break("http", item, f"route removed: {path} (view {e.view_text}); {DJANGO_NO_ROWS}", "routes", rel))
+    if notes is not None:
+        elsewhere = {r.url_name.split(":")[-1] for r in rows if r.url_name and r.urlconf_file != rel}
+        for name in django_urls.removed_names(before, after):
+            if name not in elsewhere:
+                notes.append(("django-url-name", DJANGO_NAME_NOTE.format(name=name, rel=rel)))
+    return list(out.values())
+
+
+def _django_rows(cfg):
+    """Baseline route rows (else the routes table) in Django mode; None when routes are not Django's."""
+    try:
+        from guardlib import engine
+        from indexer import db
+        from runner import routes_diff
+        if not engine.django_mode(cfg):
+            return None
+        if not db.exists(cfg.root):
+            return []
+        conn = db.connect(cfg.root)
+        try:
+            return routes_diff.rows_from(conn, "baseline_routes") or routes_diff.rows_from(conn, "routes")
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 - hooks fail open: no rows, the caveat break
+        return []
+
+
+def check_python_source(rel: str, before: str, after: str, http: dict[str, str] | None, contract_file: str | None,
+                        django_rows=None, notes: list | None = None) -> list[Break]:
+    """Route, handler-parameter and response-model changes visible in Python. Sprint 7.5: with `django_rows` (Django
+    mode) a URLconf's removed entries too (D9)."""
     out: list[Break] = []
+    if django_rows is not None and "urlpatterns" in before:
+        out += _django_breaks(rel, before, after, django_rows, notes)
     a_defs, _ = symbols.extract(before)
     b_defs, _ = symbols.extract(after)
     a_by = {s.qualname: s for s in a_defs}
@@ -394,5 +462,6 @@ def run_checks(cfg, rel: str, before: str | None, after: str, http: dict[str, st
     if is_test_path(rel):
         return check_test_file(rel, before, after)
     if rel.endswith(".py"):
-        return check_python_source(rel, before_text, after, http, cfg.contract_path("http"))
+        rows = _django_rows(cfg) if "urlpatterns" in before_text else None
+        return check_python_source(rel, before_text, after, http, cfg.contract_path("http"), rows, notes)
     return []

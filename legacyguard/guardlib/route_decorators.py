@@ -66,3 +66,30 @@ def parse(dec: str) -> list[tuple[str, str, str]]:
         if m not in IMPLICIT:
             out.append((owner, m, path))
     return out
+
+
+# Sprint 7.5 (D4 fallback): Django's method decorators on a function view, read from their text. Used only when the
+# index has no row for a deleted view (indexer.routes.old_handler_routes).
+DJANGO_FIXED = {"require_GET": ["GET"], "require_POST": ["POST"], "require_safe": ["GET"]}
+
+
+def django_methods(dec: str) -> list[str] | None:
+    """["POST"] for `require_POST`, the literal list of `require_http_methods([...])` (upper-cased, HEAD and OPTIONS
+    dropped), also in the `views.decorators.http.` dotted forms; None for anything else (a non-literal list too)."""
+    try:
+        node = ast.parse(dec.strip(), mode="eval").body
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    name = _owner(node.func if isinstance(node, ast.Call) else node)
+    short = (name or "").rsplit(".", 1)[-1]
+    if not isinstance(node, ast.Call) and short in DJANGO_FIXED:
+        return list(DJANGO_FIXED[short])
+    if isinstance(node, ast.Call) and short == "require_http_methods" and len(node.args) == 1 and not node.keywords:
+        given = node.args[0]
+        if not isinstance(given, (ast.List, ast.Tuple, ast.Set)):
+            return None
+        values = [_string(e) for e in given.elts]
+        if any(v is None for v in values):
+            return None
+        return [m for m in dict.fromkeys(v.upper() for v in values) if m not in IMPLICIT]
+    return None

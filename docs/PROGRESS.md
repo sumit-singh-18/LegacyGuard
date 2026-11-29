@@ -274,3 +274,12 @@ until the reviewer passes it. Newest entries at the bottom.
   `buf.yaml` inside each side isolates the run) and printed missing imports as COMPILE lines. Timing 0.089 s (3 files),
   0.259 s (200 files). Build review round 1: PASS; the coordinator made the buf-named folder check case-insensitive
   (one more test). 781 passed, 2 skipped on Python 3.12 (780 on 3.10 before the one-line fix).
+- Task 7.5 (2026-11-29): Django route diffing. Plan docs/research/2026-11-sprint7-5-plan.md went through four review
+  rounds (round 1: the untested rule misstated, lost differences unstated, the dummy backend not blocked, where
+  `setup_test_environment` runs, CSRF seeding through a by-name import, settings in introspection, D15 scope, unpinned
+  decisions; round 2: aliases from `settings.DATABASES`, the waiver key, a Flask/FastAPI introspection regression, an
+  untestable backend claim, removed include() rows; round 3: test 29's fields undefined). The research showed the
+  sketch's `execute_wrapper` never fires and that ORM code under `io: stub` passed falsely. User decisions: D2 block the
+  database everywhere, D15 all frameworks, D10 plain Django (7.5b may install DRF), the rest as recommended. Build
+  review round 1: REVISE (cookie clearing and `debug=False` survived mutation; over-cap routes called callers); round 2:
+  PASS. 831 passed, 2 skipped on Python 3.12 / Django 6.1.3 and 3.10 / Django 5.2.19.

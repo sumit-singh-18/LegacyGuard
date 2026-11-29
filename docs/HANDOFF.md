@@ -1,8 +1,8 @@
-# Handoff (2026-11-26)
+# Handoff (2026-11-29)
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
-**Next task: Sprint 7.5 (Django routes).** 7.6 (contract tools) is complete. See "Next (start here)" below. Run it with `/sprint-loop`
+**Next task: Sprint 7.7 (`/legacyguard:characterize`), or 7.5b (DRF ViewSets; the user allowed installing `djangorestframework`).** 7.5 (Django routes) and 7.6 (contract tools) are complete; ask the user which first. See "Next (start here)" below. Run it with `/sprint-loop`
 (plan first, reviewed, user decisions asked, then build and review).
 
 ## Rules the user set (keep these)
@@ -27,11 +27,11 @@ Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read 
 - `docs/validation/2026-11-run4.md`: run 4, the first measurement of Sprint 6.8, on held-out set 2 (`holdout-set-2.md`). Raw data in `2026-11-run4-raw.md` and `-results.json`.
 
 ## State at handoff
-- `main` is pushed to `origin/main` with **7.6 Part D** (buf) on top of 7.6 Part C (squawk), Part B and the process-group fix. CI was green on all 6 jobs (macOS and Ubuntu, Python
+- `main` is pushed to `origin/main` with **7.5** (Django routes) on top of 7.6 Part D (buf), 7.6 Part C (squawk), Part B and the process-group fix. CI was green on all 6 jobs (macOS and Ubuntu, Python
   3.10, 3.12, 3.13; the `guard` job runs on PRs only). Working tree clean apart from the runtime folders
   `.legacyguard/` and `.claude/worktrees/` (never commit them). Recent commits: e839724 7.2b, ebd86f6 7.4 Part B,
   c3fe2f0 7.1, e90ff7f 7.6 Part A, fe0d0c5 7.6 Part B, ab1edb3 process-group fix, 6060062 7.6 Part C, then 7.6 Part D (see `git log`).
-- **781 tests** (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
+- **831 tests** (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
   real-binary tests run). The 9 real-buf tests need `LEGACYGUARD_TEST_BUF=<path to buf 1.75.0>` (or buf on `PATH`); without
   it they skip (expect 11 skipped). The verified binary was left at
   `/private/tmp/claude-501/-Users-sumit-Documents-LegacyGuard/51a1ac6f-efe0-499a-958b-a667b5aa61b9/scratchpad/buf-bin/buf`
@@ -41,7 +41,7 @@ Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read 
   installed. If tests import-fail there, do `/private/tmp/claude-501/venv310/bin/pip install -r requirements-dev.txt`. If the venv is gone, recreate it with
   `/opt/homebrew/bin/python3.10 -m venv /private/tmp/claude-501/venv310` and the same pip line. Without Django the drift
   tests skip instead of failing, so check the skip count (expect 2).
-- Sprint 7 progress: 7.4 Part A and B, 7.2a, 7.2b, 7.1, 7.6 Parts A to D are done. Left: 7.5, 7.7
+- Sprint 7 progress: 7.4 Part A and B, 7.2a, 7.2b, 7.1, 7.6 Parts A to D, 7.5 are done. Left: 7.7 (and 7.5b)
   (see "Next" below).
 - The run 3 and run 4 write-ups and the README headline (held-out set 2) are committed.
 
@@ -178,12 +178,27 @@ with our own `buf.yaml` per side. buf 1.75.0 was run once here (checksum-verifie
 follow-ups: PreToolUse for buf (measured 0.09 s / 0.26 s, under the gate); a proto parser fallback; reading the module
 layout from a project `buf.yaml`.
 
+**7.5 done (2026-11-29, plan reviewed in 4 rounds, build reviewer PASS round 2, committed on main).** See CLAUDE.md
+"Sprint 7.5" and `docs/research/2026-11-sprint7-5-plan.md` (user decisions at its top). Django routes from the URLconf,
+diffed through the test client (`DEBUG=False` per route run), the database blocked in every Django process ("needs a
+database"; ends a false pass under `io: stub`, but an added or removed query is now untested, not different), CSRF
+randomness seeded, urls.py edits targeting baseline rows, a static `route:django <METHOD> <path>` break. D15 (a handler
+absent in the old tree is not entered) applies to all frameworks. **Still to ask the user (D16):** which real Django
+project to validate on, and whether cloning it is allowed. Optional follow-ups: the URLconf-cap report text says
+"routes of edited handlers" for a urls.py edit; a session-map test for skipped routes and a Stop run end to end with
+them; a test-database mode; DRF (7.5b); `Base.get` with a `super()` override in a subclass.
+
+**Flaky test seen in CI on f3a7621 (pre-existing, not fixed):** `test_warm.py::test_process_ids_agree_across_warm_children`
+failed once on ubuntu 3.13: the generated input `x=10054` equalled a live pid, so `lg_codec` masked the plain input
+number on one side only and the result read "different". Passed on re-run. It is a product limit too (any function
+returning an input number that collides with a pid); fixing it means changing what `set_pids` masks.
+
 **Bug found in passing (not fixed, small):** the README shows `os_sandbox: off`, but YAML loads unquoted `off` as False;
 every caller does `str(...)` and gets "False", which `os_sandbox.active`/`wrap` do not treat as off, so the sandbox
 stays on (fails safe, but silently). `behavioral_diff.cwd_mode: off` has the same problem (`str(... or "auto")` turns
 False into "auto"). Fix in config loading (map False to "off") or quote the values in the README.
 
-**Next (start here):** 7.5, Django route diffing (ROADMAP C3), then 7.7 (`/legacyguard:characterize`). Each needs its
+**Next (start here):** 7.7 (`/legacyguard:characterize`) or 7.5b (DRF ViewSets); ask the user. Before either, ask D16 (a real Django project for 7.5). Each needs its
 own plan and review. The 7.4 follow-ups (7.4b bwrap overlay, phase 2 imports, empty-mode rule, cwd masking) stay
 queued. 7.6 Part A optional follow-ups: run the real oasdiff once (timing, JSON shape against `tests/oasdiff_fake.py`);
 Linux bwrap sibling-ref path; Django 6.0 and a real Django project; Stop end to end through `stop_audit.handle`;

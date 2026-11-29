@@ -96,15 +96,17 @@ class _Buildable:
 
 
 def skipped_note(skipped: list[dict]) -> str:
-    """One line per reason for the callers left out of a check, so none is dropped silently (roadmap 6.5)."""
-    by_reason: dict[str, list[str]] = {}
+    """One line per reason for the callers (and, Sprint 7.5, routes: entries with kind "route") left out of a check,
+    so none is dropped silently (roadmap 6.5)."""
+    by_reason: dict[tuple[str, str], list[str]] = {}
     for s in skipped:
-        by_reason.setdefault(s["reason"], []).append(s["qualname"])
+        by_reason.setdefault((s.get("kind") or "caller", s["reason"]), []).append(s["qualname"])
     lines = []
-    for reason, names in by_reason.items():
+    for (kind, reason), names in by_reason.items():
         n = len(names)
         shown = ", ".join(names[:5]) + (f", +{n - 5} more" if n > 5 else "")
-        lines.append(f"{n} caller{'s' if n != 1 else ''} not run: {reason} ({shown}). Nothing is known about "
+        noun = "route" if kind == "route" else "caller"
+        lines.append(f"{n} {noun}{'s' if n != 1 else ''} not run: {reason} ({shown}). Nothing is known about "
                      f"{'them' if n != 1 else 'it'} from execution.")
     return "\n".join(lines)
 
@@ -202,31 +204,197 @@ def dependents(cfg, rel: str, changed: list[differ.Target], taken: set[str], *, 
     return out
 
 
-def route_targets(cfg, targets: list[differ.Target]) -> list[differ.Target]:
+# Sprint 7.5: Django routes.
+MAX_ROUTES_PER_HANDLER = 4   # D5, Django only: routes per edited function
+MAX_URLCONF_ROUTES = 6       # D8: routes per edited URLconf
+MAX_TEST_METHODS = 3         # D4: extra methods of a default-GET function view, from literal test calls
+DJANGO_HTTP_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
+
+
+def _meta(cfg, key: str, default: str = "") -> str:
+    from indexer import db
+    if not db.exists(cfg.root):
+        return default
+    try:
+        conn = db.connect(cfg.root)
+    except Exception:  # noqa: BLE001
+        return default
+    try:
+        return db.get_meta(conn, key, default) or default
+    except Exception:  # noqa: BLE001
+        return default
+    finally:
+        conn.close()
+
+
+def django_mode(cfg) -> bool:
+    """Sprint 7.5 (D1): routes are Django's when `django_settings` is set and `app` is not, or when both are set and the
+    index found that the app is a Django WSGI/ASGI handler (meta route_framework = django)."""
+    if not cfg.raw.get("django_settings"):
+        return False
+    if not cfg.raw.get("app"):
+        return True
+    return _meta(cfg, "route_framework") == "django"
+
+
+def _routes_on(cfg) -> bool:
+    return bool(cfg.raw.get("app")) or django_mode(cfg)
+
+
+def _in_tree(rel: str) -> bool:
+    return bool(rel) and not rel.startswith("/")
+
+
+def _route_handler(cfg, file: str, qualname: str) -> dict:
+    return {"module": differ.module_for(file, cfg.root)[0], "qualname": qualname} if _in_tree(file) and qualname else {}
+
+
+def route_targets(cfg, targets: list[differ.Target], skipped: list | None = None) -> list[differ.Target]:
     """API routes whose handler is among the targets, with the requests to send (roadmap C3). Needs `app:` in the
-    config and the routes table from the index."""
+    config (or Django mode, Sprint 7.5) and the routes table from the index.
+
+    Sprint 7.5, Django mode: also the routes whose view class has an edited method in its recorded MRO (a hook method
+    such as get_queryset or get_context_data, or a project mixin's method), gated on that method's changed statements
+    (D5); a default-GET function view also gets the methods literal test calls use (D4); at most MAX_ROUTES_PER_HANDLER
+    routes per edited function, the rest named in `skipped`."""
     from indexer import db
     from runner import routes_diff
-    if not cfg.raw.get("app") or not targets or not db.exists(cfg.root):
+    if not _routes_on(cfg) or not targets or not db.exists(cfg.root):
         return []
+    django = django_mode(cfg)
     conn = db.connect(cfg.root)
     try:
         by_key = {(t.file, t.qualname): t for t in targets if t.kind != "route"}
-        out = []
-        for method, path, file, qualname in routes_diff.routes_for(conn, set(by_key)):
-            h = by_key[(file, qualname)]
-            requests = routes_diff.requests_for(cfg.root, method, path, routes_diff.handler_params(conn, file, qualname))
+        planned: list[tuple] = []   # (edited target, row, method, via MRO)
+        for row in routes_diff.routes_for(conn, set(by_key)):
+            planned.append((by_key[(row.file, row.qualname)], row, row.method, False))
+        if django:
+            # An edited request handler (get, post, ...) is matched by its own rows above; through the MRO it would also
+            # target its class's other methods' routes, which never run it.
+            edited = [t for t in by_key.values() if not t.via and "." in t.qualname
+                      and t.qualname.rsplit(".", 1)[1] not in DJANGO_HTTP_METHODS]
+            handled = {(row.method, row.path) for _, row, _, _ in planned}
+            for t in edited:
+                cls = t.qualname.rsplit(".", 1)[0]
+                for row in routes_diff.mro_rows(conn, {(t.file, cls)}):
+                    if (row.method, row.path) in handled or (row.file, row.qualname) == (t.file, t.qualname):
+                        continue
+                    planned.append((t, row, row.method, True))
+            extra = []
+            for t, row, method, via in planned:
+                if row.method_source == "default":
+                    for m in routes_diff.test_methods(cfg.root, row)[:MAX_TEST_METHODS]:
+                        extra.append((t, row, m, via))
+            planned += extra
+        out: list[differ.Target] = []
+        names: set[str] = set()
+        per_target: dict = {}
+        for h, row, method, via in planned:
+            name = f"{method} {row.path}"
+            if name in names:
+                continue
+            key = (h.file, h.qualname)
+            if django and per_target.get(key, 0) >= MAX_ROUTES_PER_HANDLER:
+                if skipped is not None:
+                    skipped.append({"file": h.file, "qualname": name, "via_file": h.file, "kind": "route",
+                                    "reason": f"over the limit of {MAX_ROUTES_PER_HANDLER} routes per edited function"})
+                continue
+            per_target[key] = per_target.get(key, 0) + 1
+            names.add(name)
+            requests = routes_diff.requests_for(cfg.root, method, row.path, routes_diff.handler_params(conn, row.file, row.qualname),
+                                                row if row.django else None)
             # Sprint 7.2a: a route is judged by the changed statements its requests ran, like a caller: the handler's own
             # (its entry gate after a decorator-only edit), or, when the handler is only a caller, the edited function's.
             # A route never gets `via`: that drives caller-only logic (carving, the caller hedge, ledger "via" text).
-            if h.via:
+            if via:
+                gate = differ.caller_gate([h])  # D5: an edited hook or mixin method of the view class
+                handler = _route_handler(cfg, row.file, row.qualname)
+            elif h.via:
                 gate = {"callees": list(h.callees), "callee_file": h.callee_file, "callee_new_gate": list(h.callee_new_gate),
                         "callee_old_gate": list(h.callee_old_gate), "entry_gate": h.entry_gate}
+                handler = _route_handler(cfg, row.file, row.qualname)
             else:
                 gate = differ.caller_gate([h]) if (h.new_gate or h.old_gate) else {"callees": [h.qualname]}
-            handler = {"module": differ.module_for(file, cfg.root)[0], "qualname": qualname}
-            out.append(differ.Target(file, f"{method} {path}", "route", [], symbols.sha(f"{method} {path}|{h.code_hash}"),
+                handler = {"module": differ.module_for(row.file, cfg.root)[0], "qualname": row.qualname}
+            out.append(differ.Target(row.file if not via else h.file, name, "route", [], symbols.sha(f"{name}|{h.code_hash}"),
                                      requests=requests, handler=handler, **gate))
+        return out
+    except Exception:  # noqa: BLE001 - a route that cannot be planned is skipped, never a failed check
+        return []
+    finally:
+        conn.close()
+
+
+URLCONF_REMOVED_NOTE = "the edit removed its entry from {rel}"
+URLCONF_VIEW_NOTE = "the edited URLconf now routes it to `{view}`"
+
+
+def _urlconf_prefix(rows, rel: str, root_urlconf_files: set[str]) -> str:
+    """The display prefix the URLconf `rel` is included under ('' for the root URLconf), read from one of its own rows."""
+    if rel in root_urlconf_files:
+        return ""
+    for r in rows:
+        if r.urlconf_file == rel and r.own_pattern and r.path.endswith(r.own_pattern):
+            return r.path[1:len(r.path) - len(r.own_pattern)]
+    return ""
+
+
+def urlconf_route_targets(cfg, rel: str, before: str | None, after: str | None,
+                          taken: set[str] | frozenset = frozenset(), skipped: list | None = None) -> list[differ.Target]:
+    """Sprint 7.5 (D8): an edit to a Django URLconf targets the baseline routes of the `urlpatterns` entries it removed
+    or changed (route text, view, kwargs, name): a removed or moved path answers 404 in the edited code (different); a
+    view swap is compared on its responses. An include() entry targets every row under it; a `urlpatterns` that is not
+    one literal list targets every row of the URLconf. Removed entries first, at most MAX_URLCONF_ROUTES. No gate
+    (M == 0): the baseline row's handler must be entered in the edited code. Additions get no target."""
+    from indexer import db
+    from runner import django_urls, routes_diff
+    if not django_mode(cfg) or before is None or after is None or before == after or not db.exists(cfg.root):
+        return []
+    conn = db.connect(cfg.root)
+    try:
+        rows = routes_diff.rows_from(conn, "baseline_routes")
+        own = [r for r in rows if r.urlconf_file == rel and r.method != "ANY"]
+        root_module = db.get_meta(conn, "django_root_urlconf", "") or ""
+        is_root = bool(root_module) and any(rel == f or rel.endswith("/" + f) for f in django_urls.module_files(root_module))
+        if not own and not is_root:
+            return []   # not a URLconf the index knows (a root URLconf of includes only has no rows of its own)
+        pairs, dynamic = django_urls.changed(before, after)
+        prefix = _urlconf_prefix(rows, rel, {rel} if is_root else set())
+        chosen: list[tuple] = []   # (row, old entry, new entry)
+        if dynamic:
+            for r in own:
+                chosen.append((r, None, None))
+        for old, new in pairs:
+            if old.is_include:
+                files = django_urls.module_files(old.include_target or "")
+                start = "/" + prefix + django_urls.route_display(old)
+                under = [r for r in rows if r.urlconf_file != rel and r.method != "ANY"
+                         and (any(r.urlconf_file == f or r.urlconf_file.endswith("/" + f) for f in files) or r.path.startswith(start))]
+                chosen += [(r, old, new) for r in under]
+            else:
+                chosen += [(r, old, new) for r in own if r.own_pattern == old.route
+                           and (not (old.name and r.url_name) or r.url_name.split(":")[-1] == old.name)]
+        out: list[differ.Target] = []
+        names = set(taken)
+        for r, old, new in chosen:
+            name = f"{r.method} {r.path}"
+            if name in names:
+                continue
+            if len(out) >= MAX_URLCONF_ROUTES:
+                if skipped is not None:
+                    skipped.append({"file": rel, "qualname": name, "via_file": rel, "kind": "route",
+                                    "reason": f"over the limit of {MAX_URLCONF_ROUTES} routes per URLconf edit"})
+                continue
+            names.add(name)
+            if old is None:
+                text, note = "dynamic|" + symbols.sha(before) + "|" + symbols.sha(after), ""
+            else:
+                text = old.text + "|" + (new.text if new is not None else "removed")
+                note = (URLCONF_REMOVED_NOTE.format(rel=rel) if new is None else
+                        URLCONF_VIEW_NOTE.format(view=new.view_text) if new.view_text != old.view_text and not old.is_include else "")
+            requests = routes_diff.requests_for(cfg.root, r.method, r.path, routes_diff.handler_params(conn, r.file, r.qualname), r)
+            out.append(differ.Target(rel, name, "route", [], symbols.sha(f"{name}|urlconf|{text}"), requests=requests,
+                                     handler=_route_handler(cfg, r.file, r.qualname), route_note=note))
         return out
     except Exception:  # noqa: BLE001 - a route that cannot be planned is skipped, never a failed check
         return []
@@ -236,6 +404,8 @@ def route_targets(cfg, targets: list[differ.Target]) -> list[differ.Target]:
 
 PREFIX_NOTE = ("the route's path was read from the decorator of {name}, so it may lack a router or blueprint prefix "
                "(the framework's own routes for the code before the edit were not available)")
+URLCONF_PREFIX_NOTE = ("the route's path was read from the URLconf entry naming {name}, so it may lack an include() prefix "
+                       "(the framework's own routes for the code before the edit were not available)")
 
 
 def _successor(old, rows: list[tuple[str, str, str]], added: list, taken: set[str]):
@@ -280,7 +450,7 @@ def removed_route_targets(cfg, rel: str, before: str | None, after: str | None, 
     from indexer import db, routes as index_routes
     from runner import examples, routes_diff
     from guardlib import symbol_diff
-    if not cfg.raw.get("app") or before is None or after is None:
+    if not _routes_on(cfg) or before is None or after is None:
         return []
     try:
         changes = symbol_diff.diff(before, after)
@@ -298,7 +468,8 @@ def removed_route_targets(cfg, rel: str, before: str | None, after: str | None, 
         module = differ.module_for(rel, cfg.root)[0]
         for c in gone:
             old = c.before
-            rows = index_routes.old_handler_routes(conn, rel, old.qualname, old.decorators)
+            rows = index_routes.old_handler_routes(conn, rel, old.qualname, old.decorators,
+                                                   django_root=cfg.root if django_mode(cfg) else None)
             if not rows:
                 continue
             new = c.after if c.kind != "deleted" else _successor(old, rows, added, paired)
@@ -316,11 +487,13 @@ def removed_route_targets(cfg, rel: str, before: str | None, after: str | None, 
                 if name in seen:
                     continue
                 seen.add(name)
-                requests = routes_diff.requests_for(cfg.root, method, path, old.params)
+                row = index_routes.old_row(conn, rel, old.qualname, method, path)
+                requests = routes_diff.requests_for(cfg.root, method, path, old.params, row)
+                note = (PREFIX_NOTE.format(name=old.qualname) if source == "decorator" else
+                        URLCONF_PREFIX_NOTE.format(name=old.qualname) if source == "urlconf" else "")
                 out.append(differ.Target(rel, name, "route", [], symbols.sha(f"{name}|{how}|{text}"), requests=requests,
                                          handler=handler, old_handler={"module": module, "qualname": old.qualname},
-                                         route_note=PREFIX_NOTE.format(name=old.qualname) if source == "decorator" else "",
-                                         **gate))
+                                         route_note=note, **gate))
         return out
     except Exception:  # noqa: BLE001 - a route that cannot be planned is skipped, never a failed check
         return out
@@ -346,10 +519,13 @@ def targets_for(cfg, rel: str, data: dict, skipped: list | None = None) -> list[
                       skipped=extra, limit=room)
     for dep in deps:
         targets[dep.qualname] = dep
-    for route in route_targets(cfg, list(targets.values())):
+    for route in route_targets(cfg, list(targets.values()), skipped=extra):
         targets[route.qualname] = route
     # Sprint 7.2b: routes of handlers this edit deleted or renamed, placed with the other routes.
     for route in removed_route_targets(cfg, rel, before, after, set(targets)):
+        targets.setdefault(route.qualname, route)
+    # Sprint 7.5 (D8): routes of the URLconf entries this edit removed or changed.
+    for route in urlconf_route_targets(cfg, rel, before, after, set(targets), skipped=extra):
         targets.setdefault(route.qualname, route)
     for t in targets.values():
         decl = intent.declaration_for(data, t.file, t.qualname)
@@ -410,10 +586,13 @@ def targets_for(cfg, rel: str, data: dict, skipped: list | None = None) -> list[
 def _remember_skipped(data: dict, skipped: list[dict]) -> None:
     """Callers left out of a check stay in the ledger as "callers_skipped" {file::qualname: {reason, via_file}}
     until a later check runs them (record removes them), for the Stop report and session map (roadmap 6.5).
-    They are not written into "callers_run": the session map reads every entry there as "tried, could not be run"."""
+    They are not written into "callers_run": the session map reads every entry there as "tried, could not be run".
+    Sprint 7.5: a route left out (kind "route") is kept there with its kind, so the report names it as a route and
+    the session map, which draws callers only, leaves it out."""
     store = data.setdefault("callers_skipped", {})
     for s in skipped:
-        store[f"{s['file']}::{s['qualname']}"] = {"reason": s["reason"][:200], "via_file": s["via_file"]}
+        store[f"{s['file']}::{s['qualname']}"] = {"reason": s["reason"][:200], "via_file": s["via_file"],
+                                                  **({"kind": s["kind"]} if s.get("kind") else {})}
 
 
 def prune_skipped(data: dict, changed: list[str]) -> None:

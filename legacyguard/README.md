@@ -46,7 +46,7 @@ Under `behavioral_diff:`, `deterministic: false` turns off the fixed random seed
 
 `mutants: 8` under `behavioral_diff:` sets how many small bugs are planted in the changed lines after a pass, to show how strong the inputs were (0 turns it off).
 
-With `app:` set (FastAPI, Starlette or Flask) and the index built, a change that reaches a route handler also sends the same HTTP requests to the old and the new app in process, and compares status, content type and body.
+With `app:` set (FastAPI, Starlette or Flask) and the index built, a change that reaches a route handler also sends the same HTTP requests to the old and the new app in process, and compares status, content type and body. For Django, `django_settings` is enough (auto-setup writes it): routes come from the URLconf, requests go through Django's test client with `DEBUG=False`, a 500 is compared by its exception, and a view that touches the database is reported untested ("needs a database"); no database is ever opened. Django REST Framework ViewSets are not diffed yet.
 
 With `contracts.proto` set and [buf](https://buf.build/docs/cli/installation/) (1.32.0 or later) on PATH, the Stop audit and CI run `buf breaking` on the `.proto` files under that folder, the session baseline (or the base commit) against the working tree, with LegacyGuard's own buf config (category `FILE`, or `contract_tools.buf_category: PACKAGE | WIRE_JSON | WIRE`); the project's `buf.yaml` is not read. `contract_tools.buf: false` turns it off.
 

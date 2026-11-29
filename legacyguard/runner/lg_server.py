@@ -49,6 +49,30 @@ def _warm(names: list[str]) -> None:
             W.GUARD_WRITES["allowed"] = True
 
 
+def _django_warm() -> None:
+    """Sprint 7.5 (D13): the baseline server also loads the URLconf tree and the middleware once (prepare already ran
+    setup_django, with the database guard and Django's seeded randomness). The URLconf modules it loaded are listed in
+    the ping reply's `warm`. It never sets up the test environment (D17): a route run does that, per run, in the child."""
+    W.GUARD_WRITES["allowed"] = False
+    try:
+        with W.setup_phase():
+            STATE["warm"].update(W.django_warm())
+    except BaseException:  # noqa: BLE001
+        pass
+    finally:
+        W.GUARD_WRITES["allowed"] = True
+
+
+def _django_env() -> bool:
+    if "django" not in sys.modules:
+        return False
+    try:
+        from django.test import utils as test_utils
+        return hasattr(test_utils._TestState, "saved_data")
+    except BaseException:  # noqa: BLE001
+        return False
+
+
 def _run(msg: dict) -> dict:
     request = msg["request"]
     W.add_paths(request)
@@ -110,6 +134,8 @@ def serve(sock_path: str, init_path: str, mode: str) -> None:
     STATE["root_real"], STATE["setup_error"] = W.prepare({**init, "scratch": None, "cwd": None}, with_django=(mode == "baseline"))
     W.GUARD_WRITES["allowed"] = True  # the server's own bookkeeping; children turn the blocks back on
     _warm(list(init.get("warm") or []))
+    if mode == "baseline" and init.get("django_settings") and not STATE["setup_error"]:
+        _django_warm()
     while True:
         try:
             conn, _ = server.accept()
@@ -131,7 +157,8 @@ def serve(sock_path: str, init_path: str, mode: str) -> None:
             if cmd == "stop":
                 conn.sendall(b'{"ok": true}\n')
                 break
-            reply = {"ok": True, "runs": STATE["runs"], "warm": sorted(STATE["warm"])} if cmd == "ping" else _run(msg) if cmd == "run" else {"ok": False}
+            reply = ({"ok": True, "runs": STATE["runs"], "warm": sorted(STATE["warm"]), "django_env": _django_env()}
+                     if cmd == "ping" else _run(msg) if cmd == "run" else {"ok": False})
             try:
                 conn.sendall((json.dumps(reply) + "\n").encode())
             except OSError:

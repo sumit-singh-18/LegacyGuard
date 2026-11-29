@@ -34,7 +34,30 @@ def connect(root: str) -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    _ensure_route_columns(conn)
     return conn
+
+
+# Sprint 7.5 (D11): Django rows carry more than METHOD, path and handler. Added to both route tables when missing, so an
+# index built before 7.5 keeps working; Flask/FastAPI and decorator rows leave them ''.
+ROUTE_COLUMNS = ("url_name", "urlconf_file", "own_pattern", "regex", "converters", "view_class", "view_file", "view_mro",
+                 "method_source")
+ROUTE_FIELDS = ("method", "path", "handler_qualname", "handler_file", "source") + ROUTE_COLUMNS
+
+
+def _ensure_route_columns(conn) -> None:
+    for table in ("routes", "baseline_routes"):
+        have = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for col in ROUTE_COLUMNS:
+            if col in have:
+                continue
+            try:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT DEFAULT ''")
+            except sqlite3.OperationalError as exc:
+                # Two processes connecting at once: the other one added it first.
+                if "duplicate column name" not in str(exc).lower():
+                    raise
+    conn.commit()
 
 
 def exists(root: str) -> bool:

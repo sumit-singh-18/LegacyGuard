@@ -72,7 +72,8 @@ def build(cfg, data: dict) -> dict:
     except Exception:  # noqa: BLE001 - the page falls back to the defaults
         pass
     ran = data.get("callers_run") or {}
-    skipped = data.get("callers_skipped") or {}  # callers left out of a check, never tried (roadmap 6.5)
+    # callers left out of a check, never tried (roadmap 6.5); routes left out (Sprint 7.5) are not callers
+    skipped = {k: v for k, v in (data.get("callers_skipped") or {}).items() if v.get("kind") != "route"}
     if model["index"] and changed:
         conn = idb.connect(cfg.root)
         try:

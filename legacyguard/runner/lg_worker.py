@@ -1370,6 +1370,7 @@ def reset_determinism() -> None:
         return
     _CLOCK["t"], _CLOCK["mono"], _CLOCK["reads"] = FROZEN_START, MONO_START, 0
     _IDS.seed(0)
+    _DJ_RANDOM.seed(0)  # Sprint 7.5 (D7): Django's CSRF tokens and session keys
     random.seed(0)
     _THREAD_IDS.clear()
     if hasattr(threading, "_counter"):
@@ -1440,14 +1441,19 @@ def load_app(ref: str):
     return obj
 
 
-def _http_caller(app_ref: str, seen: dict | None = None):
-    """A callable(method, path, json=None, params=None) that sends one request to the app in process and returns
-    {status, content_type, body}: Flask's test client, or Starlette/FastAPI's TestClient (roadmap C3). seen["status"]
-    gets each response's status code, and seen["routed"] whether a route of the app matched the method and path
-    (True, False, or None when that could not be told), so a 404/405 from routing is told apart from one a dependency,
-    hook or decorator gave (Sprint 7.2a)."""
+def _http_caller(app_ref: str, seen: dict | None = None, framework: str = ""):
+    """(call, close): call(method, path, json=None, params=None, form=None) sends one request to the app in process and
+    returns {status, content_type, body}: Flask's test client, Starlette/FastAPI's TestClient (roadmap C3), or Django's
+    test client (Sprint 7.5: framework "django", or an `app:` that is a Django WSGI/ASGI handler, which is never called
+    itself). seen["status"] gets each response's status code, and seen["routed"] whether a route of the app matched the
+    method and path (True, False, or None when that could not be told), so a 404/405 from routing is told apart from
+    one a dependency, hook or decorator gave (Sprint 7.2a). close() ends the run (Django: the test environment)."""
     seen = seen if seen is not None else {}
+    if framework == "django":
+        return _django_caller(seen)
     app = load_app(app_ref)
+    if _is_django_handler(app):
+        return _django_caller(seen)
     if hasattr(app, "test_client"):  # Flask
         client = app.test_client()
 
@@ -1468,14 +1474,14 @@ def _http_caller(app_ref: str, seen: dict | None = None):
             name = type(exc).__name__
             return False if name in ("NotFound", "MethodNotAllowed") else (True if name == "RequestRedirect" else None)
 
-        def call(method, path, json=None, params=None):
+        def call(method, path, json=None, params=None, form=None):
             seen["routed"] = routed(method, path)
-            resp = client.open(path, method=method, json=json, query_string=params)
+            resp = client.open(path, method=method, json=json, query_string=params, **({"data": form} if form is not None else {}))
             seen["status"] = resp.status_code
             body = resp.get_json(silent=True)
             return {"status": resp.status_code, "content_type": (resp.content_type or "").split(";")[0],
                     "body": body if body is not None else resp.get_data(as_text=True)[:4000]}
-        return call
+        return call, _no_close
     from starlette.testclient import TestClient  # FastAPI and Starlette; no lifespan, so start-up hooks do not run
     async def probe(scope, receive, send):
         # Starlette's Router.app records what routing did in the request scope: "router" before matching, "route" and
@@ -1490,9 +1496,9 @@ def _http_caller(app_ref: str, seen: dict | None = None):
                 seen["routed"] = _starlette_routed(scope)
     client = TestClient(probe, raise_server_exceptions=False)
 
-    def call(method, path, json=None, params=None):
+    def call(method, path, json=None, params=None, form=None):
         seen["routed"] = None
-        resp = client.request(method, path, json=json, params=params)
+        resp = client.request(method, path, json=json, params=params, **({"data": form} if form is not None else {}))
         seen["status"] = resp.status_code
         if seen.get("routed") == "no route":
             seen["routed"] = None if resp.status_code == 405 else True
@@ -1501,7 +1507,11 @@ def _http_caller(app_ref: str, seen: dict | None = None):
         except ValueError:
             body = resp.text[:4000]
         return {"status": resp.status_code, "content_type": resp.headers.get("content-type", "").split(";")[0], "body": body}
-    return call
+    return call, _no_close
+
+
+def _no_close():
+    return None
 
 
 def _starlette_routed(scope):
@@ -1614,30 +1624,524 @@ def _route_tracer(span, gate, cur: list, stale: set):
 
 
 def _handler_span(handler: dict):
-    """The span of the route's handler, or None when it cannot be resolved (then whether a request entered it is not
-    known). A handler defined inside a factory has a `<locals>` qualname and cannot be resolved."""
+    """(span, absent): the span of the route's handler, or None when it cannot be resolved (then whether a request
+    entered it is not known). A handler defined inside a factory has a `<locals>` qualname and cannot be resolved.
+    Sprint 7.5 (D15): absent is True when the handler is not in this tree at all, by the rule run_function uses for
+    "missing": the qualname walk fails with AttributeError after the module imported (not one raised during the
+    import), or the import fails with a ModuleNotFoundError for the handler's own module (or a parent package of
+    it). Any other failure is unknown."""
     if not handler or not handler.get("module") or not handler.get("qualname"):
-        return None
+        return None, False
+    module = handler["module"]
     try:
-        fn, _, _ = _resolve(handler["module"], handler["qualname"])
+        fn, _, _ = _resolve(module, handler["qualname"])
+    except AttributeError:
+        # Absent only when the module imported and the qualname walk failed; an AttributeError raised while the
+        # module was importing (it is then not in sys.modules, or still initializing) is unknown.
+        mod = sys.modules.get(module)
+        loaded = mod is not None and not getattr(getattr(mod, "__spec__", None), "_initializing", False)
+        return None, loaded
+    except ModuleNotFoundError as exc:
+        own = exc.name is not None and (module == exc.name or module.startswith(exc.name + "."))
+        return None, own
     except BaseException:  # noqa: BLE001
-        return None
-    return _span(fn) if fn is not None else None
+        return None, False
+    return (_span(fn) if fn is not None else None), False
+
+
+# ---- Sprint 7.5: Django routes ----
+# Django is imported only inside these functions, after prepare() and django.setup(); the module stays stdlib-only.
+DJANGO_SKIP_METHODS = ("head", "options", "trace")
+_DJ = {"db_blocked": False, "secrets": None}
+_DJ_RANDOM = random.Random(0)
+
+
+class _DjangoEnvFailed(Exception):
+    """The Django test environment could not be set up for a route run (D17): the route is untested, never broken."""
+
+
+def _unpartial(cb):
+    import functools
+    while isinstance(cb, functools.partial):
+        cb = cb.func
+    return cb
+
+
+def django_declared_methods(cb):
+    """The methods of a `require_http_methods(...)` wrapper (require_GET/POST/safe included), read from the
+    `request_method_list` free variable while walking `__wrapped__`; None when the view declares none."""
+    fn, depth = _unpartial(cb), 0
+    while fn is not None and depth < 20:
+        code = getattr(fn, "__code__", None)
+        if code is not None and "request_method_list" in code.co_freevars:
+            try:
+                cell = fn.__closure__[code.co_freevars.index("request_method_list")].cell_contents
+                return [str(m).upper() for m in cell]
+            except Exception:  # noqa: BLE001
+                return None
+        fn, depth = getattr(fn, "__wrapped__", None), depth + 1
+    return None
+
+
+def _urlconf_label(name):
+    """A URLconf's module name: include() takes a dotted string or a module object (then its __name__)."""
+    if isinstance(name, str):
+        return name
+    return getattr(name, "__name__", None) if isinstance(name, types.ModuleType) else None
+
+
+def django_urlconf_walk() -> list[str]:
+    """Load every URLconf of the project (included ones import lazily, on first use) and return their module names:
+    the root ROOT_URLCONF and every include() met on the way down."""
+    from django.conf import settings
+    from django.urls import get_resolver
+    names = [_urlconf_label(getattr(settings, "ROOT_URLCONF", None))]
+
+    def walk(patterns, depth):
+        for p in patterns:
+            if hasattr(p, "url_patterns") and depth < 30:
+                names.append(_urlconf_label(getattr(p, "urlconf_name", None)))
+                walk(p.url_patterns, depth + 1)
+    walk(get_resolver().url_patterns, 0)
+    return [n for n in dict.fromkeys(names) if n]
+
+
+def _regex_display(raw: str) -> str:
+    """A RegexPattern as a display path: ^ and $ dropped, (?P<name>...) as <name>, unnamed groups as <arg0>...; the raw
+    regex prefixed 're:' when metacharacters are left over."""
+    text = raw[1:] if raw.startswith("^") else raw
+    if text.endswith("\\Z"):
+        text = text[:-2]
+    elif text.endswith("$") and not text.endswith("\\$"):
+        text = text[:-1]
+    out, i, unnamed = "", 0, 0
+    while i < len(text):
+        c = text[i]
+        if c == "\\" and i + 1 < len(text):
+            nxt = text[i + 1]
+            if nxt.isalnum():
+                return "re:" + raw
+            out += nxt
+            i += 2
+            continue
+        if c == "(":
+            depth, j = 0, i
+            while j < len(text):
+                if text[j] == "\\":
+                    j += 2
+                    continue
+                if text[j] == "(":
+                    depth += 1
+                elif text[j] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            if j >= len(text):
+                return "re:" + raw
+            group = text[i:j + 1]
+            if group.startswith("(?P<"):
+                out += "<" + group[4:group.index(">")] + ">"
+            elif group.startswith("(?"):
+                return "re:" + raw
+            else:
+                out += f"<arg{unnamed}>"
+                unnamed += 1
+            i = j + 1
+            continue
+        if c in ".^$*+?{}[]|)":
+            return "re:" + raw
+        out += c
+        i += 1
+    return out
+
+
+def _regex_groups(raw: str) -> dict:
+    """{name: group regex} for the named groups of a raw regex (unnamed groups as arg0, arg1...)."""
+    out, i, unnamed = {}, 0, 0
+    while i < len(raw):
+        if raw[i] == "\\":
+            i += 2
+            continue
+        if raw[i] == "(" and not raw.startswith("(?:", i):
+            depth, j = 0, i
+            while j < len(raw):
+                if raw[j] == "\\":
+                    j += 2
+                    continue
+                depth += raw[j] == "("
+                depth -= raw[j] == ")"
+                if depth == 0:
+                    break
+                j += 1
+            group = raw[i:j + 1]
+            if group.startswith("(?P<") and ">" in group:
+                name = group[4:group.index(">")]
+                out[name] = group[group.index(">") + 1:-1]
+            elif not group.startswith("(?"):
+                out[f"arg{unnamed}"] = group[1:-1]
+                unnamed += 1
+            i = j + 1
+            continue
+        i += 1
+    return out
+
+
+_DJANGO_CONVERTERS = {"IntConverter": "int", "StringConverter": "str", "SlugConverter": "slug", "UUIDConverter": "uuid",
+                      "PathConverter": "path"}
+
+
+def _converter_kind(conv) -> str:
+    name = type(conv).__name__
+    if type(conv).__module__ == "django.urls.converters" and name in _DJANGO_CONVERTERS:
+        return _DJANGO_CONVERTERS[name]
+    return name.lower().replace("converter", "")
+
+
+def _in_tree(path: str, root_real: str) -> bool:
+    return bool(path) and bool(root_real) and path.startswith(root_real) and "/site-packages/" not in path \
+        and "/dist-packages/" not in path
+
+
+def django_routes(root_real: str) -> tuple[list, dict]:
+    """Sprint 7.5: one row per endpoint and method of the project's URLconf tree, [METHOD, display path, handler
+    qualname, handler file, extras], and the index meta. Extras: url_name (namespaced), urlconf_file (the innermost
+    URLconf's file), own_pattern, regex (the composed regex, matched against the path without its leading slash),
+    converters {name: {kind, regex}}, view_class, view_file, view_mro ([[file, qualname]] of the class's runtime MRO,
+    project classes only), method_source (class, declared or default). DRF-style ViewSet callbacks (an `actions`
+    attribute and no `view_class`) give no row; they are counted."""
+    from django.conf import settings
+    from django.urls import get_resolver
+    from django.urls.resolvers import RegexPattern, RoutePattern
+
+    def where(obj) -> str:
+        try:
+            return os.path.realpath(inspect.getsourcefile(inspect.unwrap(obj)) or "")
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def display(pattern) -> str:
+        if isinstance(pattern, RoutePattern):
+            return str(pattern)
+        if isinstance(pattern, RegexPattern):
+            return _regex_display(str(pattern))
+        return str(pattern)
+
+    def converters(pattern) -> dict:
+        out = {}
+        if isinstance(pattern, RegexPattern):
+            for name, rx in _regex_groups(str(pattern)).items():
+                out[name] = {"kind": "", "regex": rx}
+            return out
+        for name, conv in (getattr(pattern, "converters", None) or {}).items():
+            out[name] = {"kind": _converter_kind(conv), "regex": str(getattr(conv, "regex", "") or "")}
+        return out
+
+    rows: list = []
+    meta = {"framework": "django", "root_urlconf": _urlconf_label(getattr(settings, "ROOT_URLCONF", None)) or "",
+            "atomic_requests": sorted(a for a, d in (getattr(settings, "DATABASES", None) or {}).items()
+                                      if isinstance(d, dict) and d.get("ATOMIC_REQUESTS")),
+            "drf_viewsets": 0}
+    root = get_resolver()
+    root_file = os.path.realpath(getattr(root.urlconf_module, "__file__", "") or "")
+
+    def emit(p, rx, disp, namespaces, urlconf_file, convs):
+        cb = _unpartial(p.callback)
+        view_class = getattr(cb, "view_class", None)
+        if not isinstance(view_class, type) and getattr(cb, "actions", None) is not None:
+            meta["drf_viewsets"] += 1
+            return
+        base = {"url_name": ":".join(namespaces + [p.name]) if p.name else "", "urlconf_file": urlconf_file,
+                "own_pattern": str(p.pattern), "regex": rx, "converters": convs, "view_class": "", "view_file": "",
+                "view_mro": [], "method_source": ""}
+        path = "/" + disp
+        if isinstance(view_class, type):
+            mro = []
+            for c in view_class.__mro__:
+                f = where(c)
+                if _in_tree(f, root_real):
+                    mro.append([f, c.__qualname__])
+            extras = {**base, "view_class": view_class.__qualname__, "view_file": where(view_class), "view_mro": mro,
+                      "method_source": "class"}
+            for m in getattr(view_class, "http_method_names", []) or []:
+                if m in DJANGO_SKIP_METHODS or not hasattr(view_class, m):
+                    continue
+                fn = inspect.unwrap(getattr(view_class, m))
+                rows.append([m.upper(), path, getattr(fn, "__qualname__", ""), where(fn), extras])
+            return
+        fn = inspect.unwrap(cb)
+        declared = django_declared_methods(cb)
+        if declared is not None:
+            methods = [m for m in dict.fromkeys(declared) if m not in ("HEAD", "OPTIONS")]
+            source = "declared"
+        else:
+            methods, source = ["GET"], "default"
+        for m in methods:
+            rows.append([m, path, getattr(fn, "__qualname__", str(fn)), where(fn), {**base, "method_source": source}])
+
+    def walk(patterns, rx_prefix, disp_prefix, namespaces, urlconf_file, convs, depth):
+        for p in patterns:
+            seg_rx = p.pattern.regex.pattern
+            seg_rx = seg_rx[1:] if seg_rx.startswith("^") else seg_rx
+            merged = {**convs, **converters(p.pattern)}
+            if hasattr(p, "url_patterns"):
+                if depth > 30:
+                    continue
+                inner = getattr(p.urlconf_module, "__file__", None)
+                walk(p.url_patterns, rx_prefix + seg_rx, disp_prefix + display(p.pattern),
+                     namespaces + ([p.namespace] if p.namespace else []),
+                     os.path.realpath(inner) if inner else urlconf_file, merged, depth + 1)
+            else:
+                emit(p, rx_prefix + seg_rx, disp_prefix + display(p.pattern), namespaces, urlconf_file, merged)
+    walk(root.url_patterns, "", "", [], root_file, {}, 0)
+    return rows, meta
+
+
+def block_django_db() -> None:
+    """Sprint 7.5 (D2): refuse every Django database connection, recorded as a `database` block, in every Django
+    process (routes, functions, introspection, the drift check). The worker's sqlite3 stand-in is not a database
+    Django can talk to: an ORM call there fails inside Django the same way in both trees and would compare equal.
+    Patched on BaseDatabaseWrapper and on each configured connection's own class (the dummy backend of
+    `DATABASES = {}` overrides ensure_connection and _cursor), and every class attribute of the backend's module that is
+    its `complain` function (the dummy backend's ops.quote_name, reached by an ORM query before any connection)."""
+    if _DJ["db_blocked"]:
+        return
+    _DJ["db_blocked"] = True
+    from django.db import connections
+    from django.db.backends.base.base import BaseDatabaseWrapper
+
+    def guarded(*args, **kwargs):
+        BLOCKS.append("database")
+        raise GuardBlocked("database is blocked during the behavioral diff (Django connection)")
+    BaseDatabaseWrapper.ensure_connection = guarded
+    try:
+        aliases = list(connections.settings)
+    except Exception:  # noqa: BLE001
+        aliases = []
+    for alias in aliases:
+        try:
+            cls = type(connections[alias])
+            cls.ensure_connection = guarded
+            for klass in cls.__mro__:
+                if klass is BaseDatabaseWrapper:
+                    break
+                if "_cursor" in vars(klass):
+                    cls._cursor = guarded
+                    break
+            mod = sys.modules.get(cls.__module__)
+            complain = getattr(mod, "complain", None)
+            if inspect.isfunction(complain):
+                for obj in list(vars(mod).values()):
+                    if isinstance(obj, type) and obj.__module__ == mod.__name__:
+                        for key, value in list(vars(obj).items()):
+                            if value is complain:
+                                setattr(obj, key, guarded)
+        except Exception:  # noqa: BLE001 - an alias that cannot be patched is left alone
+            continue
+
+
+class _SeededSecrets:
+    """Stands in for `secrets` inside django.utils.crypto (D7): `choice` draws from a seeded Random, reseeded before
+    every input; every other attribute (compare_digest, token_*) is the real module's."""
+
+    def __init__(self, real):
+        self._real = real
+
+    def choice(self, seq):
+        return _DJ_RANDOM.choice(seq)
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+def django_determinism() -> None:
+    """Sprint 7.5 (D7): CSRF tokens and session keys come from get_random_string, which reads the module global
+    `django.utils.crypto.secrets` on every call (middleware/csrf.py imports get_random_string by name, so replacing the
+    function would not reach it)."""
+    if not DET["on"] or _DJ["secrets"] is not None:
+        return
+    try:
+        crypto = importlib.import_module("django.utils.crypto")
+    except Exception:  # noqa: BLE001
+        return
+    real = getattr(crypto, "secrets", None)
+    if real is None:
+        return
+    _DJ["secrets"] = real
+    crypto.secrets = _SeededSecrets(real)
+
+
+def django_warm() -> list[str]:
+    """Sprint 7.5 (D13), baseline warm server: load the URLconf tree and the middleware modules once, so forked
+    children start from them. Never sets up the test environment (D17). Returns the URLconf module names it loaded."""
+    names = []
+    try:
+        names = django_urlconf_walk()
+    except BaseException:  # noqa: BLE001
+        pass
+    try:
+        from django.test.client import ClientHandler
+        ClientHandler().load_middleware()
+    except BaseException:  # noqa: BLE001
+        pass
+    return [n for n in names if n in sys.modules]
+
+
+def _django_caller(seen: dict):
+    """(call, close) for Django's test client (Sprint 7.5). Per route run: the test environment with debug=False
+    (D17 b, torn down by close), the URLconf tree and the middleware loaded during set-up, cookies cleared before each
+    request (D12), secure requests when SECURE_SSL_REDIRECT is on (D14). seen["routed"] is method-aware: a class view
+    without the method, or a declared method list without it, is unmatched. A 500 with an exception is compared by the
+    exception's type and message, not the error page (D6). seen["django"] holds the run's counters (never compared)."""
+    from urllib.parse import urlencode, urlsplit
+    from django.conf import settings
+    from django.test import utils as test_utils
+    counters = {"env_setups": 0, "env_teardowns": 0, "urlconf_imported": []}
+    seen["django"] = counters
+    ours = False
+
+    def close():
+        nonlocal ours
+        if ours:
+            ours = False
+            try:
+                test_utils.teardown_test_environment()
+            finally:
+                counters["env_teardowns"] += 1
+    with setup_phase():
+        try:
+            if not hasattr(test_utils._TestState, "saved_data"):
+                test_utils.setup_test_environment(debug=False)
+                ours = True
+                counters["env_setups"] += 1
+        except BaseException as exc:  # noqa: BLE001
+            close()
+            raise _DjangoEnvFailed(f"the Django test environment could not be set up: {type(exc).__name__}: {exc}"[:400]) from None
+        try:
+            before = set(sys.modules)
+            names = django_urlconf_walk()
+            counters["urlconf_imported"] = sorted(n for n in names if n not in before and n in sys.modules)
+            from django.test import Client
+            from django.urls import Resolver404, resolve
+            client = Client(raise_request_exception=False)
+            client.handler.load_middleware()
+            secure = bool(getattr(settings, "SECURE_SSL_REDIRECT", False))
+        except BaseException:
+            close()
+            raise
+
+    def routed(method, path):
+        try:
+            match = resolve(urlsplit(path).path)
+        except Resolver404:
+            return False
+        except Exception:  # noqa: BLE001
+            return None
+        cb = _unpartial(match.func)
+        m = method.lower()
+        view_class = getattr(cb, "view_class", None)
+        if isinstance(view_class, type):
+            if m not in (getattr(view_class, "http_method_names", None) or []):
+                return False
+            return hasattr(view_class, m) or (m == "head" and hasattr(view_class, "get"))
+        declared = django_declared_methods(cb)
+        if declared is not None and method.upper() not in declared:
+            return False
+        return True
+
+    def call(method, path, json=None, params=None, form=None):
+        client.cookies.clear()
+        m = str(method).upper()
+        if params:
+            path = path + ("&" if "?" in path else "?") + urlencode(params, doseq=True)
+        seen["routed"] = routed(m, path)
+        if json is not None:
+            resp = client.generic(m, path, data=_json_dumps(json), content_type="application/json", secure=secure)
+        elif form is not None and m == "POST":
+            resp = client.post(path, data=form, secure=secure)
+        elif form is not None:
+            resp = client.generic(m, path, data=urlencode(form, doseq=True),
+                                  content_type="application/x-www-form-urlencoded", secure=secure)
+        else:
+            resp = client.generic(m, path, secure=secure)
+        seen["status"] = resp.status_code
+        ctype = (resp.get("Content-Type") or "").split(";")[0].strip()
+        if getattr(resp, "streaming", False):
+            raw = b""
+            for chunk in resp.streaming_content:
+                raw += chunk if isinstance(chunk, bytes) else str(chunk).encode()
+                if len(raw) >= 4000:
+                    break
+            body = raw[:4000].decode("utf-8", "replace")
+        else:
+            raw = resp.content
+            body = None
+            if "json" in ctype:
+                try:
+                    body = _json_loads(raw)
+                except ValueError:
+                    body = None
+            if body is None:
+                body = raw.decode(getattr(resp, "charset", None) or "utf-8", "replace")[:4000]
+        try:
+            resp.close()
+        except Exception:  # noqa: BLE001
+            pass
+        exc = getattr(resp, "exc_info", None)
+        if exc and exc[1] is not None:
+            body = {"exception": type(exc[1]).__name__, "message": lg_codec._scrub(str(exc[1]))[:500]}
+        return {"status": resp.status_code, "content_type": ctype, "body": body}
+    return call, close
+
+
+def _json_dumps(value) -> str:
+    return json.dumps(value)
+
+
+def _json_loads(raw):
+    return json.loads(raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw)
+
+
+def _is_django_handler(app) -> bool:
+    if "django" not in sys.modules:
+        return False
+    try:
+        from django.core.handlers.base import BaseHandler
+    except Exception:  # noqa: BLE001
+        return False
+    return isinstance(app, BaseHandler)
 
 
 def run_route(spec, root_real: str = "") -> dict:
     """Requests to one route of the app, compared like a function's return values. Sprint 7.2a: each request's own
     gate lines ("request_gate") and whether it entered the handler ("entered") are traced on every thread."""
     seen: dict = {}
+    framework = spec.get("framework") or ""
     try:
-        call = _http_caller(spec["app"], seen)
-        if STUBS["on"]:
-            lg_stubs.patch_loaded()  # the handlers' own outgoing calls are stubbed; the test client stays in process
+        call, close = _http_caller(spec.get("app") or "", seen, framework)
+    except _DjangoEnvFailed as exc:
+        # Sprint 7.5 (D17): read as "could not run: ..." by compare_one, untested in either tree, never broken.
+        return {"status": "setup_failed", "reason": str(exc)}
     except GuardBlocked as exc:
         return {"status": "import_blocked", "reason": str(exc)}
     except BaseException as exc:  # noqa: BLE001
         return {"status": "import_error", "reason": f"{type(exc).__name__}: {exc}"}
-    span = _handler_span(spec.get("handler") or {})
+    try:
+        if STUBS["on"]:
+            lg_stubs.patch_loaded()  # the handlers' own outgoing calls are stubbed; the test client stays in process
+        out = _route_requests(spec, root_real, call, seen)
+    finally:
+        try:
+            close()
+        except BaseException:  # noqa: BLE001 - a teardown failure must not lose the results
+            pass
+    if "django" in seen:
+        out["django"] = dict(seen["django"])  # per route run, after close(); never compared
+    return out
+
+
+def _route_requests(spec, root_real: str, call, seen: dict) -> dict:
+    span, absent = _handler_span(spec.get("handler") or {})
     gate = _gate_spec(spec, root_real)
     cur = [{"own": set(), "gate": set()}]
     stale: set = set()
@@ -1660,7 +2164,8 @@ def run_route(spec, root_real: str = "") -> dict:
                 stale.update(x for x in (_REAL["ident"].fget(t) for t in threading.enumerate()) if x is not None and x != main)
             bucket = cur[0]
             cur[0] = {"own": set(), "gate": set()}  # a leftover thread's new frames go nowhere counted
-            entered.append(bool(bucket["own"]) if span else None)
+            # D15: a handler that is not in this tree at all was not entered by any request.
+            entered.append(bool(bucket["own"]) if span else (False if absent else None))
             request_gate.append(sorted(bucket["gate"]))
             hits |= bucket["own"]
     finally:
@@ -2049,9 +2554,16 @@ def setup_django(request) -> str | None:
         with setup_phase():
             import django
             django.setup()
-        return None
     except BaseException as exc:  # noqa: BLE001
         return f"{django_settings}: {type(exc).__name__}: {exc}"[:400]
+    # Sprint 7.5: every Django process refuses database connections (D2) and seeds Django's own randomness (D7).
+    try:
+        with setup_phase():
+            block_django_db()
+            django_determinism()
+    except BaseException:  # noqa: BLE001 - the patches fail open; the blocks below them still stand
+        pass
+    return None
 
 
 def prepare(request, with_django: bool = True) -> tuple[str, str | None]:

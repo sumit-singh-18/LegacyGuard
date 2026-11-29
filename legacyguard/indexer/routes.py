@@ -7,9 +7,11 @@ import tempfile
 from pathlib import Path
 
 from guardlib import config as cfgmod, route_decorators
+from indexer import db
 from indexer.coverage_map import clean_env
 
 RUNNER = Path(__file__).resolve().parent.parent / "runner"
+ROUTES_VERSION = "7.5"  # rows carry the Django columns; an index built before is rebuilt once (indexer.refresh)
 
 # Sprint 7.2e: the app is loaded by lg_worker.load_app (`module:name` or `module:factory(literal args)`), with the same
 # set-up as the worker: lg_worker.prepare (blocks, a run scratch folder, the tree protected) and setup_phase(), so a
@@ -21,14 +23,18 @@ sys.path.insert(0, RUNNER_DIR)
 import lg_worker
 with open(REQUEST) as fh:
     request = json.load(fh)
-root_real, django_error = lg_worker.prepare(request, with_django=bool(DJANGO) and not APP)
+# Sprint 7.5 (R1-6): Django is set up from our django_settings before any load_app, so a wsgi.py's setdefault of
+# DJANGO_SETTINGS_MODULE does not decide which settings are used.
+root_real, django_error = lg_worker.prepare(request, with_django=bool(DJANGO))
 out = []
+meta = None
 def where(fn):
     try: return os.path.realpath(inspect.getsourcefile(inspect.unwrap(fn)))
     except Exception: return ""
 with lg_worker.setup_phase():
-    if APP:
-        app = lg_worker.load_app(APP)
+    app = lg_worker.load_app(APP) if APP else None
+    if APP and not lg_worker._is_django_handler(app):
+        # R2-3: a Flask/FastAPI app is walked even when the repo's Django settings fail to import.
         def add(path, methods, ep, in_schema):
             if ep is None or not in_schema: return
             for m in sorted(methods or []):
@@ -55,25 +61,22 @@ with lg_worker.setup_phase():
         else:
             walk(app.routes)
     elif DJANGO:
+        # Sprint 7.5: Django mode (django_settings and no app, or an app that is a Django WSGI/ASGI handler).
         if django_error:
             raise SystemExit(1)
-        from django.urls import get_resolver
-        def walk(patterns, prefix):
-            for p in patterns:
-                if hasattr(p, "url_patterns"):
-                    walk(p.url_patterns, prefix + str(p.pattern))
-                else:
-                    cb = p.callback
-                    out.append(["ANY", "/" + prefix + str(p.pattern), getattr(cb, "__qualname__", str(cb)), where(cb)])
-        walk(get_resolver().url_patterns, "")
+        out, meta = lg_worker.django_routes(root_real)
+if meta is not None:
+    print("LGROUTESMETA" + json.dumps(meta))
 print("LGROUTES" + json.dumps(out))
 lg_worker.drop_scratch()
 """
 
 
-def introspect(cfg, timeout: int = 60, root: str | None = None) -> list[list] | None:
-    """[[METHOD, path, handler qualname, handler file (real path)]] from the framework, or None. `root` is the tree to
-    ask (Sprint 7.2b: ci.run asks the baseline tree for baseline_routes); it defaults to the project root."""
+def introspect(cfg, timeout: int = 60, root: str | None = None, meta: dict | None = None) -> list[list] | None:
+    """[[METHOD, path, handler qualname, handler file (real path)(, extras)]] from the framework, or None. `root` is the
+    tree to ask (Sprint 7.2b: ci.run asks the baseline tree for baseline_routes); it defaults to the project root.
+    Sprint 7.5: Django rows carry a fifth field (extras, see lg_worker.django_routes), and `meta` gets the framework's
+    meta line (framework, root_urlconf, atomic_requests, drf_viewsets) when one was printed."""
     if not (cfg.raw.get("app") or cfg.raw.get("django_settings")):
         return None
     from runner import os_sandbox
@@ -95,7 +98,13 @@ def introspect(cfg, timeout: int = 60, root: str | None = None) -> list[list] | 
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
     for line in res.stdout.splitlines():
-        if line.startswith("LGROUTES"):
+        if line.startswith("LGROUTESMETA"):
+            try:
+                if meta is not None:
+                    meta.update(json.loads(line[len("LGROUTESMETA"):]))
+            except ValueError:
+                pass
+        elif line.startswith("LGROUTES"):
             try:
                 return json.loads(line[len("LGROUTES"):])
             except ValueError:
@@ -108,42 +117,86 @@ def from_decorators(conn) -> list[tuple]:
     for s in conn.execute("SELECT qualname, file, decorators FROM symbols WHERE decorators != '[]'"):
         for dec in json.loads(s["decorators"]):
             for _, method, path in route_decorators.parse(dec):
-                rows.append((method, path, s["qualname"], s["file"], "decorator"))
+                rows.append((method, path, s["qualname"], s["file"], "decorator") + EMPTY_EXTRAS)
     return rows
 
 
+EMPTY_EXTRAS = ("",) * len(db.ROUTE_COLUMNS)
+INSERT_ROUTES = (f"INSERT INTO routes({', '.join(db.ROUTE_FIELDS)}) VALUES ({', '.join('?' * len(db.ROUTE_FIELDS))})")
+
+
 def _framework_rows(live: list[list], root: str) -> list[tuple]:
-    """Introspected rows with handler files relative to the tree they came from."""
+    """Introspected rows with handler files relative to the tree they came from. Sprint 7.5: Django rows' URLconf,
+    view and view-MRO files are made relative the same way; files outside the tree stay absolute (Django's own views
+    stay visible to the map but never match a target)."""
     prefix = str(Path(root).resolve()) + "/"
-    return [(m, p, q, f[len(prefix):] if f.startswith(prefix) else f, "framework") for m, p, q, f in live]
+
+    def rel(f: str) -> str:
+        return f[len(prefix):] if f and f.startswith(prefix) else (f or "")
+    out = []
+    for row in live:
+        m, p, q, f = row[:4]
+        extras = row[4] if len(row) > 4 and isinstance(row[4], dict) else {}
+        if not extras:
+            out.append((m, p, q, rel(f), "framework") + EMPTY_EXTRAS)
+            continue
+        mro = [[rel(file), name] for file, name in extras.get("view_mro") or []]
+        out.append((m, p, q, rel(f), "framework", extras.get("url_name") or "", rel(extras.get("urlconf_file") or ""),
+                    extras.get("own_pattern") or "", extras.get("regex") or "",
+                    json.dumps(extras.get("converters") or {}, sort_keys=True), extras.get("view_class") or "",
+                    rel(extras.get("view_file") or ""), json.dumps(mro), extras.get("method_source") or ""))
+    return out
+
+
+DRF_NOTE = "{n} DRF ViewSet routes are not diffed yet"
+
+
+def _store_meta(conn, meta: dict) -> list[str]:
+    """Sprint 7.5: the framework meta in the index (route_framework, django_root_urlconf, django_atomic_requests), and
+    the index notes it gives."""
+    framework = meta.get("framework") or ""
+    db.set_meta(conn, "route_framework", framework)
+    db.set_meta(conn, "django_root_urlconf", meta.get("root_urlconf") or "")
+    db.set_meta(conn, "django_atomic_requests", json.dumps(meta.get("atomic_requests") or []))
+    notes = []
+    if meta.get("drf_viewsets"):
+        notes.append(DRF_NOTE.format(n=int(meta["drf_viewsets"])))
+    db.set_meta(conn, "route_notes", json.dumps(notes))
+    return notes
 
 
 def rebuild(conn, cfg) -> dict:
     conn.execute("DELETE FROM routes")
-    live = introspect(cfg)
+    meta: dict = {}
+    live = introspect(cfg, meta=meta)
     if live is not None:
         rows = _framework_rows(live, cfg.root)
         source = "framework"
     else:
         rows = from_decorators(conn)
         source = "decorators"
-    conn.executemany("INSERT INTO routes(method, path, handler_qualname, handler_file, source) VALUES (?,?,?,?,?)", rows)
-    return {"routes": len(rows), "source": source}
+    notes = _store_meta(conn, meta if live is not None else {})
+    conn.executemany(INSERT_ROUTES, rows)
+    out = {"routes": len(rows), "source": source}
+    if notes:
+        out["notes"] = notes
+    return out
 
 
 # ---- Sprint 7.2b: the routes of the code before the edit, for deleted and renamed handlers ----
 # The routes table describes different trees in different places: a session builds it at SessionStart, when the
 # working tree equals the baseline, while ci.run (and tools/validate.py) refresh it on the head tree. baseline_routes
 # always describes the baseline, so a handler the edit deleted or renamed still has its old METHOD and path.
-INSERT_BASELINE = ("INSERT INTO baseline_routes(method, path, handler_qualname, handler_file, source) VALUES (?,?,?,?,?)")
+INSERT_BASELINE = (f"INSERT INTO baseline_routes({', '.join(db.ROUTE_FIELDS)}) "
+                   f"VALUES ({', '.join('?' * len(db.ROUTE_FIELDS))})")
 
 
 def snapshot_baseline(conn) -> int:
     """SessionStart, right after the index refresh: the working tree equals the baseline, so the routes table is the
-    baseline's. Copied as it is (framework or decorator rows)."""
+    baseline's. Copied as it is (framework or decorator rows, every column)."""
+    cols = ", ".join(db.ROUTE_FIELDS)
     conn.execute("DELETE FROM baseline_routes")
-    conn.execute("INSERT INTO baseline_routes(method, path, handler_qualname, handler_file, source) "
-                 "SELECT method, path, handler_qualname, handler_file, source FROM routes")
+    conn.execute(f"INSERT INTO baseline_routes({cols}) SELECT {cols} FROM routes")
     return conn.execute("SELECT COUNT(*) FROM baseline_routes").fetchone()[0]
 
 
@@ -151,17 +204,22 @@ def rebuild_baseline(conn, cfg, base_dir: str) -> dict:
     """ci.run: ask the framework in the baseline tree. When introspection gives nothing the table stays empty, and the
     lookup for an old handler falls back to the routes table, then to the old function's own decorators."""
     conn.execute("DELETE FROM baseline_routes")
-    live = introspect(cfg, root=base_dir)
+    live = introspect(cfg, root=base_dir, meta={})
     rows = _framework_rows(live, base_dir) if live is not None else []
     conn.executemany(INSERT_BASELINE, rows)
     return {"routes": len(rows), "source": "framework" if live is not None else "none"}
 
 
-def old_handler_routes(conn, file: str, qualname: str, decorators: list[str]) -> list[tuple[str, str, str]]:
+def old_handler_routes(conn, file: str, qualname: str, decorators: list[str],
+                       django_root: str | None = None) -> list[tuple[str, str, str]]:
     """[(METHOD, path, source)] a handler served in the code before the edit, looked up in this order:
     1. baseline_routes; 2. routes (a session's index is the baseline's); 3. the old function's own route decorators, read
     by the shared parser (source "decorator": no router or blueprint prefix is known, so the path may lack one).
-    ANY rows (Django) give no requests and are left out.
+    ANY rows (Django before Sprint 7.5) give no requests and are left out.
+    Sprint 7.5 (D4 fallback), Django mode (`django_root` is the project root): with no row and no route decorator, a
+    function view's own require_GET/POST/safe or require_http_methods([...]) decorator gives the methods, and the
+    baseline URLconf entries whose view names the function give the paths (source "urlconf": no include() prefix is
+    known, so the path may lack one).
     In ci.run the routes table describes the head tree, so step 2 matters only when baseline_routes is empty there (the
     baseline could not be introspected). A handler that is truly gone has no head row and falls through to step 3; a
     head row under the same file and qualname belongs to a function that still exists, which symbol_diff would not
@@ -181,4 +239,46 @@ def old_handler_routes(conn, file: str, qualname: str, decorators: list[str]) ->
     for dec in decorators or []:
         for _, method, path in route_decorators.parse(dec):
             out.append((method, path, "decorator"))
+    if not out and django_root and "." not in qualname:
+        methods = None
+        for dec in decorators or []:
+            methods = route_decorators.django_methods(dec) or methods
+        for path in _urlconf_paths(conn, django_root, qualname):
+            for m in methods or ["GET"]:
+                out.append((m, path, "urlconf"))
     return sorted(set(out))
+
+
+def _urlconf_paths(conn, root: str, name: str) -> list[str]:
+    """Paths of the baseline URLconf entries whose view expression names the function (`views.name` or `name`): the
+    URLconf files known to baseline_routes, read from the baseline tree when there is one, else from the project."""
+    from runner import django_urls
+    files: list[str] = []
+    try:
+        files = sorted({r[0] for r in conn.execute("SELECT DISTINCT urlconf_file FROM baseline_routes WHERE urlconf_file != ''")
+                        if r[0] and not r[0].startswith("/")})
+    except Exception:  # noqa: BLE001
+        files = []
+    base = Path(root) / ".legacyguard" / "baseline"
+    out = []
+    for rel in files:
+        path = (base / rel) if (base / rel).exists() else (Path(root) / rel)
+        try:
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        for e in django_urls.entries(text) or []:
+            if e.route is not None and not e.is_include and e.view_text.rsplit(".", 1)[-1] == name:
+                out.append("/" + django_urls.route_display(e))
+    return out
+
+
+def old_row(conn, file: str, qualname: str, method: str, path: str):
+    """Sprint 7.5: the baseline (else current) Django row for an old handler's METHOD and path, so its requests are
+    built from the row's regex and converters; None for other frameworks or when there is none."""
+    from runner import routes_diff
+    for table in ("baseline_routes", "routes"):
+        for r in routes_diff.rows_from(conn, table):
+            if (r.file, r.qualname, r.method, r.path) == (file, qualname, method, path) and r.django:
+                return r
+    return None

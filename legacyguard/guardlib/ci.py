@@ -27,7 +27,7 @@ class Outcome:
     results: list = field(default_factory=list)       # diff.Result
     breaks: list = field(default_factory=list)        # (file, checks.Break)
     lines: dict = field(default_factory=dict)         # "file::qualname" -> line in the new file
-    skipped: list = field(default_factory=list)       # callers left out of the budget, with reasons (engine.skipped_note)
+    skipped: list = field(default_factory=list)       # callers (and routes, kind "route") left out, with reasons (engine.skipped_note)
     notes: list = field(default_factory=list)         # contract-tool notes (Sprint 7.6): oasdiff fallbacks, model drift
 
     def failing(self, cfg) -> list:
@@ -174,8 +174,9 @@ def run(root: str, base: str | None = None, python: str | None = None, index: bo
             targets = diff.changed_targets(rel, before, after)
             targets += engine.dependents(cfg, rel, targets, {t.qualname for t in targets}, skipped=out.skipped,
                                          limit=diff.MAX_FUNCTIONS - len(targets))
-            targets += engine.route_targets(cfg, targets)
+            targets += engine.route_targets(cfg, targets, skipped=out.skipped)
             targets += engine.removed_route_targets(cfg, rel, before, after, {t.qualname for t in targets})
+            targets += engine.urlconf_route_targets(cfg, rel, before, after, {t.qualname for t in targets}, skipped=out.skipped)
             seen = {(r.file, r.qualname) for r in out.results}
             targets = [t for t in targets if (t.file, t.qualname) not in seen]
             if not targets:
@@ -370,9 +371,12 @@ def report(cfg, out: Outcome) -> str:
     if untested:
         lines += ["<details><summary>Could not be checked</summary>", ""]
         lines += [f"- `{r.file}::{r.qualname}`: {r.reason}" for r in untested] + ["", "</details>", ""]
-    skipped_text = engine.skipped_note(not_run(out))
+    left = not_run(out)
+    skipped_text = engine.skipped_note(left)
     if skipped_text:
-        lines += ["<details><summary>Callers not run</summary>", ""] + [f"- {x}" for x in skipped_text.splitlines()] + ["", "</details>", ""]
+        kinds = {s.get("kind") or "caller" for s in left}
+        title = {frozenset({"caller"}): "Callers not run", frozenset({"route"}): "Routes not run"}.get(frozenset(kinds), "Callers and routes not run")
+        lines += [f"<details><summary>{title}</summary>", ""] + [f"- {x}" for x in skipped_text.splitlines()] + ["", "</details>", ""]
     lines.append("Agreement is evidence on the inputs tried, not a proof.")
     return "\n".join(lines)
 

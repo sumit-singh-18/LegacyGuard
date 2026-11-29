@@ -428,7 +428,7 @@ def _show_outcome(o: dict, other: dict | None = None) -> str:
 def show_call(target: Target, item: dict) -> str:
     if target.kind == "route":
         a = {x["name"]: lg_codec.decode(x["value"]) for x in item["args"]}
-        extra = "".join(f" {k}={json.dumps(a[k], default=str)}" for k in ("params", "json") if a.get(k) is not None)
+        extra = "".join(f" {k}={json.dumps(a[k], default=str)}" for k in ("params", "json", "form") if a.get(k) is not None)
         return f"{a.get('method')} {a.get('path')}{extra}"
     name = target.qualname.rsplit(".", 1)[-1]
     parts = []
@@ -994,6 +994,29 @@ def _index(cfg):
         return db.connect(cfg.root) if db.exists(cfg.root) else None
     except Exception:  # noqa: BLE001 - example values are a bonus
         return None
+
+
+ATOMIC_NOTE = "(ATOMIC_REQUESTS opens a database connection for every request)"
+
+
+def _django_routes(cfg, conn) -> dict | None:
+    """Sprint 7.5: {"module", "atomic"} when routes are Django's (django_settings without app, or an app the index found
+    to be a Django handler); None otherwise. module: the root URLconf (or the settings module), the spec's key."""
+    settings = cfg.raw.get("django_settings")
+    if not settings:
+        return None
+    from indexer import db
+    meta = lambda key: (db.get_meta(conn, key, "") or "") if conn is not None else ""  # noqa: E731
+    try:
+        if cfg.raw.get("app") and meta("route_framework") != "django":
+            return None
+        try:
+            atomic = json.loads(meta("django_atomic_requests") or "[]")
+        except ValueError:
+            atomic = []
+        return {"module": meta("django_root_urlconf") or settings, "atomic": bool(atomic)}
+    except Exception:  # noqa: BLE001
+        return None if cfg.raw.get("app") else {"module": settings, "atomic": False}
 
 
 def _merged_edit(edits: list[dict]) -> dict | None:
@@ -1698,15 +1721,24 @@ def _run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest
     seeds: dict = {}  # an edited function's key -> what its edit inputs were built from, for carved bases (task 6.1)
     syms: dict = {}   # key -> the signature its inputs were built for (Task 6.8e builds second-pass inputs for it)
     recorded_s = 0.0
+    django = _django_routes(cfg, conn) if any(t.kind == "route" for t in targets) else None
     for t in targets[:MAX_FUNCTIONS]:
         if t.kind == "route":
             app = cfg.raw.get("app") or ""
-            if not t.requests or not app:
+            if not t.requests or not (app or django):
                 results[t.qualname] = Result(t.file, t.qualname, UNTESTED, t.code_hash, reason="no requests could be built for this route")
                 continue
-            app_module = app.split(":", 1)[0]
-            specs.append({"module": app_module, "qualname": t.qualname, "kind": "http", "app": app, "inputs": t.requests,
-                          **({"handler": t.handler} if t.handler else {})})
+            if django:
+                # Sprint 7.5: Django's test client builds its handler from the settings; the WSGI object is never called.
+                app_module = django["module"]
+                spec = {"module": app_module, "qualname": t.qualname, "kind": "http", "framework": "django", "app": app,
+                        "inputs": t.requests}
+            else:
+                app_module = app.split(":", 1)[0]
+                spec = {"module": app_module, "qualname": t.qualname, "kind": "http", "app": app, "inputs": t.requests}
+            if t.handler:
+                spec["handler"] = t.handler
+            specs.append(spec)
             runnable[f"{app_module}:{t.qualname}"] = (t, t.requests)
             continue
         if t.file not in alias_cache:
@@ -1800,6 +1832,12 @@ def _run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest
                 results[t.qualname] = Result(t.file, t.qualname, UNTESTED, t.code_hash, inputs_tried=len(items), reason=reason)
                 continue
             results[t.qualname] = compare_one(t, items, a.get(key) if a else None, b.get(key) if b else None, n.get(key) if n else None, use_self)
+            if django and t.kind == "route" and django.get("atomic") and results[t.qualname].status == UNTESTED:
+                # D3: ATOMIC_REQUESTS wraps every view in a transaction, which opens a connection on every request.
+                r = results[t.qualname]
+                need = BLOCK_REASON["database"]
+                if need in r.reason and ATOMIC_NOTE not in r.reason:
+                    r.reason = r.reason.replace(need, f"{need} {ATOMIC_NOTE}", 1)
             if setup_note and results[t.qualname].status == UNTESTED:
                 results[t.qualname].reason += f" (the project's Django settings did not load: {setup_note})"
         if not failed and a and n:

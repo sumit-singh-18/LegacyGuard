@@ -375,6 +375,13 @@ no network, the OS sandbox when available. FILE category by default. 7.6 (contra
 left: 7.5 (Django routes), 7.7 (`/legacyguard:characterize`). Follow-ups: PreToolUse for buf (measured cost passed the
 gate); a proto parser fallback (D9); the module layout from a project `buf.yaml` (D3 b).
 
+**7.5 done (2026-11-29):** plan `docs/research/2026-11-sprint7-5-plan.md` (reviewed in 4 rounds; user decisions D2
+block the database in every Django process, D15 all frameworks, D10 plain Django only). Django URLconf routes are
+indexed (CBV methods, converters, includes), diffed through Django's test client with `DEBUG=False`, the database
+blocked ("needs a database") and CSRF randomness seeded; urls.py edits target the baseline rows they change. Sprint 7
+item left: 7.7 (`/legacyguard:characterize`). Follow-ups: 7.5b DRF ViewSets (the user allowed installing
+`djangorestframework`); a test-database mode so database views can be compared; a real Django project (D16).
+
 **Sprint 7, open roadmap items that need no new research:** C5 contract tools (oasdiff, squawk, `makemigrations
 --check`, buf when present); D3 `/legacyguard:characterize`; C3 Django route diffing; A2 layer 3 (throwaway copy-on-write working folder); route-diff
 validation on the FastAPI and Flask apps picked in run 1's research.

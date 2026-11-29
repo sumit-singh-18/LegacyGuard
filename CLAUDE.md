@@ -54,7 +54,7 @@ by a re-run under the full limit; never a detection, never fails CI, waivable). 
 
 ## Sprint 1 (branch sprint1-foundations, 2026-11-13)
 
-- **Tests:** `tests/` (pytest; 781 tests after 7.6 Part D). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
+- **Tests:** `tests/` (pytest; 831 tests after 7.5). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
   another interpreter: `LG_TEST_TARGET_PY=/path/to/python3.x`. CI: `.github/workflows/tests.yml`.
 - **Sandbox, 3 layers:** (1) OS sandbox around the worker (`runner/os_sandbox.py`: sandbox-exec on macOS,
   bubblewrap on Linux, probed once; config `behavioral_diff.os_sandbox: auto|off`). (2) PEP 578 audit hook in
@@ -97,7 +97,7 @@ by a re-run under the full limit; never a detection, never fails CI, waivable). 
 - **Routes (C3):** `runner/routes_diff.py` plus `engine.route_targets`. Targets of kind "route" carry HTTP
   requests (literal test-client calls first, then generated). The worker's `run_route` uses Flask
   `test_client` or Starlette `TestClient`. It needs `app:` in the config and the routes table (Flask
-  introspection added). Django routes are not diffed yet.
+  introspection added). Django routes: see Sprint 7.5.
 - **Fix:** `datetime.datetime`/`date` are swapped to the frozen versions only during calls
   (`frozen_datetime_module`). The global swap broke pydantic and FastAPI imports.
 
@@ -526,6 +526,73 @@ download, D7 (b) a pinned buf in CI, D1 (b) Stop and CI only, the rest as recomm
   runs unsandboxed with the full env (as for oasdiff and squawk).
 - Tests: `tests/test_buf.py` (76, 9 need the real binary; `test_fake_matches_real` compares the fake's bytes to the
   real binary's), `tests/buf_fake.py`.
+
+## Sprint 7.5 (on main, 2026-11-29), Django route diffing
+
+Plan: docs/research/2026-11-sprint7-5-plan.md (reviewer PASS round 4; user decisions D2 (a) block the database in every
+Django process, D15 (a) all frameworks, D10 (a) plain Django only (7.5b may download `djangorestframework`), D17 (b),
+the rest as recommended). Build reviewer PASS round 2 (round 1: D12 and `debug=False` were not pinned by any test;
+over-cap routes were worded as callers).
+- **Django mode (D1, `engine.django_mode`):** `django_settings` set and `app` empty, or `app:` loading a Django
+  `BaseHandler` (never called). INTROSPECT sets up Django before `load_app` whenever `django_settings` is set; with a
+  Flask/FastAPI `app:` a Django set-up error is ignored. `lg_worker.django_routes` walks the resolver (include(),
+  namespaces, converters, `re_path`; an include() of a module object records its `__name__`): one row per method,
+  CBVs from `view_class` and `http_method_names` minus head/options/trace, function views from a declared
+  `require_http_methods` list or GET (D4, plus up to 3 methods seen in literal test calls; deleted views fall back to
+  `route_decorators.django_methods`). New route columns (D11, `ALTER TABLE`, duplicate column = success): `url_name`,
+  `urlconf_file`, `own_pattern`, `regex`, `converters`, `view_class`, `view_file`, `view_mro`, `method_source`. An index
+  built before 7.5 rebuilds its routes once (`ROUTES_VERSION`). Meta: `route_framework`, `django_root_urlconf`,
+  `django_atomic_requests`, a DRF note (callbacks with `actions` and no `view_class` get no rows).
+- **Requests (`routes_diff`):** `Row`; samples for int/str/slug/uuid/path converters and regex groups; test literals with
+  `reverse`/`reverse_lazy`, form data, JSON, GET data as query params (appended to the path, `client.generic`).
+- **Worker (`_django_caller`):** `setup_test_environment(debug=False)` per route run and torn down in `run_route`'s
+  `finally` (D17 b: function diffs keep the project's settings; the warm server never calls it; failure = status
+  `setup_failed`, untested "the Django test environment could not be set up"); `Client(raise_request_exception=False)`;
+  cookies cleared before each request (D12); `secure=True` when `SECURE_SSL_REDIRECT` (D14); method-aware `routed`.
+  Compared (D6): status, content type, body (JSON parsed, else text, 4000 chars); with `exc_info`, the exception type
+  and message replace the body. `run_route` writes a never-compared `django` field (`env_setups`, `env_teardowns`,
+  `urlconf_imported`). `_http_caller` returns `(call, close)`.
+- **Database (D2, `block_django_db`, in `setup_django` for every Django process: cold workers, work-server children,
+  the baseline server, INTROSPECT, `lg_migrations.py`):** `ensure_connection` (and `_cursor` where overridden) is
+  patched on the base class and on the class of every alias in `connections.settings`, and every class attribute of a
+  backend module that is that module's `complain` (the dummy backend of `DATABASES = {}`) is replaced, so any query
+  appends `database` to BLOCKS and raises `GuardBlocked`. One blocked request makes the route (or function) untested
+  "needs a database" when there is no difference. This ends a false pass (under `io: stub` an ORM call failed the same
+  way on the FakeConnection in both trees) and costs one: an edit that adds or removes a query is untested, not
+  different. `ATOMIC_REQUESTS` makes every route untested; the reason says so (D3, routes only).
+- **Determinism (D7):** `django.utils.crypto.secrets` is replaced by a seeded object (real `compare_digest`), reseeded in
+  `reset_determinism`, so CSRF tokens and session keys repeat.
+- **Targets (`engine`):** CBV hook and mixin methods (`get_queryset`, `get_context_data`, ...) target the routes of every
+  view class whose runtime MRO (`view_mro`, project classes only) has them, gated on the edited method; an edited handler
+  method (`get`, `post`) targets only its own rows; at most `MAX_ROUTES_PER_HANDLER`=4 routes per edited function
+  (Django only). urls.py edits (D8, `urlconf_route_targets`, new `runner/django_urls.py`, ast only): entries paired by
+  route then name; changed or removed entries (and everything under a removed include()) target their baseline rows,
+  a non-literal `urlpatterns` targets all of that file's rows, at most `MAX_URLCONF_ROUTES`=6; a root URLconf of
+  include()s only is covered; additions get no target; a view swap with equal output stays untested, the reason naming
+  the new view ("the edited URLconf now routes it to `views.hello2`"). Over-cap routes carry `kind: "route"` and are
+  worded as routes in the note, the Stop report and CI ("Routes not run"); the session map leaves them out.
+- **D15, all frameworks:** `_handler_span` returns `(span, absent)`; absent = the module imported and the qualname walk
+  failed, or `ModuleNotFoundError` for the handler's own module (an import-time error stays unknown). Every request is
+  then `entered` False in the old tree, so the new-route rule can fire. `changed_targets` never lists added functions,
+  so this changes Flask/FastAPI results only when a new handler arrives as a target another way (a re-indexed session,
+  `ci.run`'s head index with a caller or hook edit).
+- **Static check (D9):** an entry removed from a literal `urlpatterns` gives `Break("http", "route:django <METHOD> <path>",
+  ...)` per method of its index rows (per row for an include()), filed under the URLconf; without rows one `GET` break
+  with an include-prefix caveat; a vanished URL name is a context note.
+- **Warm baseline server (D13):** walks the URLconf tree and loads the middleware chain once; URLconf modules go into
+  `STATE["warm"]`; ping gains `django_env`. A warm child does not re-import the URLconf.
+- Measured (fixture, CBV `get` edit, 6 requests, median of 5 whole `diff.run`): cold 0.234 s (3.12 / 6.1.3), 0.222 s
+  (3.10 / 5.2.19); warm first 0.244 / 0.241 s; warm later 0.061 / 0.047 s; one baseline worker 0.19 s cold, 0.018 s warm
+  child. A same-shape Flask check is 0.178 s cold.
+- Limits: most database views stay untested until a test-database mode exists; with `DATABASES = {}` even SQL-text-only
+  code (`str(qs.query)`) is blocked (on sqlite it runs); `Base.get` edited while a subclass overrides `get` and calls
+  `super()` targets no subclass route; an `app:` naming a Django handler without `django_settings` gives an empty
+  framework table, not a fallback; the URLconf-cap report text says "routes of edited handlers" for a urls.py edit.
+  Unverified: DRF (not installed), Django 4.2 and 6.0, backends other than sqlite and dummy, GuardBlocked through
+  asgiref, streaming bodies, PUT/PATCH form encoding, Linux bubblewrap, `ci.run` end to end on Django, a Stop run with
+  skipped routes, any real Django project (D16, the user decides which and whether to clone it).
+- Tests: `tests/test_django_routes.py` (50, real Django on both versions); `tests/test_route_rename.py` inserts name
+  their columns.
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 

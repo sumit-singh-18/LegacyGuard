@@ -17,8 +17,11 @@ def refresh(cfg, with_tests: bool = False) -> dict:
     try:
         report: dict = {"names": names.update(conn, cfg.root, cfg.scope)}
         report["contracts"] = contracts.rebuild(conn, cfg)
-        if report["names"]["parsed"] or not conn.execute("SELECT 1 FROM routes LIMIT 1").fetchone():
+        # Sprint 7.5: an index whose routes were built by an older version (Django rows were ANY then) is rebuilt once.
+        stale = db.get_meta(conn, "routes_version") != routes.ROUTES_VERSION
+        if stale or report["names"]["parsed"] or not conn.execute("SELECT 1 FROM routes LIMIT 1").fetchone():
             report["routes"] = routes.rebuild(conn, cfg)
+            db.set_meta(conn, "routes_version", routes.ROUTES_VERSION)
         head = history.head(cfg.root)
         if head != db.get_meta(conn, "head"):
             report["history"] = history.rebuild(conn, cfg.root)
