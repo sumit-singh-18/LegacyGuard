@@ -31,7 +31,7 @@ Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read 
   3.10, 3.12, 3.13; the `guard` job runs on PRs only). Working tree clean apart from the runtime folders
   `.legacyguard/` and `.claude/worktrees/` (never commit them). Recent commits: e839724 7.2b, ebd86f6 7.4 Part B,
   c3fe2f0 7.1, e90ff7f 7.6 Part A, fe0d0c5 7.6 Part B, ab1edb3 process-group fix, 6060062 7.6 Part C, then 7.6 Part D (see `git log`).
-- **831 tests** (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
+- **833 tests** (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
   real-binary tests run). The 9 real-buf tests need `LEGACYGUARD_TEST_BUF=<path to buf 1.75.0>` (or buf on `PATH`); without
   it they skip (expect 11 skipped). The verified binary was left at
   `/private/tmp/claude-501/-Users-sumit-Documents-LegacyGuard/51a1ac6f-efe0-499a-958b-a667b5aa61b9/scratchpad/buf-bin/buf`
@@ -187,6 +187,11 @@ absent in the old tree is not entered) applies to all frameworks. **Still to ask
 project to validate on, and whether cloning it is allowed. Optional follow-ups: the URLconf-cap report text says
 "routes of edited handlers" for a urls.py edit; a session-map test for skipped routes and a Stop run end to end with
 them; a test-database mode; DRF (7.5b); `Base.get` with a `super()` override in a subclass.
+
+**Fix after 7.5 (name lookups, committed on main):** 7.5's first CI run (a416214) timed out test 29 on all macOS jobs
+(Ubuntu green): `socket.getfqdn()` from Django's SMTP backend ran a real reverse lookup, which the worker did not block.
+The worker now answers lookups about this machine locally and refuses every other name lookup; see CLAUDE.md "Fix after
+7.5". Reviewer PASS round 2.
 
 **Flaky test seen in CI on f3a7621 (pre-existing, not fixed):** `test_warm.py::test_process_ids_agree_across_warm_children`
 failed once on ubuntu 3.13: the generated input `x=10054` equalled a live pid, so `lg_codec` masked the plain input

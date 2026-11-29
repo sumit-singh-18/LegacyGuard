@@ -17,6 +17,35 @@ def boom(x):
 def fetch(host):
     return socket.create_connection((host, 80))
 
+def fqdn():
+    return socket.getfqdn()
+
+def fqdn_of(name):
+    return socket.getfqdn(name)
+
+def own_address():
+    return socket.gethostbyname(socket.gethostname())
+
+def by_name(host):
+    return socket.gethostbyname(host)
+
+def by_name_ex(host):
+    return repr(socket.gethostbyname_ex(host))
+
+def by_addr(ip):
+    return repr(socket.gethostbyaddr(ip))
+
+def name_info(ip, flags=0):
+    return repr(socket.getnameinfo((ip, 80), flags))
+
+def low_level_by_addr(ip):
+    import _socket
+    return _socket.gethostbyaddr(ip)
+
+def low_level_by_name(host):
+    import _socket
+    return _socket.gethostbyname(host)
+
 def write_here(name):
     with open(name, "w") as fh:
         fh.write("x")
@@ -93,6 +122,31 @@ def test_network_blocked(tmp_path, run_worker):
     root = project(tmp_path)
     r = run1(run_worker, root, "fetch", call("example.com"))["results"][0]
     assert r["outcome"] == "blocked" and "network" in r["blocked_kinds"]
+
+
+def test_name_lookups_blocked(tmp_path, run_worker):
+    """Name lookups leave the machine and run in C, where the per-call alarm cannot cut a slow resolver: refused as
+    network. Questions about this machine get fixed local answers instead (Django's DNS_NAME reads socket.getfqdn()
+    for every e-mail), and loopback reverse lookups are answered without a resolver. The audit hook refuses every
+    gethostbyaddr/getnameinfo event, so a fixed answer coming back also shows the real C function was not called."""
+    import socket
+    root = project(tmp_path)
+    blocked = [("fqdn_of", "example.invalid"), ("fqdn_of", "192.0.2.1"), ("by_name", "example.invalid"),
+               ("by_name_ex", "example.invalid"), ("by_addr", "192.0.2.1"), ("by_addr", "example.invalid"),
+               ("name_info", "192.0.2.1"), ("low_level_by_name", "example.invalid"), ("low_level_by_addr", "127.0.0.1")]
+    for qualname, *args in blocked:
+        r = run1(run_worker, root, qualname, call(*args))["results"][0]
+        assert r["outcome"] == "blocked" and "network" in r["blocked_kinds"], (qualname, args, r)
+    answers = [("fqdn", (), "localhost"), ("fqdn_of", ("localhost",), "localhost"), ("fqdn_of", ("127.0.0.1",), "localhost"),
+               ("own_address", (), "127.0.0.1"), ("by_name", ("localhost",), "127.0.0.1"), ("by_name", ("192.0.2.1",), "192.0.2.1"),
+               ("by_name_ex", ("127.0.0.1",), "('127.0.0.1', [], ['127.0.0.1'])"),
+               ("by_name_ex", ("localhost",), "('localhost', [], ['127.0.0.1'])"),
+               ("by_addr", ("127.0.0.1",), "('localhost', [], ['127.0.0.1'])"), ("by_addr", ("::1",), "('localhost', [], ['::1'])"),
+               ("name_info", ("127.0.0.1",), "('localhost', '80')"),
+               ("name_info", ("192.0.2.1", socket.NI_NUMERICHOST | socket.NI_NUMERICSERV), "('192.0.2.1', '80')")]
+    for qualname, args, want in answers:
+        r = run1(run_worker, root, qualname, call(*args))["results"][0]
+        assert r["outcome"] == "return" and r["value"] == {"t": "v", "v": want}, (qualname, args, r)
 
 
 def test_write_into_repo_blocked(tmp_path, run_worker):

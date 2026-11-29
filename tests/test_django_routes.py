@@ -716,6 +716,37 @@ def test_18_csrf_hosts_and_18b_cookies_cleared(tmp_path, make_cfg):
     assert c.statements_reached == 1 and c.statements_total == 2, c.reason
 
 
+MAIL_VIEWS = VIEWS + '''
+
+def mailer(request):
+    from django.core import mail
+    from django.core.mail import send_mail
+    who = request.GET.get("to", "x")
+    send_mail("hi", f"hello {who}", "a@example.com", [f"{who}@example.com"])
+    last = mail.outbox[-1]
+    return JsonResponse({"sent": len(mail.outbox) > 0, "body": last.body, "to": last.to, "has_id": "Message-ID" in last.message()})
+'''
+
+
+def test_18d_mail_through_locmem_is_compared(tmp_path, make_cfg):
+    """The test environment's locmem backend takes the mail; Django's make_msgid reads socket.getfqdn(), which the
+    worker answers locally, so the view is compared (D17), not untested "needs the network"."""
+    urls = edit(URLS, '    path("hello/"', '    path("mail/", views.mailer),\n    path("hello/"')
+    tests = TESTS + '\n\ndef test_mail(client):\n    client.get("/mail/", {"to": "bob"})\n'
+    files = {**PROJECT, "shop/views.py": MAIL_VIEWS, "config/urls.py": urls, "tests/test_views.py": tests}
+    same = edit(MAIL_VIEWS, 'f"hello {who}"', '"hello " + who')
+    cfg, root, base = build(tmp_path, make_cfg, files, {"shop/views.py": same})
+    _, results = check(cfg, root, base, "shop/views.py")
+    r = results["GET /mail/"]
+    assert r.status == diff.DONE, r.reason
+    changed = edit(MAIL_VIEWS, 'f"hello {who}"', 'f"hi {who}"')
+    cfg, root, base = build(tmp_path / "b", make_cfg, files, {"shop/views.py": changed})
+    _, results = check(cfg, root, base, "shop/views.py")
+    r = results["GET /mail/"]
+    assert r.status == diff.DIFFERENT, r.reason
+    assert any("hello bob" in json.dumps(d) and "hi bob" in json.dumps(d) for d in r.differences), r.differences[:1]
+
+
 def test_18c_secure_ssl_redirect(tmp_path, make_cfg):
     settings = SETTINGS + "SECURE_SSL_REDIRECT = True\n"
     new = edit(VIEWS, 'f"hello {name}"', 'f"hello {name}" + ""')

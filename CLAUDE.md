@@ -54,7 +54,7 @@ by a re-run under the full limit; never a detection, never fails CI, waivable). 
 
 ## Sprint 1 (branch sprint1-foundations, 2026-11-13)
 
-- **Tests:** `tests/` (pytest; 831 tests after 7.5). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
+- **Tests:** `tests/` (pytest; 833 tests after 7.5). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
   another interpreter: `LG_TEST_TARGET_PY=/path/to/python3.x`. CI: `.github/workflows/tests.yml`.
 - **Sandbox, 3 layers:** (1) OS sandbox around the worker (`runner/os_sandbox.py`: sandbox-exec on macOS,
   bubblewrap on Linux, probed once; config `behavioral_diff.os_sandbox: auto|off`). (2) PEP 578 audit hook in
@@ -591,8 +591,21 @@ over-cap routes were worded as callers).
   Unverified: DRF (not installed), Django 4.2 and 6.0, backends other than sqlite and dummy, GuardBlocked through
   asgiref, streaming bodies, PUT/PATCH form encoding, Linux bubblewrap, `ci.run` end to end on Django, a Stop run with
   skipped routes, any real Django project (D16, the user decides which and whether to clone it).
-- Tests: `tests/test_django_routes.py` (50, real Django on both versions); `tests/test_route_rename.py` inserts name
-  their columns.
+- **Fix after 7.5 (name lookups, 2026-11-29):** the first CI run timed out test 29 on every macOS job: Django's SMTP
+  backend calls `socket.getfqdn()` before connecting, and the worker did not block `gethostbyaddr`, so a real reverse
+  lookup ran (slow on GitHub's macOS runners; C code the per-call alarm cannot cut). `install_blocks` now answers
+  questions about this machine locally ("", "localhost", "localhost.localdomain", `gethostname()`, loopback literals,
+  "0.0.0.0", "::"): `getfqdn` -> "localhost", `gethostbyname(_ex)` -> 127.0.0.1, `gethostbyaddr`/`getnameinfo` of
+  loopback -> fixed tuples; IP literals answer themselves; `NI_NUMERICHOST` is formatted, never looked up; every other
+  name or address is refused as network. The audit hook refuses every `socket.gethostbyname`, `gethostbyaddr` and
+  `getnameinfo` event for names, so no lookup reaches the resolver. Django mail through locmem is compared (test 18d);
+  SMTP to a real host stays "needs the network". Limits: `getaddrinfo("localhost")` is still refused (IP literals only);
+  `getfqdn()` reads "localhost" in every tree; `gethostbyname("::1")` returns "::1" where the real call raises; a
+  `from socket import gethostbyaddr` taken before the blocks gets loopback refused; `_socket.getnameinfo` with
+  `NI_NUMERICHOST` is refused (the audit event has no flags); C extensions that resolve or connect themselves (pycares,
+  pycurl, grpc) bypass both Python layers and are stopped only by the OS sandbox.
+- Tests: `tests/test_django_routes.py` (51, real Django on both versions); `tests/test_worker.py::test_name_lookups_blocked`;
+  `tests/test_route_rename.py` inserts name their columns.
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 

@@ -70,6 +70,13 @@ def _is_ip_literal(host) -> bool:
         return False
 
 
+def _is_loopback_literal(host) -> bool:
+    try:
+        return ipaddress.ip_address(host.decode() if isinstance(host, bytes) else host).is_loopback
+    except (ValueError, AttributeError, TypeError, UnicodeDecodeError):
+        return False
+
+
 def install_blocks() -> None:
     net = _blocker("network")
     socket.socket.connect = net
@@ -86,6 +93,70 @@ def install_blocks() -> None:
         return net()
 
     socket.getaddrinfo = guarded_getaddrinfo
+    # Name lookups outside getaddrinfo (Sprint 7.5 CI fix). A lookup runs in C, so a slow resolver is not cut by the
+    # per-call alarm; none of these patches ever calls the real resolver. Questions about this machine get fixed local
+    # answers, the same in every tree: socket.getfqdn() of "", gethostname() or "localhost" (Django's DNS_NAME, read by
+    # make_msgid for every e-mail, even with the locmem backend) is "localhost", and gethostbyname of those names is
+    # 127.0.0.1 (a settings module doing gethostbyname(gethostname()) still imports). A loopback address reverses to
+    # "localhost" without a hosts-file or DNS query; getnameinfo with NI_NUMERICHOST needs no lookup and is answered
+    # from the address itself. An IP literal passes a forward lookup unchanged. Everything else (another name, a
+    # reverse lookup of any other address) is refused as network; GuardBlocked is a BaseException, so library
+    # `except OSError` blocks do not swallow it.
+    local_names = {"", "localhost", "localhost.localdomain"}
+    try:
+        local_names.add(socket.gethostname())  # a local system call, not a lookup
+    except OSError:
+        pass
+
+    def _local(host) -> bool:
+        if isinstance(host, bytes):
+            host = host.decode(errors="replace")
+        return isinstance(host, str) and (host in local_names or host.lower() in local_names)
+
+    def guarded_getfqdn(name=""):
+        # "0.0.0.0" and "::" mean this machine to socket.getfqdn as well; any other name or address needs a lookup
+        if _local(name) or _is_loopback_literal(name) or name in ("0.0.0.0", "::"):
+            return "localhost"
+        return net()
+
+    def guarded_gethostbyname(host):
+        if _is_ip_literal(host):
+            return host.decode() if isinstance(host, bytes) else host
+        return "127.0.0.1" if _local(host) else net()
+
+    def guarded_gethostbyname_ex(host):
+        if _is_ip_literal(host):
+            ip = host.decode() if isinstance(host, bytes) else host
+            return ip, [], [ip]
+        return ("localhost", [], ["127.0.0.1"]) if _local(host) else net()
+
+    def guarded_gethostbyaddr(host):
+        if _is_loopback_literal(host):
+            ip = host.decode() if isinstance(host, bytes) else host
+            return "localhost", [], [ip]
+        if _local(host):
+            return "localhost", [], ["127.0.0.1"]
+        return net()
+
+    def guarded_getnameinfo(sockaddr, flags=0):
+        host = sockaddr[0] if isinstance(sockaddr, tuple) and sockaddr else None
+        port = sockaddr[1] if isinstance(sockaddr, tuple) and len(sockaddr) > 1 else 0
+        if not (_is_ip_literal(host) and isinstance(port, int)):
+            return net()
+        ip = host.decode() if isinstance(host, bytes) else host
+        if flags & socket.NI_NUMERICHOST:
+            name = ip
+        elif _is_loopback_literal(ip):
+            name = "localhost"
+        else:
+            return net()  # a PTR query for another address
+        return name, str(port)  # service names are not looked up
+
+    socket.getfqdn = guarded_getfqdn
+    socket.gethostbyname = guarded_gethostbyname
+    socket.gethostbyname_ex = guarded_gethostbyname_ex
+    socket.gethostbyaddr = guarded_gethostbyaddr
+    socket.getnameinfo = guarded_getnameinfo
     db = _blocker("database")
     sqlite3.connect = db
     sqlite3.dbapi2.connect = db
@@ -168,6 +239,14 @@ def _audit(event, args):
         if kind == "network" and event == "socket.bind" and len(args) > 1 and _is_loopback_bind(args[1]):
             kind = None  # urllib3 probes IPv6 support at import by binding to ::1; nothing leaves the machine
     elif event == "socket.getaddrinfo" and args and not (args[0] is None or _is_ip_literal(args[0])):
+        kind = "network"
+    elif event == "socket.gethostbyname" and args and not _is_ip_literal(args[0]):
+        kind = "network"  # also raised by gethostbyname_ex
+    elif event in ("socket.gethostbyaddr", "socket.getnameinfo"):
+        # Only a direct _socket call (or a reference taken before install_blocks) reaches the C function: the patches
+        # above answer every allowed case themselves. A loopback reverse lookup is refused here too, since without a
+        # hosts-file line it becomes a DNS query the alarm cannot cut; the event carries no flags, so a numeric-only
+        # getnameinfo made this way is refused as well.
         kind = "network"
     if kind:
         BLOCKS.append(kind)

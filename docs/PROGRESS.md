@@ -283,3 +283,9 @@ until the reviewer passes it. Newest entries at the bottom.
   database everywhere, D15 all frameworks, D10 plain Django (7.5b may install DRF), the rest as recommended. Build
   review round 1: REVISE (cookie clearing and `debug=False` survived mutation; over-cap routes called callers); round 2:
   PASS. 831 passed, 2 skipped on Python 3.12 / Django 6.1.3 and 3.10 / Django 5.2.19.
+- Fix after 7.5 (2026-11-29): 7.5's first CI run timed out test 29 on all three macOS jobs (each worker run ~60 s):
+  Django's SMTP backend calls `socket.getfqdn()`, and the worker left `gethostbyaddr`/`gethostbyname`/`getnameinfo`
+  unblocked, so a real reverse lookup ran. The worker now answers lookups about this machine with fixed local values and
+  refuses every other name lookup (patches and audit hook). Review round 1: REVISE (blocking `getfqdn` dropped every
+  Django e-mail, even locmem; loopback reverse lookups still hit the real resolver); round 2: PASS. 833 passed, 2
+  skipped on Python 3.12 and 3.10.
