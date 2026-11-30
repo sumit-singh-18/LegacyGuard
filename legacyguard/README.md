@@ -62,6 +62,7 @@ With `contracts.proto` set and [buf](https://buf.build/docs/cli/installation/) (
 | `/legacyguard:map` | Developer | Open the session map: what changed, what depends on it, what was checked |
 | `/legacyguard:waive <id> "<reason>"` | Developer | Accept a finding until the code changes |
 | `/legacyguard:pin <id>` | Developer | Write a regression test from a counterexample |
+| `/legacyguard:characterize <file[::qualname]> [force]` | Developer | Write characterization tests that pin the current behaviour of a file or one function (not proof it is correct) |
 | `/legacyguard:mode <mode>` | Developer | advisory, guarded or strict |
 | `declare_change` (MCP tool) | Claude | State an intended change with examples; the guard checks them and records the change as intended |
 

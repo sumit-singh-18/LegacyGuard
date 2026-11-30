@@ -295,7 +295,13 @@ def _reads_any(source: str, names: set[str]) -> bool:
 FAILED = "__failed__"
 
 
-def _run_worker(cfg, py: str, root: str, sys_path: list[str], functions: list[dict], timeout: float, warm_names: list[str] | None = None) -> dict:
+def _run_worker(cfg, py: str, root: str, sys_path: list[str], functions: list[dict], timeout: float, warm_names: list[str] | None = None,
+                overrides: dict | None = None) -> dict:
+    """One worker run on one tree. overrides (Sprint 7.7, /legacyguard:characterize only): {"request": {...}, "env": {...},
+    "cold": bool}. Request keys are merged after the defaults (so `deterministic` can be forced off), env keys after
+    clean_env (which sets PYTHONHASHSEED), and cold skips the warm server (which ignores `deterministic`). With overrides
+    the result also carries "__cwd__": the working folder used ({"path", "strategy", "label", "seconds"}). Without
+    them the request, the env and the result are exactly as before."""
     bd = cfg.behavioral_diff
     # Task 7.4: the working folder is a throwaway one per tree per check (scratch.for_trees in run), shared by every
     # run on that tree, so OLD-A and OLD-B see the same os.getcwd().
@@ -307,11 +313,15 @@ def _run_worker(cfg, py: str, root: str, sys_path: list[str], functions: list[di
                    "django_settings": cfg.raw.get("django_settings"), "deterministic": bool(bd.get("deterministic", True)),
                    "io": str(bd.get("io", "stub")),
                    "warm": warm_names or []}
+        if overrides:
+            request.update(overrides.get("request") or {})
         req.write_text(json.dumps(request))
         env = clean_env(cfg)
         env.pop("PYTHONPATH", None)
+        if overrides:
+            env.update({str(k): str(v) for k, v in (overrides.get("env") or {}).items()})
         mode = "baseline" if os.path.realpath(root) == os.path.realpath(str(Path(cfg.state_dir) / "baseline")) else "work"
-        fast = warm.run(cfg, py, root, mode, request, str(res), timeout, env)
+        fast = None if overrides and overrides.get("cold") else warm.run(cfg, py, root, mode, request, str(res), timeout, env)
         if fast is not None:
             return fast
         writable = [tempfile.gettempdir(), tmp] + ([cwd.path] if cwd.strategy != "off" else [])
@@ -324,7 +334,10 @@ def _run_worker(cfg, py: str, root: str, sys_path: list[str], functions: list[di
         except OSError as exc:
             return {FAILED: f"could not start the project's Python ({py}): {exc}"}
         try:
-            return json.loads(res.read_text())
+            out = json.loads(res.read_text())
+            if overrides:
+                out["__cwd__"] = {"path": cwd.path, "strategy": cwd.strategy, "label": cwd.label, "seconds": cwd.seconds}
+            return out
         except (OSError, ValueError):
             # The worker stopped before it wrote results. Saying "timed out" here would be a wrong reason.
             last = (done.stderr or "").strip().splitlines()[-1:] or [f"exit code {done.returncode}"]
@@ -1191,6 +1204,41 @@ def _with_mutants(specs: list[dict], runnable: dict, limit: int, old_root: str |
     return out
 
 
+def function_spec(cfg, conn, t: Target, harvest: dict, work_root: str, alias_cache: dict, regex_cache: dict | None,
+                  edit: dict | None = None, max_inputs: int | None = None, allow_empty: bool = False):
+    """(spec, items, sym, sys_rel, reason, examples) for one function target: the worker spec with its inputs (harvested
+    test args, repo examples, grid, Hypothesis), the signature they were built for, the folder its module needs on
+    sys.path, and why it cannot run (spec None then). Shared by the behavioural diff and /legacyguard:characterize
+    (Sprint 7.7), which passes its own input cap and no edit. allow_empty: keep a spec without inputs."""
+    bd = cfg.behavioral_diff
+    if t.file not in alias_cache:
+        try:
+            alias_cache[t.file] = _aliases((Path(work_root) / t.file).read_text(errors="replace"))
+        except OSError:
+            alias_cache[t.file] = {}
+    params = _resolve_aliases(t.params, alias_cache[t.file])
+    ex = _examples(cfg, conn, t, edit, regex_cache)
+    sym = {"qualname": t.qualname, "kind": t.kind, "params": params}
+    cap = int(bd["max_inputs"]) if max_inputs is None else int(max_inputs)
+    items, reason = input_lib.build(sym, (harvest or {}).get(f"{t.file}::{t.qualname}"), cap, cfg.state_dir,
+                                    examples=ex, stub_db=str(bd.get("io", "stub")) == "stub")
+    if reason:
+        return None, [], sym, "", reason, ex
+    if t.declared:
+        items = [dict(i) for i in t.declared] + items
+    if not items and not allow_empty:
+        return None, [], sym, "", "no inputs could be built for its signature", ex
+    module, sys_rel = module_for(t.file, work_root)
+    spec = {"module": module, "qualname": t.qualname, "inputs": items}
+    self_calls = _self_calls(cfg, conn, t, work_root)
+    if self_calls:
+        spec["self_calls"] = self_calls
+    self_types = _self_types(t, harvest)
+    if self_types:
+        spec["self_types"] = self_types
+    return spec, items, sym, sys_rel, None, ex
+
+
 MAX_CARVED = 40          # recorded calls per edited function, distinct by encoded value
 CARVE_SHARE = 0.25       # of the per-run time limit; the main runs get what the capture pass left
 CARVE_CALLER_INPUTS = 100  # caller inputs sent to the capture pass (the worker stops early once the cap is reached)
@@ -1769,12 +1817,6 @@ def _run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest
             specs.append(spec)
             runnable[f"{app_module}:{t.qualname}"] = (t, t.requests)
             continue
-        if t.file not in alias_cache:
-            try:
-                alias_cache[t.file] = _aliases((Path(work_root) / t.file).read_text(errors="replace"))
-            except OSError:
-                alias_cache[t.file] = {}
-        params = _resolve_aliases(t.params, alias_cache[t.file])
         if t.via:
             edit = _callee_edit(t, targets, edit_cache)
             # A caller never draws regex samples of its own: it reuses those of the edited function it reaches, when there
@@ -1785,28 +1827,15 @@ def _run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest
         else:
             edit = _edit_of(t, edit_cache)
             regex_cache = regex_caches.setdefault((t.file, t.qualname), {})
-        ex = _examples(cfg, conn, t, edit, regex_cache)
-        sym = {"qualname": t.qualname, "kind": t.kind, "params": params}
-        items, reason = input_lib.build(sym, harvest.get(f"{t.file}::{t.qualname}"), int(bd["max_inputs"]), cfg.state_dir,
-                                        examples=ex, stub_db=str(bd.get("io", "stub")) == "stub")
+        # An edited function with callers in this check stays even without inputs of its own: the calls its callers
+        # make may give it some (carving, below).
+        keep_empty = not t.via and any(c.via and c.callee_file == t.file and t.qualname in c.callees for c in targets[:MAX_FUNCTIONS])
+        spec, items, sym, sys_rel, reason, ex = function_spec(cfg, conn, t, harvest, work_root, alias_cache, regex_cache,
+                                                              edit=edit, allow_empty=keep_empty)
         if reason:
             results[t.qualname] = Result(t.file, t.qualname, UNTESTED, t.code_hash, reason=reason)
             continue
-        if t.declared:
-            items = [dict(i) for i in t.declared] + items
-        if not items and not (not t.via and any(c.via and c.callee_file == t.file and t.qualname in c.callees for c in targets[:MAX_FUNCTIONS])):
-            results[t.qualname] = Result(t.file, t.qualname, UNTESTED, t.code_hash, reason="no inputs could be built for its signature")
-            continue
-        # An edited function with callers in this check stays even without inputs of its own: the calls its callers
-        # make may give it some (carving, below).
-        module, sys_rel = module_for(t.file, work_root)
-        spec = {"module": module, "qualname": t.qualname, "inputs": items}
-        self_calls = _self_calls(cfg, conn, t, work_root)
-        if self_calls:
-            spec["self_calls"] = self_calls
-        self_types = _self_types(t, harvest)
-        if self_types:
-            spec["self_types"] = self_types
+        module = spec["module"]
         specs.append(spec)
         runnable[f"{module}:{t.qualname}"] = (t, items)
         syms[f"{module}:{t.qualname}"] = sym

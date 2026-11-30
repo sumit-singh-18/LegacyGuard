@@ -40,7 +40,7 @@ key. Everything runs through Claude Code hooks, an MCP server and slash-command 
    `guardlib/sessionmap.py`).
 
 MCP tools (`mcp_server/server.py`): `impact`, `contract`, `diff_report`. Skills (`skills/*/SKILL.md`):
-index, status, impact, map, waive, pin, mode. All of them call `scripts/lg.py --skill <name>`.
+index, status, impact, map, waive, pin, mode, characterize. All of them call `scripts/lg.py --skill <name>`.
 
 ## Statuses
 
@@ -54,7 +54,7 @@ by a re-run under the full limit; never a detection, never fails CI, waivable). 
 
 ## Sprint 1 (branch sprint1-foundations, 2026-11-13)
 
-- **Tests:** `tests/` (pytest; 861 passed + 11 skipped locally after the pid-collision fix). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
+- **Tests:** `tests/` (pytest; 930 passed + 11 skipped locally after Sprint 7.7). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
   another interpreter: `LG_TEST_TARGET_PY=/path/to/python3.x`. CI: `.github/workflows/tests.yml`.
 - **Sandbox, 3 layers:** (1) OS sandbox around the worker (`runner/os_sandbox.py`: sandbox-exec on macOS,
   bubblewrap on Linux, probed once; config `behavioral_diff.os_sandbox: auto|off`). (2) PEP 578 audit hook in
@@ -670,6 +670,66 @@ over-cap routes were worded as callers).
     rewritten).
 - Tests: `tests/test_django_routes.py` (51 at 7.5, real Django on both versions); `tests/test_worker.py::test_name_lookups_blocked`;
   `tests/test_route_rename.py` inserts name their columns.
+
+## Sprint 7.7 (on main, 2026-11-30), `/legacyguard:characterize`
+
+Plan: docs/research/2026-11-sprint7-7-plan.md (plan review REVISE x4, round 4's two non-blocking items folded in by user
+choice; user decisions D1-D12 as recommended). Build review REVISE round 1 (C-level clock reads not counted; a
+`::qualname` merge reported "they pass" with failing kept tests; pin's D9 changes untested), PASS round 2.
+- **What:** `/legacyguard:characterize <file[::qualname]> [force]` (developer only, `disable-model-invocation`, D1)
+  writes `tests/legacyguard/test_characterize_<path parts joined by __>.py`: plain pytest pinning current behaviour, not
+  correct behaviour (the header says so). `scripts/lg_more.py::cmd_characterize` -> `guardlib/characterize.py`; literals,
+  `_kinds` and the shared header live in `guardlib/pytestgen.py`, which pin now uses too (D9: pin's output pinned by a
+  golden test first; pin now refuses methods with a pointer to characterize, writes a top-level NaN as `math.isnan`, and
+  uses the shared header).
+- **Inputs:** the diff's own pipeline (`diff.function_spec`, extracted with no behaviour change), at most 60 inputs per
+  function; no carving and no second pass (D7); plain functions and methods; dunders skipped (D6); placeholder/bypass
+  `self` skipped and the last-resort search not run (D5); `self` rebuilt only from a literal recipe (repo constructor
+  call, type hints, no-argument), reported per input by the worker (`self_recipes`).
+- **Three cold runs** (`diff._run_worker(..., overrides=)`, never warm; `overrides=None` is unchanged): A frozen clock and
+  seeds; B and C real clock and random, fresh `PYTHONHASHSEED`s (printed, injectable for tests, D8) and separate working
+  folders. Only inputs whose outcome (return, raise type and message, state effects) agrees in all three are kept.
+  Run A also reports per-input randomness draws (random/numpy/uuid/Django secrets state before and after) and clock
+  reads during the call (Python entry points, plus a `sys.setprofile` hook on C calls and counting wrappers on
+  `time.localtime/gmtime/ctime/asctime/strftime` with no time argument; logging frames and asyncio's own
+  `BaseEventLoop.time` from `_run_once` excluded). A draw or clock read with a low-entropy outcome (any raise, bool, None,
+  int in [-16, 16], str of at most 2 characters, container of at most 4 items) drops the input. All of this is active
+  only in characterize run A (`CHAR["on"] and DET["on"]`); normal worker runs are untouched.
+- **Dropped with a reason:** io, blocked, timeouts, raises before the function body ran (binding errors; targets with no
+  code object keep returns only), OSError with errno EPERM/EACCES/EROFS (possible sandbox refusals), values with no
+  literal (pickles, fakes, pid tokens, `0x...` addresses, nested NaN, absolute paths of this machine in both spellings,
+  `repr` of non-project classes), objects with an attribute that has no literal (D3: project classes asserted one level
+  by `module:qualname` plus attributes, third-party objects skipped).
+- **Assertions:** `assert result == expected` plus `assert _kinds(result) == ...` on exact types (D4 (c)); raises as
+  `type(e) is X` and `str(e) == msg` (`startswith` for a 500-character cut); state effects on arguments and `self`.
+- **Selection:** one case per outcome class, then a greedy cover over a whole-function mutant kill matrix (16 mutants,
+  `indexes` keep each candidate's `self`), at most 10 cases per function. The greedy cover across inputs is our
+  adaptation of Fraser & Zeller 2010 (they minimise assertions).
+- **Verification and safety:** the file is written as `_lgcandidate_<name>` beside the final one, run under the OS
+  sandbox with no `PYTHONPATH` (the header must make the import work: entries added only if absent, project root
+  appended, then the imported module must be exactly the characterized file, else ImportError; R4-1), per-case junit,
+  `-p no:xdist`; a case is kept only when junit says passed; up to 3 rounds; then `os.replace`. A lock
+  (`.legacyguard/characterize.lock`), a header digest plus `target=` check decide overwrites (`force` overrides hand
+  edits, never a `target=` collision, D2); `.legacyguard/characterize.json` records the digest of each written file, and
+  `checks.run_checks` skips the test-weakening checks only when the file's sha matches that record (a forged header is
+  checked). A `::qualname` merge keeps other functions' blocks and imports; if kept cases fail now it refuses (names
+  them) unless `force`, and then the headline says how many fail. No session ledger record (D11). pytest missing in the
+  target interpreter: refused (D10). Django projects without pytest-django: refused with a reason.
+- **Budget:** a 90 s internal deadline (the skill's `!` command is killed at 2 minutes), split inputs/runs/matrix/
+  pytest; at most 8 functions (time-driven), 1.5 s per call and per `self`/argument build ("building self timed out");
+  a planted-bug run that fails or times out is reported, cases then chosen by outcome class only. Fails open: any error
+  deletes the candidate and leaves the final file untouched.
+- Measured (this Mac): small fixture 1.1 to 1.4 s whole command; a class with a 1 s `__init__` and a hanging one 13.5 s.
+- Limits: inputs come only from the diff pipeline, so a boundary like `total < 100` gets no input 100 (condition guard
+  values come from edits only; follow-up); clock reads on other threads and inside C extensions are not counted; a real
+  time-tuple function bound before the wrappers counts even with an argument (loses a case); the profile hook slows
+  run A, so a call-heavy function can time out there only (loses a case); hash-order and private-RNG nondeterminism
+  of small results can still agree by chance (stated in the file header); CI and fresh clones have no
+  `characterize.json`, so a regeneration that drops a test reads "test deleted" there; `a_/b.py` and `a/_b.py` share a
+  name (refused by the `target=` check); a project with `python_files = *.py` may collect a stale `_lgcandidate_*` until
+  the next run; Claude can still run `lg.py` through Bash. Unverified: Linux bubblewrap, real projects (the 90 s margin
+  with slow imports), `--import-mode=importlib`, pytest-django projects, the real `!` skill invocation.
+- Tests: `tests/test_characterize.py` (61), `tests/test_pin.py` (8).
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 

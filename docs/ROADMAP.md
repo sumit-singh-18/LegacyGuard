@@ -386,6 +386,14 @@ item left: 7.7 (`/legacyguard:characterize`). Follow-ups: 7.5b DRF ViewSets (the
 edit was checked, and a root urls.py with `urlpatterns +=` disables the urls.py checks and gives false "verified"
 routes. Fixed the same day (CLAUDE.md "Fix after 7.5 (URLconf reading)"). See `docs/validation/2026-11-d16-bakerydemo.md`.
 
+**7.7 done (2026-11-30):** plan `docs/research/2026-11-sprint7-7-plan.md` (reviewed in 4 rounds; user decisions
+D1-D12 as recommended). `/legacyguard:characterize <file[::qualname]>` writes plain pytest characterization tests from
+the diff's inputs: three cold runs (one frozen, two on the real clock with fresh hash seeds) must agree, cases that
+read randomness or the clock with a low-entropy result are dropped, cases are chosen by outcome class and then by
+planted-bug kills, and the file is verified under the sandbox before it replaces the old one. Pin now shares its test
+writer. Sprint 7 is complete. Follow-ups: 7.5b DRF ViewSets; condition guard values as characterize inputs (a boundary
+like `x < 100` gets no input 100 today); a real-project check of characterize.
+
 **Sprint 7, open roadmap items that need no new research:** C5 contract tools (oasdiff, squawk, `makemigrations
 --check`, buf when present); D3 `/legacyguard:characterize`; C3 Django route diffing; A2 layer 3 (throwaway copy-on-write working folder); route-diff
 validation on the FastAPI and Flask apps picked in run 1's research.

@@ -1,9 +1,12 @@
 """Contract and test-integrity checks: pure functions comparing a file before and after (FR-12 step 4, FR-17)."""
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 
 from guardlib import contracts_parse as cp
 from guardlib import route_decorators, symbols
@@ -439,6 +442,23 @@ def _is_strong(assertion: str) -> bool:
 _DISABLED = re.compile(r"pytest\.mark\.(skip|xfail)|unittest\.skip")
 
 
+CHARACTERIZE_RECORD = "characterize.json"  # {rel path: sha256 of the file characterize wrote} (Sprint 7.7)
+
+
+def characterize_recorded(cfg, rel: str, after: str | None) -> bool:
+    """True when `after` is byte for byte the file /legacyguard:characterize last wrote at rel, by the guard-side record
+    in .legacyguard/characterize.json (a header digest alone is not enough: anyone can recompute it). A missing or
+    unreadable record is no record, so the file is checked as before."""
+    if after is None:
+        return False
+    try:
+        data = json.loads((Path(cfg.state_dir) / CHARACTERIZE_RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+    want = data.get(rel) if isinstance(data, dict) else None
+    return isinstance(want, str) and want == hashlib.sha256(after.encode("utf-8")).hexdigest()
+
+
 def check_test_file(rel: str, before: str | None, after: str | None) -> list[Break]:
     a, b = _test_functions(before or ""), _test_functions(after or "")
     out: list[Break] = []
@@ -496,6 +516,8 @@ def run_checks(cfg, rel: str, before: str | None, after: str, http: dict[str, st
     if is_under(rel, cfg.contract_path("messages")) and rel.endswith(".json"):
         return check_event_schema(rel, before_text, after)
     if is_test_path(rel):
+        if characterize_recorded(cfg, rel, after):
+            return []  # a regeneration written by /legacyguard:characterize itself (D11 (a), R2-2)
         return check_test_file(rel, before, after)
     if rel.endswith(".py"):
         rows = _django_rows(cfg) if "urlpatterns" in before_text else None

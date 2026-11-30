@@ -46,6 +46,10 @@ CALL_TIMEOUT_S = 5
 SHORT_TIMEOUT_S = 0.5
 MAX_TIMEOUTS = 10
 FUNCTION_BUDGET_S = 10.0  # all inputs of one function together; the rest are skipped and reported as slow
+# Sprint 7.7, /legacyguard:characterize (request key "characterize"): off for every other run. call_limit caps every
+# call, every `self` probe and every argument build; code is the target's own code object (None when it has none),
+# for telling whether a raise entered the function body.
+CHAR = {"on": False, "call_limit": float(CALL_TIMEOUT_S), "code": None}
 
 
 class GuardBlocked(BaseException):
@@ -727,46 +731,112 @@ def _synth(cls, depth: int = 0, variant: int = 0):
     return cls(*pos, **kw)
 
 
-def _instance_maker(owner, spec):
+def _probe(build):
+    """One `self` probe: in characterize mode under the call limit (R3-1), else as it always ran."""
+    if CHAR["on"]:
+        return _with_timeout(build, CHAR["call_limit"])
+    return build()
+
+
+def _synth_args(cls, depth: int = 0, variant: int = 0) -> list:
+    """The constructor arguments _synth(cls, depth, variant) passes, in the worker's input format (characterize's
+    self recipe). A value that cannot be encoded is tagged "unencodable", so the guard writes no case on it."""
+    params, hints = _init_hints(cls)
+    out = []
+    for i, p in enumerate(params):
+        if p.default is not inspect.Parameter.empty:
+            continue
+        value = _sample(hints.get(p.name, p.annotation), depth, variant + i)
+        try:
+            enc = lg_codec.encode_input(value)
+        except Exception:  # noqa: BLE001
+            enc = {"t": "unencodable"}
+        out.append({"name": p.name, "kind": "kw" if p.kind == p.KEYWORD_ONLY else "pos", "value": enc})
+    return out
+
+
+def _instance_maker(owner, spec, deadline: float | None = None):
     """(make, recipe, failure). make(i) returns a fresh instance for input i, rotating through the instances that
-    could be built, so the inputs see several different states. None and the reason when no recipe worked."""
+    could be built, so the inputs see several different states. None and the reason when no recipe worked.
+
+    Characterize mode (Sprint 7.7): every probe runs under the call limit, probing stops once `deadline` has passed,
+    make.recipe(i) says how instance i is built ({"kind": "call", "args": [...]}), and nothing is tried after the
+    no-argument constructor (no recorded, placeholder or bypass instance: none of them can be written as a test)."""
     tried = []
     good_calls = []
+    char = CHAR["on"]
+    hung = []  # characterize mode: probes stopped by the call limit
+
+    def late() -> bool:
+        return char and deadline is not None and _monotonic() > deadline
     for call in spec.get("self_calls") or []:
+        if late():
+            break
+
         def from_call(call=call):
             pos, kw, _ = _build_args(call, None)
             return owner(*pos, **kw)
         try:
             reset_determinism()
-            from_call()
-            good_calls.append(from_call)
+            _probe(from_call)
+            good_calls.append((from_call, call))
         except GuardBlocked:
             raise
         except BaseException as exc:  # noqa: BLE001
+            hung += [1] if isinstance(exc, CallTimeout) else []
             tried.append(f"example call: {type(exc).__name__}")
     if good_calls:
-        return (lambda i: good_calls[i % len(good_calls)]()), f"{len(good_calls)} example call(s) in the repo", ""
+        make = lambda i: good_calls[i % len(good_calls)][0]()  # noqa: E731
+        make.recipe = lambda i: {"kind": "call", "args": good_calls[i % len(good_calls)][1]["args"]}
+        return make, f"{len(good_calls)} example call(s) in the repo", ""
     variants = []
     for v in range(SELF_VARIANTS):
+        if late():
+            break
         try:
             reset_determinism()
-            _synth(owner, 0, v)
+            _probe(lambda v=v: _synth(owner, 0, v))
             variants.append(v)
         except GuardBlocked:
             raise
         except BaseException as exc:  # noqa: BLE001
+            hung += [1] if isinstance(exc, CallTimeout) else []
             if not variants and v == 0:
                 tried.append(f"from type hints: {type(exc).__name__}: {str(exc)[:80]}")
     if variants:
-        return (lambda i: _synth(owner, 0, variants[i % len(variants)])), "values made from the __init__ type hints", ""
-    try:
-        reset_determinism()
-        owner()
-        return (lambda i: owner()), "a no-argument constructor", ""
-    except GuardBlocked:
-        raise
-    except BaseException as exc:  # noqa: BLE001
-        tried.append(f"{owner.__name__}(): {type(exc).__name__}: {str(exc)[:80]}")
+        make = lambda i: _synth(owner, 0, variants[i % len(variants)])  # noqa: E731
+        if char:
+            recipes = {}
+
+            def recipe(i):
+                v = variants[i % len(variants)]
+                if v not in recipes:
+                    try:
+                        with setup_phase():
+                            recipes[v] = {"kind": "call", "args": _synth_args(owner, 0, v)}
+                    except BaseException:  # noqa: BLE001
+                        recipes[v] = {"kind": "unwritable"}
+                return recipes[v]
+            make.recipe = recipe
+        return make, "values made from the __init__ type hints", ""
+    if not late():
+        try:
+            reset_determinism()
+            _probe(owner)
+            make = lambda i: owner()  # noqa: E731
+            make.recipe = lambda i: {"kind": "call", "args": []}
+            return make, "a no-argument constructor", ""
+        except GuardBlocked:
+            raise
+        except BaseException as exc:  # noqa: BLE001
+            hung += [1] if isinstance(exc, CallTimeout) else []
+            tried.append(f"{owner.__name__}(): {type(exc).__name__}: {str(exc)[:80]}")
+    else:
+        tried.append("no time left to build one")
+    if char:
+        if hung:
+            return None, "", "building self timed out"
+        return None, "", f"could not build a {owner.__name__} to call the method on ({'; '.join(tried)})"
     # Last resorts (Task 6.8c). Each is a weaker stand-in for a real instance; the maker carries .weak = True when
     # its instance is a placeholder, and the run reports "self_weak" so the comparison labels the result.
     carved = _carved_selves(spec)
@@ -1141,7 +1211,9 @@ def _state_after(watched, self_before=None) -> dict | None:
 # from the clock differs; diff.py keeps that a difference and adds a hedge (Result.clock_note).
 FROZEN_START = 1705320000.0  # 2024-01-15 12:00:00 UTC
 MONO_START = 1000.0          # where the frozen monotonic, perf_counter, process_time and thread_time readings start
-_CLOCK = {"t": FROZEN_START, "mono": MONO_START, "reads": 0}  # reads: frozen readings during this input
+_CLOCK = {"t": FROZEN_START, "mono": MONO_START, "reads": 0, "call_reads": 0}  # reads: frozen readings during this input
+# call_reads (Sprint 7.7, characterize only): every clock reading, frozen or real and whoever the caller, taken while
+# target code runs (_IN_CALL), except readings from logging and the event loop's own readings (_count_read).
 CLOCK_LOOP_READS = 200  # a call that ran out of time after this many frozen readings was probably waiting on the clock
 _IDS = random.Random(0)
 DET = {"on": False}
@@ -1182,7 +1254,8 @@ def env_snapshot() -> dict:
     return {"pid": _REAL["getpid"](), "ppid": _REAL["getppid"](), "threads": sorted(_SEEN_THREADS),
             "clocks": {k: [_ENV_START[k], _REAL[k]()] for k in _ENV_CLOCKS},
             "paths": [p for p in (SCRATCH.get("dir"), SCRATCH.get("temp")) if p],
-            "heap": [id(object()), id(sys), id(_SEEN_THREADS)]}
+            "heap": [id(object()), id(sys), id(_SEEN_THREADS)],
+            **({"prefix": [sys.prefix, sys.base_prefix]} if CHAR["on"] else {})}
 
 
 def _tick() -> float:
@@ -1192,11 +1265,141 @@ def _tick() -> float:
 
 
 def _fake_time():
+    _count_read()
     return _tick()
 
 
 def _fake_time_ns():
+    _count_read()
     return int(_tick() * 1_000_000_000)
+
+
+_LOOP_CODES: dict = {}
+MAX_READ_FRAMES = 64
+
+
+def _loop_codes() -> dict:
+    """Code objects of asyncio's BaseEventLoop.time and BaseEventLoop._run_once (R4-2)."""
+    if not _LOOP_CODES:
+        try:
+            from asyncio import base_events
+            _LOOP_CODES["time"] = base_events.BaseEventLoop.time.__code__
+            _LOOP_CODES["run_once"] = base_events.BaseEventLoop._run_once.__code__
+        except Exception:  # noqa: BLE001
+            _LOOP_CODES["time"] = _LOOP_CODES["run_once"] = None
+    return _LOOP_CODES
+
+
+def _count_read() -> None:
+    """Sprint 7.7 (characterize, run A): count one clock reading taken while target code runs, called first thing by
+    every Python clock entry point, so sys._getframe(2) is the clock's caller (see _count_from)."""
+    if not CHAR["on"] or not _IN_CALL["active"]:
+        return
+    try:
+        frame = sys._getframe(2)
+    except ValueError:
+        return
+    _count_from(frame)
+
+
+def _count_from(frame) -> None:
+    """Count a clock reading whose caller is `frame`. Not counted: a reading with a frame of the logging package on
+    the stack (at most MAX_READ_FRAMES frames are walked), and the event loop's own reading (BaseEventLoop.time called
+    directly from BaseEventLoop._run_once, matched by code object): _finish runs coroutines through asyncio.run, whose
+    loop reads the clock on every pass. Project code calling loop.time() still counts."""
+    codes = _loop_codes()
+    if codes.get("time") is not None and frame.f_code is codes["time"] and frame.f_back is not None \
+            and frame.f_back.f_code is codes["run_once"]:
+        return
+    walk = frame
+    for _ in range(MAX_READ_FRAMES):
+        if walk is None:
+            break
+        name = walk.f_globals.get("__name__") or ""
+        if name == "logging" or name.startswith("logging."):
+            return
+        walk = walk.f_back
+    _CLOCK["call_reads"] += 1
+
+
+# C-level clock readings (review round 1 of 7.7): a `datetime.now` bound before the worker swapped the module's
+# classes (`from datetime import datetime` in an installed library), a real `time.time` bound at import outside the
+# project, or the time-tuple functions, are calls into C that no Python wrapper sees. While a characterize call runs
+# in run A, a sys.setprofile hook counts the `c_call` events of these builtins, except from the worker's own frames.
+_C_CLOCK_NAMES = ("time", "time_ns", "monotonic", "monotonic_ns", "perf_counter", "perf_counter_ns", "process_time",
+                  "process_time_ns", "thread_time", "thread_time_ns")
+_C_TUPLE_NAMES = ("localtime", "gmtime", "ctime", "asctime", "strftime")
+_C_CLOCKS: dict = {}
+_DT_NOW_NAMES = {"now", "utcnow", "today"}
+
+
+def _c_clocks() -> dict:
+    if not _C_CLOCKS:
+        for name in _C_CLOCK_NAMES:
+            _C_CLOCKS[id(_REAL[name])] = _REAL[name]
+        for name in _C_TUPLE_NAMES:
+            real = _REAL_TUPLE.get(name)
+            if real is not None:
+                _C_CLOCKS[id(real)] = real
+    return _C_CLOCKS
+
+
+def _clock_profile(frame, event, arg) -> None:
+    """sys.setprofile hook for the compared call (characterize, run A). The time-tuple functions are counted whatever
+    their arguments when reached through a reference bound before the worker's wrappers (the hook cannot see the
+    arguments), so a deterministic `time.localtime(t)` through such a reference also counts (a lost case, never a
+    flaky one)."""
+    if event != "c_call" or frame.f_globals is _GLOBALS:
+        return
+    try:
+        hit = _c_clocks().get(id(arg)) is arg
+        if not hit and getattr(arg, "__name__", None) in _DT_NOW_NAMES:
+            owner = getattr(arg, "__self__", None)
+            hit = isinstance(owner, type) and issubclass(owner, _REAL["date"])
+        if hit:
+            _count_from(frame)
+    except Exception:  # noqa: BLE001 - counting must never break the call
+        pass
+
+
+_GLOBALS = globals()
+_REAL_TUPLE = {name: getattr(time, name) for name in _C_TUPLE_NAMES}
+
+
+def _tuple_wrapper(name: str, arg_at: int):
+    """time.localtime/gmtime/ctime/asctime/strftime for characterize mode: the same function, counting a reading only
+    when no time argument was given (the argument at position arg_at missing or None)."""
+    real = _REAL_TUPLE[name]
+
+    def wrapper(*args):
+        if len(args) <= arg_at or args[arg_at] is None:
+            _count_read()
+        return real(*args)
+    wrapper.__name__ = wrapper.__qualname__ = name
+    wrapper.__doc__ = real.__doc__
+    return wrapper
+
+
+def install_clock_counting() -> None:
+    """Characterize mode only, before the project is imported: so `from time import localtime` in project code binds
+    the counting wrapper (time.time and the monotonic family are already Python fakes under determinism)."""
+    for name, at in (("localtime", 0), ("gmtime", 0), ("ctime", 0), ("asctime", 0), ("strftime", 1)):
+        setattr(time, name, _tuple_wrapper(name, at))
+
+
+def _draw_state() -> list:
+    """Sprint 7.7 (characterize, run A): the seeded random states, compared before and after a call to tell whether it
+    drew: random, the uuid sequence, Django's secrets, and numpy's global generator (name, key bytes, position,
+    has_gauss, cached gaussian; never == on the tuple, which holds an array)."""
+    out = [random.getstate(), _IDS.getstate(), _DJ_RANDOM.getstate()]
+    np = sys.modules.get("numpy")
+    if np is not None:
+        try:
+            st = np.random.get_state()
+            out.append((st[0], st[1].tobytes(), int(st[2]), int(st[3]), float(st[4])))
+        except Exception:  # noqa: BLE001
+            pass
+    return out
 
 
 def _fake_uuid4():
@@ -1247,6 +1450,7 @@ def _frozen_clock(real_name: str, ns: bool):
     real = _REAL[real_name]
 
     def reading():
+        _count_read()
         if not _from_project():
             return real()
         value = _mono_tick()
@@ -1360,10 +1564,12 @@ class FrozenDatetime(_dt.datetime, metaclass=_SameAsReal):
 
     @classmethod
     def now(cls, tz=None):
+        _count_read()
         return _REAL["dt"].fromtimestamp(_tick(), tz)
 
     @classmethod
     def utcnow(cls):
+        _count_read()
         return _REAL["dt"].fromtimestamp(_tick(), _dt.timezone.utc).replace(tzinfo=None)
 
     @classmethod
@@ -1376,6 +1582,7 @@ class FrozenDate(_dt.date, metaclass=_SameAsReal):
 
     @classmethod
     def today(cls):
+        _count_read()
         return _REAL["date"].fromtimestamp(_tick())
 
 
@@ -2405,6 +2612,12 @@ def run_function(spec, root_real):
         return {"status": "import_error", "reason": f"{type(exc).__name__}: {exc}"}
     if fn is None:
         return {"status": "uncallable", "reason": reason}
+    binding = None
+    if CHAR["on"]:
+        binding = _binding(module, qualname)
+        if binding is None:
+            return {"status": "uncallable", "reason": "attribute lookup on the instance differs from the class function"}
+        CHAR["code"] = _target_code(fn)
     source = _source_file(fn)
     if source and root_real and not source.startswith(root_real):
         # A decorator from elsewhere is fine; the module's own file decides.
@@ -2422,14 +2635,17 @@ def run_function(spec, root_real):
     if STUBS["on"]:
         lg_stubs.patch_loaded()
     make_self, recipe, no_self = None, "", ""
+    # Characterize mode (R3-1): the function's window starts before `self` is built, so probes and inputs share it.
+    fn_deadline = _monotonic() + min(FUNCTION_BUDGET_S, float(spec.get("budget") or FUNCTION_BUDGET_S)) if CHAR["on"] else None
     if owner is not None and not all(i.get("has_self") for i in spec["inputs"]):
         try:
             with setup_phase():
-                make_self, recipe, no_self = _instance_maker(owner, spec)
+                make_self, recipe, no_self = _instance_maker(owner, spec, fn_deadline)
         except GuardBlocked as exc:
             no_self = f"building a {owner.__name__} was blocked: {exc}"
     # A second pass (Task 6.8e) gets what the first left of the function's time and carries its timeouts over.
-    fn_deadline = _monotonic() + min(FUNCTION_BUDGET_S, float(spec.get("budget") or FUNCTION_BUDGET_S))
+    if fn_deadline is None:
+        fn_deadline = _monotonic() + min(FUNCTION_BUDGET_S, float(spec.get("budget") or FUNCTION_BUDGET_S))
     timeouts_before = int(spec.get("timeouts_before") or 0)
     input_lines: list = []
     # Per input: the seconds the call itself took and the time limit it ran under (None when it did not run). They sit
@@ -2439,12 +2655,17 @@ def run_function(spec, root_real):
     seconds: list = []
     limits: list = []
     clock_reads: list = []  # Task 6.8d: frozen clock readings per input (None when it did not run)
+    self_recipes: list = []  # characterize mode: how each input's `self` was built (None for functions)
     indexes = spec.get("indexes") or []
     for index, item in enumerate(spec["inputs"]):
         seconds.append(None)
         limits.append(None)
         clock_reads.append(None)
         input_lines.append(None)
+        if CHAR["on"]:
+            position = indexes[index] if index < len(indexes) else index
+            has_recipe = make_self is not None and not item.get("has_self") and hasattr(make_self, "recipe")
+            self_recipes.append(make_self.recipe(position) if has_recipe else None)
         if owner is not None and make_self is None and not item.get("has_self"):
             results.append({"outcome": "setup_failed", "detail": no_self})
             continue
@@ -2455,6 +2676,8 @@ def run_function(spec, root_real):
             results.append({"outcome": "skipped_slow"})
             continue
         limit = CALL_TIMEOUT_S if timeouts < 2 or spec.get("full_limit") else SHORT_TIMEOUT_S
+        if CHAR["on"]:
+            limit = min(limit, CHAR["call_limit"])
         position = indexes[index] if index < len(indexes) else index
         if per_call is not None:
             per_call[0] = set()
@@ -2472,6 +2695,11 @@ def run_function(spec, root_real):
         out["self_recipe"] = recipe
     if getattr(make_self, "weak", False):
         out["self_weak"] = True  # Task 6.8c: the instance is a placeholder; inputs run on it count as guesses
+    if CHAR["on"]:
+        out["self_recipes"] = self_recipes
+        out["binding"] = binding
+        if no_self:
+            out["no_self"] = no_self
     if spec.get("mutants"):
         out["mutation"] = _run_mutants(fn, spec, make_self, owner, results)
     return out
@@ -2639,11 +2867,74 @@ def _gate_spec(spec, root_real):
 LAST_CALL = {"seconds": None, "clock_reads": None}  # how long the last _call_once call ran (the real clock: _monotonic)
 
 
+def _target_code(fn):
+    """The code object of the function itself (unwrapped, `__func__` for methods), or None when it has none: a
+    builtin, a functools.partial, a callable instance."""
+    target = getattr(fn, "__func__", fn)
+    try:
+        target = inspect.unwrap(target)
+    except Exception:  # noqa: BLE001
+        pass
+    target = getattr(target, "__func__", target)
+    code = getattr(target, "__code__", None) if isinstance(target, (types.FunctionType, types.MethodType)) else None
+    return code if isinstance(code, types.CodeType) else None
+
+
+def _binding(module: str, qualname: str):
+    """How characterize calls the function: "function", "method", "static", "class" or "property"; None when the
+    class dict holds something whose instance lookup differs from the class function (a cached_property, a
+    partialmethod, a callable object)."""
+    parts = qualname.split(".")
+    obj = sys.modules[module]
+    if len(parts) == 1:
+        return "function"
+    for part in parts[:-1]:
+        obj = getattr(obj, part)
+    raw = inspect.getattr_static(obj, parts[-1])
+    if isinstance(raw, staticmethod):
+        return "static"
+    if isinstance(raw, classmethod):
+        return "class"
+    if isinstance(raw, property):
+        return "property"
+    if isinstance(raw, types.FunctionType):
+        return "method"
+    return None
+
+
+def _raise_facts(exc) -> dict:
+    """Characterize mode: the exception class as module:qualname, whether that name imports back to the same class,
+    its errno (OSError only), and whether a traceback frame is the target's own code (None: the target has no code)."""
+    cls = type(exc)
+    ref = f"{cls.__module__}:{cls.__qualname__}"
+    err = getattr(exc, "errno", None) if isinstance(exc, OSError) else None
+    out = {"type_ref": ref, "errno": err if isinstance(err, int) else None}
+    code = CHAR.get("code")
+    if code is None:
+        out["entered"] = None
+    else:
+        tb, entered = exc.__traceback__, False
+        while tb is not None:
+            if tb.tb_frame.f_code is code:
+                entered = True
+                break
+            tb = tb.tb_next
+        out["entered"] = entered
+    try:
+        with setup_phase():
+            out["type_importable"] = "<locals>" not in ref and lg_codec._load_class(ref) is cls
+    except BaseException:  # noqa: BLE001
+        out["type_importable"] = False
+    return out
+
+
 def _call_once(fn, item, make_self, index: int, trace=None, seconds: float = CALL_TIMEOUT_S) -> dict:
     """One input through fn, with a fresh seed, clock and instance. The outcome as the comparison reads it.
 
     While the call runs (self snapshot, the call, its value, message and state), input numbers that equal a registered
     pid are written as input-anchored tokens (lg_codec.COLLIDE); they are cleared afterwards whatever happens."""
+    if CHAR["on"]:
+        seconds = min(seconds, CHAR["call_limit"])
     try:
         return _call_once_inner(fn, item, make_self, index, trace, seconds)
     finally:
@@ -2657,14 +2948,23 @@ def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> 
     lg_stubs.reset()
     try:
         with setup_phase():
-            pos, kw, watched = _build_args(item, make_self, index)
+            if CHAR["on"]:
+                # R3-1: building the arguments (and self) is bounded too in characterize mode.
+                pos, kw, watched = _with_timeout(lambda: _build_args(item, make_self, index), CHAR["call_limit"])
+            else:
+                pos, kw, watched = _build_args(item, make_self, index)
     except BaseException as exc:  # noqa: BLE001
+        if CHAR["on"] and isinstance(exc, CallTimeout):
+            return {"outcome": "setup_failed", "detail": "building self timed out"}
         return {"outcome": "setup_failed", "detail": f"{type(exc).__name__}: {exc}"}
     try:
         lg_codec.set_collisions(lg_codec.input_numbers(item))
     except Exception:  # noqa: BLE001 - fail open: today's masking
         lg_codec.clear_collisions()
     self_before = _self_before(fn, watched)
+    # Sprint 7.7 (characterize, run A): did the call draw from a seeded generator or read the clock (_count_read)?
+    watch = CHAR["on"] and DET["on"]
+    drew = read = False
     try:
         sys.settrace(trace)
         _IN_CALL["active"] = True
@@ -2672,10 +2972,19 @@ def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> 
         frozen_datetime_module(True)
         try:
             began = _monotonic()
+            if watch:
+                draws_before, reads_before = _draw_state(), _CLOCK["call_reads"]
+                profile_was = sys.getprofile()
+                sys.setprofile(_clock_profile)
             try:
                 value = _with_timeout(lambda: _finish(fn(*pos, **kw)), seconds)
             finally:
+                if watch:
+                    sys.setprofile(profile_was)
                 LAST_CALL["seconds"] = round(_monotonic() - began, 4)
+                if watch:
+                    drew = _draw_state() != draws_before
+                    read = _CLOCK["call_reads"] != reads_before
         finally:
             frozen_datetime_module(False)
             SETUP["on"] = setup_was
@@ -2693,6 +3002,10 @@ def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> 
             outcome = {"outcome": "exit", "detail": type(exc).__name__}
         else:
             outcome = {"outcome": "raise", "type": type(exc).__name__, "message": lg_codec._scrub(str(exc))[:500]}
+            if CHAR["on"]:
+                outcome.update(_raise_facts(exc))
+    if watch:
+        outcome["draws"], outcome["clock"] = drew, read
     _note_threads()
     # Beside the outcome, not in it (like the seconds): lets diff.py hedge a difference that is only a clock shift.
     LAST_CALL["clock_reads"] = _CLOCK["reads"] if DET["on"] else None
@@ -2730,6 +3043,8 @@ def _run_mutants(fn, spec, make_self, owner, results) -> dict:
     Only inputs whose real outcome compares (a return or a raise) are used. A mutant is caught as soon as one input
     gives a different outcome, or the mutant runs out of time."""
     plan = spec["mutants"]
+    if plan.get("matrix"):
+        return _mutant_matrix(fn, spec, make_self, owner, results, plan)
     usable = [(i, item, r) for i, (item, r) in enumerate(zip(spec["inputs"], results)) if r.get("outcome") in ("return", "raise")]
     if not usable:
         return {"applicable": False, "reason": "no input ran to completion"}
@@ -2766,6 +3081,56 @@ def _run_mutants(fn, spec, make_self, owner, results) -> dict:
         else:
             survived.append(m["change"])
     return {"applicable": total > 0, "total": total, "killed": killed, "survived": survived[:5]}
+
+
+def _mutant_matrix(fn, spec, make_self, owner, results, plan) -> dict:
+    """Sprint 7.7 (characterize): every candidate input against every planted bug. Each input runs at its run-A
+    position (spec["indexes"]), so `self` is built as it was there. Returns {"applicable", "matrix", "total",
+    "changes": [change per mutant], "kills": [[input k, ...] per mutant], "timeouts": [[input k, ...] per mutant]}.
+    Within plan["budget"] seconds; a mutant whose row the budget cut short is left out."""
+    indexes = spec.get("indexes") or []
+    usable = [(k, item, r) for k, (item, r) in enumerate(zip(spec["inputs"], results)) if r.get("outcome") in ("return", "raise")]
+    if not usable:
+        return {"applicable": False, "reason": "no input ran to completion"}
+    if owner is not None and make_self is None:
+        return {"applicable": False, "reason": "no instance"}
+    try:
+        identity = _compile_variant(fn, plan["identity"], plan["name"])
+    except BaseException as exc:  # noqa: BLE001
+        return {"applicable": False, "reason": f"the function cannot be recompiled on its own ({type(exc).__name__})"}
+
+    def position(k):
+        return indexes[k] if k < len(indexes) else k
+    for k, item, real in usable:
+        if not _same(_call_once(identity, item, make_self, position(k)), real):
+            return {"applicable": False, "reason": "the function behaves differently when recompiled on its own"}
+    deadline = _monotonic() + float(plan.get("budget") or MUTANT_BUDGET_S)
+    call_s = float(plan.get("call_s") or MUTANT_CALL_S)
+    kills, timeouts, changes = [], [], []
+    for m in plan["mutants"]:
+        if _monotonic() > deadline:
+            break
+        try:
+            mutant = _compile_variant(fn, m["source"], plan["name"])
+        except BaseException:  # noqa: BLE001
+            continue
+        killed, slow, complete = [], [], True
+        for k, item, real in usable:
+            if _monotonic() > deadline:
+                complete = False
+                break
+            got = _call_once(mutant, item, make_self, position(k), None, call_s)
+            if got["outcome"] == "timeout":
+                slow.append(k)
+            elif not _same(got, real):
+                killed.append(k)
+        if not complete:
+            break
+        kills.append(killed)
+        timeouts.append(slow)
+        changes.append(m["change"])
+    return {"applicable": bool(changes), "matrix": True, "total": len(changes), "changes": changes, "kills": kills,
+            "timeouts": timeouts}
 
 
 def setup_django(request) -> str | None:
@@ -2840,6 +3205,10 @@ def add_paths(request) -> None:
 def execute(request, root_real: str, setup_error: str | None) -> dict:
     """Run every requested function. Output of the target code goes nowhere."""
     out = {}
+    CHAR["on"] = bool(request.get("characterize"))
+    CHAR["call_limit"] = float(request.get("call_limit") or CALL_TIMEOUT_S)
+    if CHAR["on"] and DET["on"]:
+        install_clock_counting()
     sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - devnull is allowed by the guard
     if setup_error:
         # Code that does not need the framework can still be run. Code that does will fail to import below,

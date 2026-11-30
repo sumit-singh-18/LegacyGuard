@@ -1,8 +1,8 @@
-# Handoff (2026-11-29)
+# Handoff (2026-11-30)
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
-**Next task: Sprint 7.7 (`/legacyguard:characterize`) or 7.5b (DRF ViewSets; the user allowed installing `djangorestframework`).** 7.5 (Django routes) and 7.6 (contract tools) are complete; ask the user which first. See "Next (start here)" below. Run it with `/sprint-loop`
+**Next task: 7.5b (DRF ViewSets; the user allowed installing `djangorestframework`), or a real-project check of 7.7.** Sprint 7 is complete (7.7 `/legacyguard:characterize` done 2026-11-30); ask the user which first. See "Next (start here)" below. Run it with `/sprint-loop`
 (plan first, reviewed, user decisions asked, then build and review).
 
 ## Rules the user set (keep these)
@@ -27,11 +27,11 @@ Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read 
 - `docs/validation/2026-11-run4.md`: run 4, the first measurement of Sprint 6.8, on held-out set 2 (`holdout-set-2.md`). Raw data in `2026-11-run4-raw.md` and `-results.json`.
 
 ## State at handoff
-- `main` is pushed to `origin/main` with **7.5** (Django routes) on top of 7.6 Part D (buf), 7.6 Part C (squawk), Part B and the process-group fix. CI was green on all 6 jobs (macOS and Ubuntu, Python
+- `main` is pushed to `origin/main` with **7.7** (`/legacyguard:characterize`) on top of 7.5 (Django routes), 7.6 Part D (buf), 7.6 Part C (squawk), Part B and the process-group fix. CI was green on all 6 jobs (macOS and Ubuntu, Python
   3.10, 3.12, 3.13; the `guard` job runs on PRs only). Working tree clean apart from the runtime folders
   `.legacyguard/` and `.claude/worktrees/` (never commit them). Recent commits: e839724 7.2b, ebd86f6 7.4 Part B,
   c3fe2f0 7.1, e90ff7f 7.6 Part A, fe0d0c5 7.6 Part B, ab1edb3 process-group fix, 6060062 7.6 Part C, then 7.6 Part D (see `git log`).
-- **861 passed, 11 skipped locally** (CI runs the buf tests too, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
+- **930 passed, 11 skipped locally** (CI runs the buf tests too, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
   real-binary tests run). The 9 real-buf tests need `LEGACYGUARD_TEST_BUF=<path to buf 1.75.0>` (or buf on `PATH`); without
   it they skip (expect 11 skipped). The verified binary was left at
   `/private/tmp/claude-501/-Users-sumit-Documents-LegacyGuard/51a1ac6f-efe0-499a-958b-a667b5aa61b9/scratchpad/buf-bin/buf`
@@ -41,7 +41,7 @@ Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read 
   installed. If tests import-fail there, do `/private/tmp/claude-501/venv310/bin/pip install -r requirements-dev.txt`. If the venv is gone, recreate it with
   `/opt/homebrew/bin/python3.10 -m venv /private/tmp/claude-501/venv310` and the same pip line. Without Django the drift
   tests skip instead of failing, so check the skip count (expect 2).
-- Sprint 7 progress: 7.4 Part A and B, 7.2a, 7.2b, 7.1, 7.6 Parts A to D, 7.5 are done. Left: 7.7 (and 7.5b)
+- Sprint 7 progress: 7.4 Part A and B, 7.2a, 7.2b, 7.1, 7.6 Parts A to D, 7.5, 7.7 are done. Left: 7.5b
   (see "Next" below).
 - The run 3 and run 4 write-ups and the README headline (held-out set 2) are committed.
 
@@ -220,7 +220,7 @@ every caller does `str(...)` and gets "False", which `os_sandbox.active`/`wrap` 
 stays on (fails safe, but silently). `behavioral_diff.cwd_mode: off` has the same problem (`str(... or "auto")` turns
 False into "auto"). Fix in config loading (map False to "off") or quote the values in the README.
 
-**Next (start here):** 7.7 (`/legacyguard:characterize`) or 7.5b (DRF ViewSets); ask the user. Before either, ask D16 (a real Django project for 7.5). Each needs its
+**Next (start here):** 7.5b (DRF ViewSets) or a real-project check of 7.7 (`/legacyguard:characterize`); ask the user. Each needs its
 own plan and review. The 7.4 follow-ups (7.4b bwrap overlay, phase 2 imports, empty-mode rule, cwd masking) stay
 queued. 7.6 Part A optional follow-ups: run the real oasdiff once (timing, JSON shape against `tests/oasdiff_fake.py`);
 Linux bwrap sibling-ref path; Django 6.0 and a real Django project; Stop end to end through `stop_audit.handle`;
@@ -237,6 +237,9 @@ dedupe "not checked" notes at Stop.
    give them targets, though their entry still could not be traced.
 
 ## Known open follow-ups (small)
+- 7.7 characterize: inputs come only from the diff pipeline, so boundaries in conditions (`x < 100`) get no input at the
+  constant (feed `examples._edit_guards` with a whole-function gate); clock reads on other threads and inside C
+  extensions are not counted; not run on a real project, Linux bubblewrap, `--import-mode=importlib` or pytest-django.
 - Pid fix, known limit (documented, pinned by `test_warm.py::test_known_limit_warm_child_ppid_reads_as_pid`): a warm child masks the server's pid as `<pid>`, which it needs for module-level pids captured before the fork. The server is also the child's real parent, so `os.getppid()` reads `<pid>` too. An edit from `return os.getpid()` to `return os.getppid()` is "verified" under warm workers and "different" under cold. The swap is hidden whenever the new side runs warm (both warm, or only the old side fell back to cold); an unchanged `getppid()` with one side warm and the other cold gives a false "different".
 - Thread ids are still faked (6.8d: `threading.get_ident`, `get_native_id`, `Thread.ident`/`native_id` return small stable numbers to project code), so they carry the same OS-handoff risk as the old fake pid. Failure modes:
   - `sys._current_frames()[get_ident()]` and `threading._active[get_ident()]` give KeyError or the wrong entry;

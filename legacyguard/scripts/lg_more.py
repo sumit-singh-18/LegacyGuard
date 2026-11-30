@@ -4,7 +4,10 @@ from __future__ import annotations
 import os
 import re
 import sys
+import time
 from pathlib import Path
+
+_STARTED = time.monotonic()  # characterize's 90 s deadline counts from here (after the venv re-exec)
 
 
 def _cfg():
@@ -59,77 +62,11 @@ def cmd_mode(args) -> int:
     return 0
 
 
-def _literal(enc) -> str | None:
-    """Python source for a tagged value, or None if it has no simple literal form."""
-    t, v = enc.get("t"), enc.get("v")
-    if t == "v":
-        return repr(v)
-    if t == "bigint":
-        return v
-    if t == "float":
-        return f'float("{v}")' if v in ("nan", "inf", "-inf") else v
-    if t == "Decimal":
-        return f'Decimal("{v}")'
-    if t == "date":
-        return f'date.fromisoformat("{v}")'
-    if t == "datetime":
-        return f'datetime.fromisoformat("{v}")'
-    if t in ("list", "tuple", "set"):
-        items = [_literal(x) for x in v]
-        if any(i is None for i in items):
-            return None
-        joined = ", ".join(items)
-        return {"list": f"[{joined}]", "tuple": f"({joined}{',' if len(items) == 1 else ''})", "set": f"{{{joined}}}" if items else "set()"}[t]
-    if t == "dict":
-        pairs = [(_literal(k), _literal(x)) for k, x in v]
-        if any(a is None or b is None for a, b in pairs):
-            return None
-        return "{" + ", ".join(f"{a}: {b}" for a, b in pairs) + "}"
-    return None
-
-
-def build_pinned_test(finding: dict, cfg) -> str:
-    from runner import diff as differ
-    ce = finding["counterexamples"][0]
-    module, _ = differ.module_for(finding["file"], cfg.root)
-    qual = finding["item"]
-    parts = qual.split(".")
-    pos, kw = [], []
-    for a in ce["args"]:
-        if a["name"] == "self":
-            raise ValueError("the counterexample needs an object recorded from a test, which has no literal form")
-        lit = _literal(a["value"])
-        if lit is None:
-            raise ValueError(f"argument {a['name']} has no literal form")
-        if a.get("kind") == "kw":
-            kw.append(f"{a['name']}={lit}")
-        elif a.get("kind") == "varargs":
-            pos.append("*" + lit)
-        elif a.get("kind") == "varkw":
-            kw.append("**" + lit)
-        else:
-            pos.append(lit)
-    target = parts[0] if len(parts) == 1 else f"{parts[0]}().{parts[1]}"
-    call = f"{target}({', '.join(pos + kw)})"
-    before = ce["before_raw"]
-    if before["k"] == "return":
-        expected = _literal(before["v"])
-        if expected is None:
-            raise ValueError("the expected result has no literal form")
-        body = f"    assert {call} == {expected}\n"
-    else:
-        body = (f"    with pytest.raises(Exception) as caught:\n        {call}\n"
-                f"    assert type(caught.value).__name__ == {before['type']!r}\n    assert str(caught.value) == {before['message']!r}\n")
-    safe = finding["id"].replace("-", "_")
-    return (f'"""Pinned by /legacyguard:pin {finding["id"]}: {ce["call"]} returned {ce["before"]} at the session baseline, and an edit changed it to {ce["after"]}."""\n'
-            "import sys\nfrom datetime import date, datetime\nfrom decimal import Decimal\nfrom pathlib import Path\n\nimport pytest\n\n"
-            "sys.path.insert(0, str(Path(__file__).resolve().parents[2]))\n"
-            f"from {module} import {parts[0]}  # noqa: E402\n\n\ndef test_pinned_{safe}():\n{body}")
-
-
 def cmd_pin(args) -> int:
-    """The only guard write outside .legacyguard/, and only on this explicit developer command (D-028)."""
+    """One of the two guard writes outside .legacyguard/ (with /legacyguard:characterize), and only on this explicit
+    developer command (D-028)."""
     from guardlib import ledger
+    from guardlib.pytestgen import build_pinned_test
     cfg = _cfg()
     data = ledger.load(cfg.state_dir)
     f = ledger.find(data, args.id)
@@ -145,6 +82,28 @@ def cmd_pin(args) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(source)
     print(f"Wrote {out.relative_to(cfg.root)}. It replays {f['counterexamples'][0]['call']} and expects {f['counterexamples'][0]['before']}.")
+    return 0
+
+
+FORCE_WORDS = ("", "force", "--force")
+
+
+def cmd_characterize(args) -> int:
+    """Characterization tests for a file or one function (Sprint 7.7). With cmd_pin, the only guard writes outside
+    .legacyguard/, and only on this explicit developer command (D-028)."""
+    from guardlib import characterize
+    word = (args.force or "").strip() or ("--force" if getattr(args, "force_flag", False) else "")
+    if word not in FORCE_WORDS:
+        sys.exit(f"characterize: {word!r} is not understood; the only option after the target is force.")
+    cfg = _cfg()
+    rel, qualname = characterize.split_target(args.target or "")
+    try:
+        report = characterize.run(cfg, rel, qualname, force=bool(word), started=_STARTED)
+    except characterize.Refused as exc:
+        sys.exit(str(exc))
+    except Exception as exc:  # noqa: BLE001 - the final file is untouched (the candidate is deleted on the way out)
+        sys.exit(f"characterize stopped: {type(exc).__name__}: {exc}")
+    print(characterize.render_report(report))
     return 0
 
 
@@ -208,3 +167,8 @@ def register(sub) -> None:
     p = sub.add_parser("pin", help="write a regression test from a counterexample")
     p.add_argument("id")
     p.set_defaults(fn=cmd_pin)
+    p = sub.add_parser("characterize", help="write characterization tests for a file or one function")
+    p.add_argument("target", nargs="?", default="")
+    p.add_argument("force", nargs="?", default="")  # the skill passes "$force", which is "" when omitted
+    p.add_argument("--force", dest="force_flag", action="store_true")
+    p.set_defaults(fn=cmd_characterize)

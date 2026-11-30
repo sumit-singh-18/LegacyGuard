@@ -778,6 +778,13 @@ MAX_OBJECTS = 6
 
 
 _TEST_FILES: dict[str, tuple[float, list[str]]] = {}
+# Sprint 7.7: relative path prefixes never read for examples. Empty for the behavioural diff; /legacyguard:characterize
+# leaves out the files it wrote itself, whose literals would otherwise feed back into the next run's inputs.
+EXCLUDED_PREFIXES: list[str] = []
+
+
+def _excluded(rel: str) -> bool:
+    return any(rel.startswith(p) for p in EXCLUDED_PREFIXES)
 TEST_FILES_TTL_S = 60.0  # one check; a hook process is short-lived, so this only spans the functions of one edit
 
 
@@ -799,7 +806,7 @@ def _test_files(root: str, deadline: float | None = None) -> list[str]:
                 continue
             seen += 1
             rel = os.path.relpath(os.path.join(folder, n), root).replace(os.sep, "/")
-            if "test" in rel.lower():
+            if "test" in rel.lower() and not _excluded(rel):
                 found.append(rel)
         if seen >= MAX_SCAN * 10 or (deadline is not None and time.monotonic() > deadline):
             complete = False
@@ -1005,7 +1012,7 @@ def calling_files(conn, name: str, own_file: str, root: str | None = None) -> li
         rows = conn.execute("SELECT file, COUNT(*) AS n FROM calls WHERE called_name = ? GROUP BY file", (name,)).fetchall()
     except Exception:  # noqa: BLE001 - examples are a bonus; a missing or old index must not stop the check
         return []
-    files = [(r[0], r[1]) for r in rows if r[0] != own_file]
+    files = [(r[0], r[1]) for r in rows if r[0] != own_file and not _excluded(r[0])]
     files.sort(key=lambda fr: (0 if "test" in fr[0].lower() else 1, -fr[1], fr[0]))
     root = root or _root_of(conn)
     own = _own_modules(own_file) if root else set()
@@ -1079,8 +1086,8 @@ def files_naming(root: str, name: str, own_file: str | None = None) -> list[str]
         try:
             if path.stat().st_size <= MAX_FILE_BYTES:
                 text = path.read_text(errors="replace")
-                if name in text:
-                    rel = path.relative_to(root).as_posix()
+                rel = path.relative_to(root).as_posix()
+                if name in text and not _excluded(rel):
                     hits.append(rel)
                     counts[rel] = text.count(name + "(")
         except OSError:

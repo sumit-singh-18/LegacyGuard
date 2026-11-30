@@ -313,3 +313,15 @@ until the reviewer passes it. Newest entries at the bottom.
   gate not pinned; one-direction guard in the cut-message rule; the allowance counted unmatched tokens, found by a
   6,000-message fuzz: 66/71 false differences down to 13/17, 0 hidden), PASS round 4. 861 passed, 11 skipped on 3.12
   and 3.10.
+
+## 2026-11-30
+
+- Sprint 7.7 `/legacyguard:characterize`: plan docs/research/2026-11-sprint7-7-plan.md (plan review REVISE x4; round 4's
+  two items, an exact-file import check and asyncio's own clock reads, folded in by user choice; D1-D12 as
+  recommended). Built: three cold runs that must agree, a randomness/clock low-entropy filter, outcome-class then
+  mutant-kill selection (at most 10 cases per function), a sandboxed pytest run before an atomic replace, a guard-side
+  digest record so the test-weakening checks skip only files characterize wrote, pin moved onto the shared writer.
+  Build review REVISE round 1 (C-level clock reads such as an imported `datetime.now` or `time.localtime()` were not
+  counted, so an `is_morning()` bool would have been pinned; a `::qualname` merge said "they pass" with failing kept
+  tests; pin's changes untested), PASS round 2. 930 passed, 11 skipped on 3.12 and 3.10. Sprint 7 is complete.
+
