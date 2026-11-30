@@ -54,7 +54,7 @@ by a re-run under the full limit; never a detection, never fails CI, waivable). 
 
 ## Sprint 1 (branch sprint1-foundations, 2026-11-13)
 
-- **Tests:** `tests/` (pytest; 930 passed + 11 skipped locally after Sprint 7.7). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
+- **Tests:** `tests/` (pytest; 931 passed + 11 skipped locally after Sprint 7.7). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
   another interpreter: `LG_TEST_TARGET_PY=/path/to/python3.x`. CI: `.github/workflows/tests.yml`.
 - **Sandbox, 3 layers:** (1) OS sandbox around the worker (`runner/os_sandbox.py`: sandbox-exec on macOS,
   bubblewrap on Linux, probed once; config `behavioral_diff.os_sandbox: auto|off`). (2) PEP 578 audit hook in
@@ -729,7 +729,14 @@ choice; user decisions D1-D12 as recommended). Build review REVISE round 1 (C-le
   name (refused by the `target=` check); a project with `python_files = *.py` may collect a stale `_lgcandidate_*` until
   the next run; Claude can still run `lg.py` through Bash. Unverified: Linux bubblewrap, real projects (the 90 s margin
   with slow imports), `--import-mode=importlib`, pytest-django projects, the real `!` skill invocation.
-- Tests: `tests/test_characterize.py` (61), `tests/test_pin.py` (8).
+- **Fix after 7.7 (CI, cause label):** when runs B and C read the identical `time.time()` (two processes started
+  together; seen once in CI), the cause is named from A against B, and A's frozen reading lay outside A's real clock
+  window, so the reason read "unclassified values". Run A's env now also carries `frozen_time`/`frozen_monotonic`
+  windows (frozen start to the highest frozen reading, `_FROZEN_HIGH`), read only by `noise.causes`; nothing compared
+  changes, and the env is unchanged outside characterize run A. Limit: a coarse clock value (`date.today().year`, an
+  hour) almost always agrees in B and C, goes A-vs-B and still reads "unclassified values" (dropped correctly; only
+  the reason is vague).
+- Tests: `tests/test_characterize.py` (62), `tests/test_pin.py` (8).
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 

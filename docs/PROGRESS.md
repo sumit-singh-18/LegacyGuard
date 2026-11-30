@@ -324,4 +324,7 @@ until the reviewer passes it. Newest entries at the bottom.
   Build review REVISE round 1 (C-level clock reads such as an imported `datetime.now` or `time.localtime()` were not
   counted, so an `is_morning()` bool would have been pinned; a `::qualname` merge said "they pass" with failing kept
   tests; pin's changes untested), PASS round 2. 930 passed, 11 skipped on 3.12 and 3.10. Sprint 7 is complete.
-
+- CI on a6a803c: 5 of 6 jobs green; ubuntu 3.12 failed one test, `stamp()` dropped with reason "unclassified values"
+  instead of time readings (runs B and C read the identical `time.time()`, so the cause came from the frozen run A,
+  whose frozen readings were not in its env clock window). Fixed: run A's env carries its frozen clock windows (only
+  noise reads them); a test forces that path. Reviewer PASS. 931 passed, 11 skipped on 3.12 and 3.10.

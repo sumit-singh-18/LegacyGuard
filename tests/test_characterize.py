@@ -1331,3 +1331,34 @@ def test_17_failed_matrix_run_is_reported(tmp_path, make_cfg, monkeypatch):
     assert "matrix" in r.budget_hit, report
     assert "Note: the planted-bug run did not finish (timed out); cases chosen by outcome class only." in report
     assert all(f.mutants_total == 0 for f in r.functions), report
+
+
+def test_3_cause_named_when_the_unfrozen_runs_agree(tmp_path, make_cfg, monkeypatch):
+    """B and C can return the same reading (two processes calling time.time() within the float's resolution); the
+    cause is then named from A (frozen clock) against B, and must still say "time readings", not "unclassified"."""
+    import threading
+    cfg = project(tmp_path, make_cfg, {"pkg/__init__.py": "", "pkg/st.py": '''
+        import time
+
+
+        def stamp():
+            return time.time()
+    '''})
+    real = diff._run_worker
+    got_b, b_done = {}, threading.Event()
+
+    def runs(cfg_, py, root, path_list, specs, timeout, edit, overrides=None, **kw):
+        out = real(cfg_, py, root, path_list, specs, timeout, edit, overrides, **kw)
+        seed = ((overrides or {}).get("env") or {}).get("PYTHONHASHSEED")
+        if seed == "11":
+            got_b.update(out)
+            b_done.set()
+        elif seed == "22":  # C returns B's very values: the two unfrozen runs agree
+            assert b_done.wait(60)
+            out = {**out, "pkg.st:stamp": {**out["pkg.st:stamp"], "results": got_b["pkg.st:stamp"]["results"]}}
+        return out
+
+    monkeypatch.setattr(diff, "_run_worker", runs)
+    r = char(cfg, "pkg/st.py", seeds=(11, 22, 33))
+    fr = next(f for f in r.functions if f.qualname == "stamp")
+    assert fr.cases == 0 and fr.dropped == {"disagreed between runs (time readings)": 1}, characterize.render_report(r)

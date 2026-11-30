@@ -1228,6 +1228,7 @@ _REAL = {"dt": _dt.datetime, "date": _dt.date, "time": time.time, "time_ns": tim
          "event_wait": threading.Event.wait, "condition_wait": threading.Condition.wait, "join": threading.Thread.join,
          "queue_get": queue.Queue.get, "select": select.select}
 _monotonic = _REAL["monotonic"]  # the worker's own time limits always use the real clock
+_FROZEN_HIGH = {"t": FROZEN_START, "mono": MONO_START}  # characterize: the highest frozen readings of any input so far
 
 # What one run looked like from outside (Task 6.8d): its real process ids, the threads it saw and the span of each real
 # clock. When OLD-A and OLD-B disagree, diff.py compares the differing values with these to name the cause
@@ -1251,11 +1252,17 @@ def _note_threads() -> None:
 
 def env_snapshot() -> dict:
     _note_threads()
-    return {"pid": _REAL["getpid"](), "ppid": _REAL["getppid"](), "threads": sorted(_SEEN_THREADS),
-            "clocks": {k: [_ENV_START[k], _REAL[k]()] for k in _ENV_CLOCKS},
-            "paths": [p for p in (SCRATCH.get("dir"), SCRATCH.get("temp")) if p],
-            "heap": [id(object()), id(sys), id(_SEEN_THREADS)],
-            **({"prefix": [sys.prefix, sys.base_prefix]} if CHAR["on"] else {})}
+    out = {"pid": _REAL["getpid"](), "ppid": _REAL["getppid"](), "threads": sorted(_SEEN_THREADS),
+           "clocks": {k: [_ENV_START[k], _REAL[k]()] for k in _ENV_CLOCKS},
+           "paths": [p for p in (SCRATCH.get("dir"), SCRATCH.get("temp")) if p],
+           "heap": [id(object()), id(sys), id(_SEEN_THREADS)],
+           **({"prefix": [sys.prefix, sys.base_prefix]} if CHAR["on"] else {})}
+    if CHAR["on"] and DET["on"]:
+        # Characterize run A against an unfrozen run (B and C agreed): A's clock readings are frozen ones, so its
+        # windows include the frozen spans, or a time value of A's is named "unclassified" (diagnosis only).
+        out["clocks"]["frozen_time"] = [FROZEN_START, max(_FROZEN_HIGH["t"], _CLOCK["t"])]
+        out["clocks"]["frozen_monotonic"] = [MONO_START, max(_FROZEN_HIGH["mono"], _CLOCK["mono"])]
+    return out
 
 
 def _tick() -> float:
@@ -2985,6 +2992,8 @@ def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> 
                 if watch:
                     drew = _draw_state() != draws_before
                     read = _CLOCK["call_reads"] != reads_before
+                    _FROZEN_HIGH["t"] = max(_FROZEN_HIGH["t"], _CLOCK["t"])
+                    _FROZEN_HIGH["mono"] = max(_FROZEN_HIGH["mono"], _CLOCK["mono"])
         finally:
             frozen_datetime_module(False)
             SETUP["on"] = setup_was
