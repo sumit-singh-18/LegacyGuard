@@ -31,7 +31,7 @@ Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read 
   3.10, 3.12, 3.13; the `guard` job runs on PRs only). Working tree clean apart from the runtime folders
   `.legacyguard/` and `.claude/worktrees/` (never commit them). Recent commits: e839724 7.2b, ebd86f6 7.4 Part B,
   c3fe2f0 7.1, e90ff7f 7.6 Part A, fe0d0c5 7.6 Part B, ab1edb3 process-group fix, 6060062 7.6 Part C, then 7.6 Part D (see `git log`).
-- **860 tests** in CI (2 skipped; 851 passed, 11 skipped locally without buf, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
+- **861 passed, 11 skipped locally** (CI runs the buf tests too, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
   real-binary tests run). The 9 real-buf tests need `LEGACYGUARD_TEST_BUF=<path to buf 1.75.0>` (or buf on `PATH`); without
   it they skip (expect 11 skipped). The verified binary was left at
   `/private/tmp/claude-501/-Users-sumit-Documents-LegacyGuard/51a1ac6f-efe0-499a-958b-a667b5aa61b9/scratchpad/buf-bin/buf`
@@ -207,10 +207,13 @@ tests), PASS round 2. It also fixed a false DIFFERENT found on the way: with war
 against 404 on any view edit. 851 passed, 11 skipped on Python 3.12 and 3.10. The D16 rerun on the real project now
 targets and breaks the right route.
 
-**Flaky test seen in CI on f3a7621 (pre-existing, not fixed):** `test_warm.py::test_process_ids_agree_across_warm_children`
-failed once on ubuntu 3.13: the generated input `x=10054` equalled a live pid, so `lg_codec` masked the plain input
-number on one side only and the result read "different". Passed on re-run. It is a product limit too (any function
-returning an input number that collides with a pid); fixing it means changing what `set_pids` masks.
+**Pid-collision flake (fixed 2026-11-29):** an input number equal to a live pid was masked on one side only and read
+"different" (`test_warm.py::test_process_ids_agree_across_warm_children` on f3a7621; very likely
+`test_django_routes.py::test_29_warm_baseline_server_and_29b_function_settings` on 3d03cb0). Fixed with the
+input-anchored `<pid or N>` token and `lg_codec.same`; see CLAUDE.md "Pid collisions with inputs" and
+`docs/research/2026-11-pid-masking-plan.md`. Plan review PASS round 4; build review REVISE rounds 1-3 (unpinned sort and
+state filters, a one-direction guard, an allowance that counted unmatched tokens, found by a fuzz), PASS round 4. Not
+run: a local Linux bubblewrap run, and repeated CI runs (the flake was rare).
 
 **Bug found in passing (not fixed, small):** the README shows `os_sandbox: off`, but YAML loads unquoted `off` as False;
 every caller does `str(...)` and gets "False", which `os_sandbox.active`/`wrap` do not treat as off, so the sandbox

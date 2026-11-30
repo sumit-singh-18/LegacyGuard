@@ -392,7 +392,7 @@ def _state_parts(name: str, mine: dict | None, theirs: dict | None) -> list[str]
     b = _keyed(theirs) if theirs else ({} if a is not None else None)
     if a is not None and b is not None and mine.get("cls") == theirs.get("cls", mine.get("cls")):
         obj = mine.get("t") == "obj"
-        keys = sorted(k for k in set(a) | set(b) if _key(a.get(k) or {}) != _key(b.get(k) or {}))
+        keys = sorted(k for k in set(a) | set(b) if not lg_codec.same(a.get(k) or {}, b.get(k) or {}))
         if keys:
             missing = "unchanged" if mine.get("effect") or not theirs else ("not set" if obj else "absent")
             parts = []
@@ -406,7 +406,7 @@ def _state_parts(name: str, mine: dict | None, theirs: dict | None) -> list[str]
                     parts.append(f"{label}={_short(a[k])}")
             return shown_more(parts, len(parts))
     if mine.get("t") in ("list", "tuple") and theirs.get("t") == mine.get("t") and len(mine["v"]) == len(theirs.get("v") or []):
-        idx = [i for i, (x, y) in enumerate(zip(mine["v"], theirs["v"])) if _key(x) != _key(y)]
+        idx = [i for i, (x, y) in enumerate(zip(mine["v"], theirs["v"])) if not lg_codec.same(x, y)]
         if idx:
             return shown_more([f"{name}[{i}]={_short(mine['v'][i])}" for i in idx], len(idx))
     return [f"{name}={_short(mine)}"]
@@ -416,14 +416,14 @@ def _show_outcome(o: dict, other: dict | None = None) -> str:
     """The outcome as people read it. State is shown only for names whose state differs from the other version."""
     text = lg_codec.display(o["v"], plain_decimal=True) if o["k"] == "return" else f"raises {o['type']}: {o['message']}"
     mine, theirs = o.get("s") or {}, (other or {}).get("s") or {}
-    changed = [n for n in sorted(set(mine) | set(theirs)) if _key(mine.get(n) or {}) != _key(theirs.get(n) or {})]
+    changed = [n for n in sorted(set(mine) | set(theirs)) if not lg_codec.same(mine.get(n) or {}, theirs.get(n) or {})]
     if changed:
         parts = [p for n in changed for p in _state_parts(n, mine.get(n), theirs.get(n))]
         text += ", then " + ", ".join(parts)
     mine_io, theirs_io = o.get("io") or [], (other or {}).get("io") or []
-    if _key({"x": mine_io}) != _key({"x": theirs_io}):
+    if not lg_codec.same({"x": mine_io}, {"x": theirs_io}):
         # The first call where the two versions part ways: that is the line a person needs to see.
-        i = next((i for i, (x, y) in enumerate(zip(mine_io, theirs_io)) if _key(x) != _key(y)), min(len(mine_io), len(theirs_io)))
+        i = next((i for i, (x, y) in enumerate(zip(mine_io, theirs_io)) if not lg_codec.same(x, y)), min(len(mine_io), len(theirs_io)))
         text += f"; call {i + 1}: " + (_show_io(mine_io[i]) if i < len(mine_io) else "(none)")
         if len(mine_io) != len(theirs_io):
             text += f" ({len(mine_io)} calls in all)"
@@ -571,7 +571,7 @@ def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | Non
             continue
         if use_self_diff:
             cb = _comparable(ob)
-            if cb is None or _key(ca) != _key(cb):
+            if cb is None or not lg_codec.same(ca, cb):
                 r.dropped_nondeterministic += 1
                 _note_disagreement(r, ca, cb, a.get("env"), (b or {}).get("env"))
                 continue
@@ -582,8 +582,10 @@ def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | Non
             r.inputs_with_io += 1
         if ca["k"] == "return":
             r.inputs_completed += 1
-        if _key(ca) != _key(cn):
-            same_state = _key(ca.get("s") or {}) == _key(cn.get("s") or {}) and _key({"x": ca.get("io")}) == _key({"x": cn.get("io")})
+        if not lg_codec.same(ca, cn):
+            # lg_codec.same: an input number that equals a live pid on one side is written as a token there, and is
+            # equal to the pid label or the number in that position.
+            same_state = lg_codec.same(ca.get("s") or {}, cn.get("s") or {}) and lg_codec.same({"x": ca.get("io")}, {"x": cn.get("io")})
             r.differences.append({"call": show_call(target, item), "before": _show_outcome(ca, cn), "after": _show_outcome(cn, ca), "source": item["source"],
                                   **({"base": item["base"]} if item.get("base") else {}), "args": item["args"], "has_self": item.get("has_self", False), "before_raw": ca, "after_raw": cn,
                                   "special": _has_special(item), "state": not same_state, "placeholder_self": on_placeholder,

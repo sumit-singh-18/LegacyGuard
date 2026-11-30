@@ -73,3 +73,20 @@ def test_breaking_a_declared_example_wakes(tmp_path, make_cfg):
     wake, _ = check(cfg)
     texts = [diff.format_wake(r, f["id"]) for f, r in wake if r.qualname == "parse_range"]
     assert texts and "declared change not holding" in texts[0] and "declared returns [5, 6, 7]" in texts[0]
+
+
+def test_declared_example_survives_pid_collision(tmp_path, make_cfg, run_worker):
+    # A declared example whose argument equals the worker's parent pid (pytest's own pid in a cold run): the worker
+    # writes the echoed number as a token, and the declared literal still matches it.
+    import os
+
+    from conftest import call, skip_if_low_pids
+    skip_if_low_pids()
+    root = write_tree(tmp_path / "proj", {"pkg/__init__.py": "", "pkg/e.py": "def echo(x):\n    return x\n"})
+    cfg = make_cfg(root, behavioral_diff={"mutants": 0, "os_sandbox": "off"})
+    P = os.getpid()
+    probe = run_worker(root, [{"module": "pkg.e", "qualname": "echo", "inputs": [call(1)]}])["pkg.e:echo"]
+    assert probe["env"]["ppid"] == P, "the worker's parent must be pytest itself (no launcher in between)"
+    item = intent.parse_example("echo", ["x"], {"call": f"echo({P})", "returns": str(P)})
+    checked = intent.run_examples(cfg, "pkg/e.py", "echo", [item])
+    assert checked[0]["ok"], checked

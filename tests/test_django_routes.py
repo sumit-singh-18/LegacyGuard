@@ -16,7 +16,7 @@ import pytest
 from guardlib import checks, engine, route_decorators, symbols
 from indexer import __main__ as indexer_main
 from indexer import db, routes as index_routes
-from runner import diff, django_urls, routes_diff
+from runner import diff, django_urls, lg_codec, routes_diff
 
 from conftest import TARGET_PY, write_tree
 
@@ -1829,7 +1829,9 @@ def test_29_warm_baseline_server_and_29b_function_settings(tmp_path, make_cfg):
         cold_out = diff._run_worker(cold, py, str(base), paths, spec, 60)[f"config.urls:{route.qualname}"]
         assert warm_out["django"] == {"env_setups": 1, "env_teardowns": 1, "urlconf_imported": []}
         assert {"config.urls", "api.urls"} <= set(cold_out["django"]["urlconf_imported"])
-        assert warm_out["results"] == cold_out["results"]
+        # lg_codec.same, not ==: an id in a request that equals a live pid on one side is a token there (pid masking).
+        assert len(warm_out["results"]) == len(cold_out["results"])
+        assert all(lg_codec.same(w, c) for w, c in zip(warm_out["results"], cold_out["results"])), (warm_out["results"], cold_out["results"])
         # 29b: functions alone (no route in the check) give the same results warm and cold, in either order.
         for order in (fns, list(reversed(fns)), [route] + fns, fns + [route]):
             for c in (cfg, cold):
@@ -1841,6 +1843,64 @@ def test_29_warm_baseline_server_and_29b_function_settings(tmp_path, make_cfg):
             for functions in (flag, flag + spec, spec + flag):
                 out = diff._run_worker(c, py, str(base), paths, functions, 60)
                 assert out["shop.views:debug_flag"]["results"][0]["value"]["v"][0]["v"] is True, out["shop.views:debug_flag"]
+    finally:
+        warm.stop_all(cfg, py, [(str(base), "baseline"), (str(root), "work")])
+
+
+BOOM_VIEWS = FN_VIEWS + '''
+
+def boom(request, pk):
+    n = pk
+    raise ValueError(f"no item {n}")
+'''
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="warm workers need fork()")
+def test_29c_route_id_equal_to_server_pid(tmp_path, make_cfg):
+    """A route id (and a function input) equal to the work server's pid: masked as a pid in the new tree only. With
+    input-anchored tokens all three are verified, and a route's exception message holds one token, never a nested one."""
+    from guardlib import config as cfgmod
+    from runner import warm
+    from conftest import call, skip_if_low_pids
+    skip_if_low_pids()
+    urls = edit(URLS, '    path("hello/"', '    path("boom/<int:pk>/", views.boom, name="boom"),\n    path("hello/"')
+    files = {**PROJECT, "config/urls.py": urls, "shop/views.py": BOOM_VIEWS}
+    new = edit(BOOM_VIEWS, '"label": label(pk)}', '"label": label(pk) + ""}')
+    new = edit(new, "    return settings.DEBUG, n\n", "    return settings.DEBUG, n + 0\n")
+    new = edit(new, "    n = pk\n", "    n = pk + 0\n")
+    cfg, root, base = build(tmp_path, make_cfg, files, {"shop/views.py": new}, behavioral_diff={"mutants": 0, "warm": True})
+    py = cfgmod.target_python(cfg)
+    targets = {t.qualname: t for t in engine.targets_for(cfg, "shop/views.py", {"findings": []})}
+    assert {"GET /items/<int:pk>/", "GET /boom/<int:pk>/", "debug_flag"} <= set(targets), sorted(targets)
+    try:
+        diff.run(cfg, str(base), str(root), list(targets.values()), harvest={})  # starts both servers
+        probe = [{"module": "shop.views", "qualname": "debug_flag", "inputs": [call(1)]}]
+        W = diff._run_worker(cfg, py, str(root), [str(root)], probe, 60)["shop.views:debug_flag"]["env"]["ppid"]
+        assert W != os.getpid(), "the probe must have run in a warm work child"
+        if W < lg_codec.PID_MASK_MIN:
+            pytest.skip(f"the work server's pid {W} is below PID_MASK_MIN, so it is not masked")
+
+        def compare(target, spec_extra, items):
+            spec = [{"qualname": target.qualname, "inputs": items, **spec_extra}]
+            key = f"{spec_extra['module']}:{target.qualname}"
+            runnable = {key: (target, items)}
+            old, fresh = diff._tree_specs(spec, runnable, True), diff._tree_specs(spec, runnable, False)  # traced gates
+            a = diff._run_worker(cfg, py, str(base), [str(base)], old, 60)[key]
+            b = diff._run_worker(cfg, py, str(base), [str(base)], old, 60)[key]
+            n = diff._run_worker(cfg, py, str(root), [str(root)], fresh, 60)[key]
+            return diff.compare_one(target, items, a, b, n, True), n
+
+        for name in ("GET /items/<int:pk>/", "GET /boom/<int:pk>/"):
+            t = targets[name]
+            extra = {"module": "config.urls", "kind": "http", "framework": "django", "app": "", "handler": t.handler}
+            r, n = compare(t, extra, [call(method="GET", path=name.split(" ")[1].split("<")[0] + f"{W}/")])
+            assert r.status == diff.DONE, (name, r.status, r.reason, r.differences[:1], n["results"])
+            if name.startswith("GET /boom"):
+                message = n["results"][0]["value"]
+                text = json.dumps(message)
+                assert text.count(f"<pid or {W}>") == 1 and "<pid or <" not in text, message
+        r, n = compare(targets["debug_flag"], {"module": "shop.views"}, [call(W)])
+        assert r.status == diff.DONE, (r.status, r.reason, r.differences[:1], n["results"])
     finally:
         warm.stop_all(cfg, py, [(str(base), "baseline"), (str(root), "work")])
 

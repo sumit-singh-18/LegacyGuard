@@ -54,7 +54,7 @@ by a re-run under the full limit; never a detection, never fails CI, waivable). 
 
 ## Sprint 1 (branch sprint1-foundations, 2026-11-13)
 
-- **Tests:** `tests/` (pytest; 860 tests after the 7.5 URLconf fix). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
+- **Tests:** `tests/` (pytest; 861 passed + 11 skipped locally after the pid-collision fix). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
   another interpreter: `LG_TEST_TARGET_PY=/path/to/python3.x`. CI: `.github/workflows/tests.yml`.
 - **Sandbox, 3 layers:** (1) OS sandbox around the worker (`runner/os_sandbox.py`: sandbox-exec on macOS,
   bubblewrap on Linux, probed once; config `behavioral_diff.os_sandbox: auto|off`). (2) PEP 578 audit hook in
@@ -201,6 +201,27 @@ Plan in docs/ROADMAP.md section 3d. Success metric: the unchecked share on both 
   containers with pids below 1000 (e.g. Docker CI) stored pids are not masked, so those functions are untested again
   (process-ids cause). Caveat: thread ids are still faked, and they carry the same OS-handoff risk the fake pid had
   (see HANDOFF follow-ups).
+  **Pid collisions with inputs (fix 2026-11-29, plan `docs/research/2026-11-pid-masking-plan.md`, plan review PASS
+  round 4, build review PASS round 4; user decisions D1-D6 as recommended):** a plain input number equal to a masked
+  pid used to become `<pid>` on one side only (warm servers made it repeat for the server's lifetime), a false
+  "different" (seen in CI twice). Now `_call_once` sets `lg_codec.COLLIDE` from `input_numbers(item)` (ints and digit
+  runs in the encoded `item["args"]`, every tag's `v` string, bytes base64-decoded; never runs project code; cleared
+  in `finally`); a collision is written as `{"t":"procid","v":"<pid>","or":N}` / `<pid or N>` in text, and
+  `lg_codec.same` (used at every guard-side comparison: `compare_one`, OLD-A vs OLD-B, `same_state`, `_state_parts`,
+  `_show_outcome`, `intent.matches`) accepts the label, the literal N or a token with the same N in that position.
+  Without a collision output is byte-identical to before; `same` fails closed; `_PID_RE` lookbehinds keep a second
+  scrub from nesting tokens; sets and dict keys sort by literal form only under a collision; worker-side `_same` and
+  `_effect` stay `==` (one process, one item). A 500-character cut raise message is compared as a prefix, allowing
+  only the token growth of the matched part (per direction) plus a cut-off token fragment. `noise` names "process
+  ids" for these. Limits: a derived value (`x + 1`) equal to a pid still collides; a real pid and a colliding input in
+  one set can sort apart; route body messages and fallback reprs (also cut) use full matching; on a colliding input
+  the last few characters (up to the allowance) of a cut raise message are not compared; a cut raise message whose
+  one side ends inside a number the other side shows whole as a token reads different (about 0.2-0.3% of random cut
+  pairs in a fuzz); a message cut through a plain `<pid>` label (`...<pi`) against a digit at the same place reads
+  equal on any input; pickled arguments are not scanned. Tests: `test_nondeterminism.py` (token, equality, compare_one,
+  input walk, cold parent pid, noise cause), `test_warm.py` (server-pid collision, real change next to one),
+  `test_intent.py`, `test_django_routes.py::test_29c_route_id_equal_to_server_pid`; `conftest.skip_if_low_pids`
+  (D5) guards the tests that need pids >= 1000.
   `time.sleep` and timed waits
   that run out (`Event.wait`, `Condition.wait`, `Queue.get`, `Thread.join`, `select.select`) advance the frozen
   clocks by the requested timeout, so deadline loops end. Not covered: `Lock`/`Semaphore.acquire(timeout)`,

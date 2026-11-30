@@ -92,7 +92,7 @@ def parse_example(qualname: str, params: list[str], example: dict) -> dict:
 def matches(expect: dict, outcome: dict) -> bool:
     if expect["k"] == "raise":
         return outcome.get("outcome") == "raise" and outcome.get("type") == expect["type"]
-    return outcome.get("outcome") == "return" and outcome.get("value") == expect["v"]
+    return outcome.get("outcome") == "return" and lg_codec.same(outcome.get("value"), expect["v"])
 
 
 def describe(expect: dict) -> str:

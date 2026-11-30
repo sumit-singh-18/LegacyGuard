@@ -84,3 +84,18 @@ def run_worker(tmp_path):
         return json.loads(res.read_text())
     return run
 
+
+
+def low_pid_reason() -> str | None:
+    """Why a test that relies on pid masking cannot run here, or None. Pids below lg_codec.PID_MASK_MIN are never
+    masked (6.8d), so when the OS pid counter is low (pytest's pid, or a fresh child's) the masked forms never appear."""
+    child = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True)
+    pids = {"pytest": os.getpid(), "a new child": int(child.stdout.strip() or 0)}
+    low = [f"{name} has pid {pid}" for name, pid in pids.items() if pid < lg_codec.PID_MASK_MIN]
+    return f"pids are below PID_MASK_MIN={lg_codec.PID_MASK_MIN} here ({', '.join(low)}), so they are not masked" if low else None
+
+
+def skip_if_low_pids() -> None:
+    reason = low_pid_reason()
+    if reason:
+        pytest.skip(reason)

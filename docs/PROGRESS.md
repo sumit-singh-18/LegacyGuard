@@ -305,3 +305,11 @@ until the reviewer passes it. Newest entries at the bottom.
   a DEBUG-dependent URLconf (fixes a false DIFFERENT on DEBUG-only routes). Build review REVISE round 1 (step-1 path
   check, D10 gate and claim step 4 not pinned), PASS round 2. 851 passed, 11 skipped on 3.12 and 3.10. D16 rerun:
   renaming or removing a real route now targets that route only and files its break.
+
+- Pid-collision fix (2026-11-29): plan docs/research/2026-11-pid-masking-plan.md (plan review REVISE x3, PASS round 4;
+  user decisions D1-D6 as recommended). A plain input number equal to a masked pid now becomes an input-anchored token
+  `<pid or N>`, and `lg_codec.same` (all guard-side comparisons, declared examples included) accepts the label or N.
+  Output without a collision is unchanged. Build review REVISE x3 (sort order, state filters and the short-fragment
+  gate not pinned; one-direction guard in the cut-message rule; the allowance counted unmatched tokens, found by a
+  6,000-message fuzz: 66/71 false differences down to 13/17, 0 hidden), PASS round 4. 861 passed, 11 skipped on 3.12
+  and 3.10.

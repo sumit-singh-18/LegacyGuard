@@ -6,7 +6,7 @@ import re
 
 from runner import diff, lg_codec, noise
 
-from conftest import call, write_tree
+from conftest import call, skip_if_low_pids, write_tree
 
 SRC = '''
 import asyncio
@@ -96,6 +96,7 @@ def _run(tmp_path, make_cfg, old_src, new_src):
 
 
 def test_benign_noise_is_comparable(tmp_path, make_cfg):
+    skip_if_low_pids()  # these rely on pid masking, and pids below PID_MASK_MIN are never masked (6.8d)
     # A refactor (n = x -> n = x + 0) of functions that read clocks, thread and process ids, thread names, uuids and
     # object reprs: the old code agrees with itself, so each one is checked and verified.
     got = _run(tmp_path, make_cfg, SRC, SRC.replace("n = x\n", "n = x + 0\n"))
@@ -114,6 +115,7 @@ def test_real_non_determinism_names_its_cause(tmp_path, make_cfg):
 
 
 def test_changed_value_next_to_noise_is_still_found(tmp_path, make_cfg):
+    skip_if_low_pids()  # these rely on pid masking, and pids below PID_MASK_MIN are never masked (6.8d)
     # The frozen sources and the address scrub apply to old and new alike: a value the edit changes stays a difference.
     new = (SRC.replace("    return repr(Box()), n\n", "    return repr(Box()), n + 1\n")
               .replace("        self.pid = os.getpid()\n", "        self.pid = os.getpid() + 1\n")
@@ -138,6 +140,7 @@ def test_clock_extra_reading_is_a_difference(tmp_path, make_cfg):
 
 
 def test_library_clocks_stay_real(run_worker, tmp_path):
+    skip_if_low_pids()  # these rely on pid masking, and pids below PID_MASK_MIN are never masked (6.8d)
     # Code outside the project (here asyncio, threading) keeps the real clock and ids; the project's code gets frozen ones.
     root = write_tree(tmp_path / "p", {"m.py": '''
         import asyncio, os, threading, time
@@ -392,3 +395,232 @@ def test_pid_masking_in_canon():
     finally:
         lg_codec.PIDS.clear()
         lg_codec._PID_RE.clear()
+
+
+# ---- pid collisions: an input number equal to a live pid (input-anchored tokens) ----
+
+import base64  # noqa: E402
+import contextlib  # noqa: E402
+import os  # noqa: E402
+
+import pytest  # noqa: E402
+
+
+@contextlib.contextmanager
+def _pids(pid, ppid, also=(), collide=()):
+    try:
+        lg_codec.set_pids(pid, ppid, also=also)
+        lg_codec.set_collisions(collide)
+        yield
+    finally:
+        lg_codec.PIDS.clear()
+        lg_codec._PID_RE.clear()
+        lg_codec.clear_collisions()
+
+
+def test_pid_collision_token_in_canon():
+    with _pids(54321, 7777, also=(54000,), collide={54321, 7777, 99}):
+        assert lg_codec.COLLIDE == {54321, 7777}  # only registered pids: 99 is not one
+        assert lg_codec.canon(54321) == {"t": "procid", "v": "<pid>", "or": 54321}
+        assert lg_codec.canon(7777) == {"t": "procid", "v": "<parent pid>", "or": 7777}
+        assert lg_codec.canon(54000) == {"t": "procid", "v": "<pid>"}  # a pid that is not an input number
+        assert lg_codec.canon("order-54321")["v"] == "order-<pid or 54321>"
+        assert lg_codec.canon("p 7777 and 54000")["v"] == "p <parent pid or 7777> and <pid>"
+        once = lg_codec._scrub("bad 54321 and 54321")
+        assert once == "bad <pid or 54321> and <pid or 54321>" and lg_codec._scrub(once) == once
+        assert lg_codec._scrub("x <pid or 543") == "x <pid or 543"  # a token cut at 500 is left alone
+        assert lg_codec.display(lg_codec.canon(54321)) == "<pid or 54321>"
+        assert lg_codec.display(lg_codec.canon((54321, 7777))) == "(<pid or 54321>, <parent pid or 7777>)"
+        lg_codec.clear_collisions()
+        assert lg_codec.canon(54321) == {"t": "procid", "v": "<pid>"}
+        assert lg_codec.canon("order-54321")["v"] == "order-<pid>"
+        assert lg_codec.display(lg_codec.canon(54321)) == "<pid>"
+
+
+def _tok(n, label="<pid>"):
+    return {"t": "procid", "v": label, "or": n}
+
+
+def _v(x):
+    return {"t": "v", "v": x}
+
+
+def _tup(*xs):
+    return {"t": "tuple", "v": list(xs)}
+
+
+PID = {"t": "procid", "v": "<pid>"}
+
+
+def _both(a, b):
+    """same in both directions; the two answers must agree."""
+    one, two = lg_codec.same(a, b), lg_codec.same(b, a)
+    assert one == two, (a, b)
+    return one
+
+
+def test_pid_collision_equality(monkeypatch):
+    W, B, P = 10054, 20077, 30011
+    # Equal.
+    assert _both(_tok(W), _v(W)) and _both(_tok(W), PID)
+    assert _both(_tok(W), _tok(W, "<parent pid>"))
+    # PID_SRC.who, W shape (new side tokens the input) and B shape (old side tokens AT_IMPORT and the input).
+    assert _both(_tup(PID, PID, _v("worker-<pid>"), _v(W)), _tup(PID, PID, _v("worker-<pid>"), _tok(W)))
+    assert _both(_tup(_tok(B), PID, _v("worker-<pid>"), _tok(B)), _tup(PID, PID, _v("worker-<pid>"), _v(B)))
+    assert _both(_v(f"bad {W}"), _v(f"bad <pid or {W}>"))  # an f-string
+    assert _both(_v(f"<pid or {P}> <pid>"), _v(f"{P} <pid or {P}>"))  # mixed positions
+    assert _both(_v(f"worker-<pid> n={W}"), _v(f"worker-<pid> n=<pid or {W}>"))
+    raise_a, raise_b = {"k": "raise", "type": "ValueError", "message": f"bad {W}"}, {"k": "raise", "type": "ValueError", "message": f"bad <pid or {W}>"}
+    assert _both(raise_a, raise_b)
+    # Two 500-character messages cut at different points around a token, a cut through the token, a raw cut through a
+    # number.
+    cut = lambda s: s[:500]  # noqa: E731
+    assert _both({"k": "raise", "type": "E", "message": cut(f"err <pid or {W}> " + "z" * 600)},
+                 {"k": "raise", "type": "E", "message": cut(f"err {W} " + "z" * 600)})
+    through_token = (cut("e " + "z" * 490 + f" <pid or {W}> end"), cut("e " + "z" * 490 + f" {W} end"))
+    assert through_token[0].endswith("zzzz <pid or") and through_token[1].endswith("zzzz 10054 e")
+    assert _both({"k": "raise", "type": "E", "message": through_token[0]}, {"k": "raise", "type": "E", "message": through_token[1]})
+    through_number = (cut("e " + "z" * 494 + f" {W} end"), cut("e " + "z" * 494 + f" <pid or {W}> end"))
+    assert through_number[0].endswith(" 100")
+    assert _both({"k": "raise", "type": "E", "message": through_number[0]}, {"k": "raise", "type": "E", "message": through_number[1]})
+    # Both sides cut, and the side that covered less of the message is the longer one after its cut token is
+    # stripped: A has three tokens and no fragment, B one token and a cut "<pid or 2". Only matching A against B works.
+    raw = "e 10054 10054 10054 " + "x" * 455 + " 20077 20077 " + "y" * 200
+    two_cuts = (cut(raw.replace("10054", "<pid or 10054>")), cut(raw.replace("20077", "<pid or 20077>")))
+    assert two_cuts[1].endswith("<pid or 2") and len(lg_codec._strip_fragment(two_cuts[1])) == 491
+    assert _both({"k": "raise", "type": "E", "message": two_cuts[0]}, {"k": "raise", "type": "E", "message": two_cuts[1]})
+    # The side that covered less holds more tokens, and the other side has a complete token after the match end: the
+    # allowance counts only the tokens in the matched part.
+    raw = "e 10054 10054 " + "x" * 470 + " 20077 " + "y" * 100
+    late = (cut(raw.replace("10054", "<pid or 10054>")), cut(raw.replace("20077", "<pid or 20077>")))
+    assert late[1].endswith("<pid or 20077> ") and not late[0].endswith(">"), late
+    assert _both({"k": "raise", "type": "E", "message": late[0]}, {"k": "raise", "type": "E", "message": late[1]})
+    # Known limit (R3-2): the last characters of the longer message, up to the allowance, are not compared.
+    z1, z2 = f"err <pid or {W}> " + "y" * 481, f"err {W} " + "y" * 481 + "Z" * 9
+    assert len(z1) == len(z2) == 500
+    assert _both({"k": "raise", "type": "E", "message": z1}, {"k": "raise", "type": "E", "message": z2})
+
+    # Not equal.
+    c1 = f"err <pid or {W}> " + "x" * 476 + "12345"
+    assert len(c1) == 500 and not _both({"k": "raise", "type": "E", "message": c1}, {"k": "raise", "type": "E", "message": c1[:-5] + "99999"})
+    assert not _both(_tok(W), _v(W + 1))
+    assert not _both(_tok(W), _tok(W + 1))  # a swap of two colliding inputs stays a difference
+    ra, rb = f"x <pid or {W}> " + "a" * 483, f"x {W} " + "b" * 492
+    assert len(ra) == len(rb) == 500 and not _both({"k": "raise", "type": "E", "message": ra}, {"k": "raise", "type": "E", "message": rb})
+    covered = (cut(f"err <pid or {W}> " + "z" * 480 + "Q" * 200), cut(f"err {W} " + "z" * 480 + "R" * 200))
+    assert not _both({"k": "raise", "type": "E", "message": covered[0]}, {"k": "raise", "type": "E", "message": covered[1]})
+    # With no token at all, a message that ends in "<" or "<p" is compared in full.
+    for end in ("<", "<p"):
+        plain_a, plain_b = "q" * (500 - 9 - len(end)) + "AAAAAAAAA" + end, "q" * (500 - 9 - len(end)) + "BBBBBBBBB" + end
+        assert not _both({"k": "raise", "type": "E", "message": plain_a}, {"k": "raise", "type": "E", "message": plain_b})
+    # ... and a short fragment ("<", "<p") is stripped only where the other side has a digit at that place.
+    for end, other in (("<p", "Xy"), ("<", "X")):
+        short_a, short_b = "q" * (500 - len(end)) + end, "q" * (500 - len(other)) + other
+        assert not _both({"k": "raise", "type": "E", "message": short_a}, {"k": "raise", "type": "E", "message": short_b})
+    assert not _both(_tok(1), _v(True)) and not _both(_tok(W), _v(True))
+    assert not _both(_v(f"a {W}1"), _v(f"a <pid or {W}>1"))
+    assert not _both(_tup(PID, _v(P + 1)), _tup(PID, _v(P)))
+    assert not _both(_tok(W), PID | {"v": "<parent pid>"})  # a plain label matches only its own label
+    # Fail closed: an error inside the walk gives plain equality, never "equal".
+    monkeypatch.setattr(lg_codec, "_same_tree", lambda a, b: 1 / 0)
+    assert not lg_codec.same(_tok(W), _v(W)) and lg_codec.same(_v(W), _v(W))
+
+
+def _ran(*values, states=None):
+    results = []
+    for i, v in enumerate(values):
+        out = {"outcome": "return", "value": v}
+        if states and states[i] is not None:
+            out["state"] = states[i]
+        results.append(out)
+    return {"status": "ran", "results": results, "lines": None}
+
+
+def test_compare_one_excuses_input_pid_collision():
+    from conftest import call
+    W = 10054
+    t = diff.Target("m.py", "f", "function", [{"name": "a0"}], "h")
+    items = [call(W)]
+    # (i) old literal, new token.
+    r = diff.compare_one(t, items, _ran(_v(W)), _ran(_v(W)), _ran(_tok(W)), True)
+    assert r.status == diff.DONE and r.inputs_compared == 1, (r.status, r.reason)
+    # (ii) OLD-A token, OLD-B literal: compared, not dropped as non-deterministic.
+    r = diff.compare_one(t, items, _ran(_tok(W)), _ran(_v(W)), _ran(_v(W)), True)
+    assert r.inputs_compared == 1 and r.dropped_nondeterministic == 0 and r.status == diff.DONE
+    # (iii) a new token with "or" W against an old literal W + 1: different.
+    r = diff.compare_one(t, items, _ran(_v(W + 1)), _ran(_v(W + 1)), _ran(_tok(W)), True)
+    assert r.status == diff.DIFFERENT
+    # (iv) a real return-value difference whose state differs only by a token: no state part in the text.
+    obj = lambda n: {"t": "obj", "cls": "m:Box", "state": {"t": "dict", "v": [[_v("n"), n]]}}  # noqa: E731
+    r = diff.compare_one(t, items, _ran(_v(1), states=[{"self": obj(_v(W))}]), _ran(_v(1), states=[{"self": obj(_v(W))}]),
+                         _ran(_v(2), states=[{"self": obj(_tok(W))}]), True)
+    assert r.status == diff.DIFFERENT
+    d = r.differences[0]
+    assert d["before"] == "1" and d["after"] == "2" and not d["state"], d
+    # (iv b) a real state difference next to a token-only one: only the real one is named. self has attributes a
+    # (changed) and n (token only); argument xs is a list with the same mix.
+    obj2 = lambda a, n: {"t": "obj", "cls": "m:Box", "state": {"t": "dict", "v": [[_v("a"), _v(a)], [_v("n"), n]]}}  # noqa: E731
+    old_s = {"self": obj2(1, _v(W)), "xs": {"t": "list", "v": [_v(W), _v(1)]}}
+    new_s = {"self": obj2(2, _tok(W)), "xs": {"t": "list", "v": [_tok(W), _v(2)]}}
+    r = diff.compare_one(t, items, _ran(_v(0), states=[old_s]), _ran(_v(0), states=[old_s]), _ran(_v(0), states=[new_s]), True)
+    assert r.status == diff.DIFFERENT
+    d = r.differences[0]
+    assert d["state"] and "self.a=1" in d["before"] and "self.a=2" in d["after"], d
+    assert "xs[1]=1" in d["before"] and "xs[1]=2" in d["after"], d
+    assert "self.n" not in d["before"] + d["after"] and "xs[0]" not in d["before"] + d["after"], d
+    # (v) a set and a dict with a colliding item, one side built with the collision, the other with no pids at all.
+    # {W, "a"} and {W: 1, "a": 2}: under the plain key the string sorts before W but after the token, so only the
+    # collision sort (by literal form) puts the token where W is on the side with no pids.
+    values = ({W, 5}, {W: 1, 5: 2}, {"order-10054", "a"}, {W, "a"}, {W: 1, "a": 2})
+    plain = tuple(lg_codec.canon(v) for v in values)
+    with _pids(W, 777, collide={W}):
+        masked = tuple(lg_codec.canon(v) for v in values)
+    assert _tok(W) in masked[0]["v"] and masked[1]["v"][0][0] == _tok(W), masked
+    assert masked[3]["v"] == [_v("a"), _tok(W)] and masked[4]["v"][1][0] == _tok(W), masked
+    for old, new in zip(plain, masked):  # each token sorted where its number sorts on the side with no pids
+        assert lg_codec._literal_form(new) == old
+    for old, new in zip(plain, masked):
+        r = diff.compare_one(t, items, _ran(old), _ran(old), _ran(new), True)
+        assert r.status == diff.DONE, (old, new, r.reason)
+
+
+def test_input_numbers_walk():
+    import datetime as dt
+    import decimal
+    from conftest import call
+    C = lg_codec.Construct("m:Box", [10061], {"size": "w-10062"})
+    item = call(10054, 2**53 + 1, "id 10055 of 10056", 10057.5, decimal.Decimal("10058.25"), dt.date(2026, 11, 29),
+                C, b"id=10063", bytearray(b"10064"), True, 999, [12000, {"k": 13000}])
+    got = lg_codec.input_numbers(item)
+    assert {10054, 2**53 + 1, 10055, 10056, 10057, 10058, 2026, 10061, 10062, 10063, 10064, 12000, 13000} <= got
+    assert 999 not in got and 1 not in got and 29 not in got  # below PID_MASK_MIN; True is not a number
+    route = {"args": [{"name": "method", "kind": "kw", "value": lg_codec.encode_input("GET")},
+                      {"name": "path", "kind": "kw", "value": lg_codec.encode_input("/items/10070/")}],
+             "source": "generated", "call": "f(10071)"}
+    assert lg_codec.input_numbers(route) == {10070}  # the call text is never read
+    pickled = {"args": [{"name": "a0", "kind": "pos", "value": {"t": "pickle", "cls": "m:X", "v": base64.b64encode(b"10072").decode()}}],
+               "source": "10073"}
+    assert lg_codec.input_numbers(pickled) == set()
+
+
+def test_cold_input_equal_to_parent_pid(run_worker, tmp_path):
+    root = write_tree(tmp_path / "p", {"m.py": "def echo(x):\n    return x\n"})
+    skip_if_low_pids()
+    P = os.getpid()
+    out = run_worker(root, [{"module": "m", "qualname": "echo", "inputs": [call(P), call(f"n={P}")]}])["m:echo"]
+    assert out["env"]["ppid"] == P, "the worker's parent must be pytest itself (no launcher in between)"
+    got = out["results"]
+    assert got[0]["value"] == {"t": "procid", "v": "<parent pid>", "or": P}, got
+    assert got[1]["value"] == {"t": "v", "v": f"n=<parent pid or {P}>"}, got
+
+
+def test_process_id_cause_for_masked_values():
+    # D6: what stays different after the tokens (a pid read on one old run only, a derived value) is named.
+    c = noise.causes
+    pid = {"k": "return", "v": {"t": "procid", "v": "<pid>"}}
+    assert c(pid, {"k": "return", "v": {"t": "v", "v": 4321}}) == [(noise.PROCESS_IDS, "the return value")]
+    assert c({"k": "return", "v": _tok(4321)}, {"k": "return", "v": {"t": "v", "v": 4322}}) == [(noise.PROCESS_IDS, "the return value")]
+    assert c(_ret("worker <pid> at 5"), _ret("worker 4321 at 5")) == [(noise.PROCESS_IDS, "the return value")]
+    assert c(_ret("worker <pid or 4321> at 5"), _ret("worker 4322 at 5")) == [(noise.PROCESS_IDS, "the return value")]
+    assert c(_ret("worker <pid> at 5"), _ret("worker 4321 at 6")) != [(noise.PROCESS_IDS, "the return value")]
+    assert c(pid, {"k": "return", "v": {"t": "v", "v": True}}) == [(noise.OTHER, "the return value")]

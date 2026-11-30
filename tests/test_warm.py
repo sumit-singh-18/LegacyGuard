@@ -75,6 +75,8 @@ def who(x: int):
 
 
 def test_process_ids_agree_across_warm_children(tmp_path, make_cfg):
+    from conftest import skip_if_low_pids
+    skip_if_low_pids()  # pids below PID_MASK_MIN are never masked (6.8d)
     # The baseline server imports the module before forking, so its children read the server's pid at import and their
     # own pid in the call; the working-tree children read their own pid for both. All of these are "<pid>" when
     # compared, so a refactor next to them is verified, not reported as non-deterministic or different.
@@ -91,6 +93,88 @@ def test_process_ids_agree_across_warm_children(tmp_path, make_cfg):
         stop(c, str(base), str(root))
 
 
+COLLIDE_SRC = PID_SRC + '''
+
+def echo(x: int):
+    n = x
+    return n
+
+
+def shout(x: int):
+    n = x
+    if n < 0:
+        return n
+    raise ValueError(f"bad {n}")
+
+
+class Box:
+    def put(self, x: int):
+        n = x
+        self.n = n
+'''
+
+
+def _collision_setup(tmp_path, make_cfg, new_src):
+    """Trees for COLLIDE_SRC, warm servers started by one diff.run, and the pids of the work server (W) and the
+    baseline server (B), read as the parent pid of a probe child on each."""
+    from guardlib import config as cfgmod
+    from conftest import call, skip_if_low_pids
+    skip_if_low_pids()
+    root = write_tree(tmp_path / "proj", {"pkg/__init__.py": "", "pkg/m.py": new_src})
+    c = make_cfg(root, behavioral_diff={"warm": True, "mutants": 0})
+    base = write_tree(c.state_dir / "baseline", {"pkg/__init__.py": "", "pkg/m.py": COLLIDE_SRC})
+    targets = {t.qualname: t for t in diff.changed_targets("pkg/m.py", (base / "pkg/m.py").read_text(), (root / "pkg/m.py").read_text())}
+    diff.run(c, str(base), str(root), list(targets.values()), harvest={})
+    py = cfgmod.target_python(c)
+    probe = [{"module": "pkg.m", "qualname": "echo", "inputs": [call(1)]}]
+    W = diff._run_worker(c, py, str(root), [str(root)], probe, 60)["pkg.m:echo"]["env"]["ppid"]
+    B = diff._run_worker(c, py, str(base), [str(base)], probe, 60)["pkg.m:echo"]["env"]["ppid"]
+    assert os.getpid() not in (W, B) and W != B, "the probes must have run in warm children"
+    if min(W, B) < 1000:
+        pytest.skip(f"a server pid is below PID_MASK_MIN ({W}, {B}), so it is not masked")
+    return c, py, str(base), str(root), targets, W, B
+
+
+def _compare_on(c, py, base, root, target, x):
+    """OLD-A, OLD-B and NEW on one non-weak input x, then compare_one."""
+    from conftest import call
+    items = [call(x)]
+    spec = [{"module": "pkg.m", "qualname": target.qualname, "inputs": items}]
+    key = f"pkg.m:{target.qualname}"
+    a = diff._run_worker(c, py, base, [base], spec, 60)[key]
+    b = diff._run_worker(c, py, base, [base], spec, 60)[key]
+    n = diff._run_worker(c, py, root, [root], spec, 60)[key]
+    return diff.compare_one(target, items, a, b, n, True), (a, b, n)
+
+
+def test_input_equal_to_server_pid_is_not_a_difference(tmp_path, make_cfg):
+    # An input equal to the work server's pid (W) or the baseline server's pid (B) is masked on one side only; before
+    # the input-anchored tokens this read "different" on every check while the servers lived.
+    new = COLLIDE_SRC.replace("    n = x\n", "    n = x + 0\n")
+    c, py, base, root, targets, W, B = _collision_setup(tmp_path, make_cfg, new)
+    try:
+        for x in (W, B):
+            for name in ("echo", "who", "Box.put"):
+                r, runs = _compare_on(c, py, base, root, targets[name], x)
+                assert r.status == diff.DONE, (name, x == W and "W" or "B", r.status, r.reason, r.differences[:1], runs)
+            r, runs = _compare_on(c, py, base, root, targets["shout"], x)
+            assert not r.differences and r.inputs_compared == 1 and r.dropped_nondeterministic == 0, (x, r.reason, runs)
+    finally:
+        stop(c, base, root)
+
+
+def test_real_change_next_to_server_pid_collision_is_found(tmp_path, make_cfg):
+    new = COLLIDE_SRC.replace("    n = x\n    return n\n", "    n = x\n    return n + 1\n")
+    assert new != COLLIDE_SRC
+    c, py, base, root, targets, W, B = _collision_setup(tmp_path, make_cfg, new)
+    try:
+        r, runs = _compare_on(c, py, base, root, targets["echo"], W)
+        assert r.status == diff.DIFFERENT, (r.reason, runs)
+        assert r.differences[0]["after"] in {str(W + 1), "<pid>"}, r.differences[0]  # W + 1 may be a live child pid
+    finally:
+        stop(c, base, root)
+
+
 PPID_SRC = '''
 import os
 
@@ -102,6 +186,8 @@ def mine(x: int):
 
 
 def test_known_limit_warm_child_ppid_reads_as_pid(tmp_path, make_cfg):
+    from conftest import skip_if_low_pids
+    skip_if_low_pids()  # pids below PID_MASK_MIN are never masked (6.8d)
     # KNOWN LIMIT, pinned on purpose (see lg_codec.set_pids): a warm child masks the server's pid as "<pid>" for modules
     # imported before the fork, and the server is also the child's real parent, so os.getppid() reads "<pid>" as well.
     # An edit from getpid to getppid is therefore verified under warm workers and a difference under cold ones. If this

@@ -41,6 +41,11 @@ IN_TARGET = __name__ == "lg_codec"
 PID_MASK_MIN = 1000
 PIDS: dict = {}
 _PID_RE: dict = {}
+# Numbers of the current call's input that are also registered pids (set by the worker around each call, empty in the
+# guard and between calls). Such a number may be the input echoed back rather than a pid, so canon writes it as an
+# input-anchored token, {"t": "procid", "v": "<pid>", "or": 10054} or "<pid or 10054>" in text, and `same` accepts the
+# label or the number in that position. Empty: canon's output is exactly what it was before tokens existed.
+COLLIDE: set = set()
 
 
 def set_pids(pid: int, ppid: int, also=()) -> None:
@@ -53,17 +58,88 @@ def set_pids(pid: int, ppid: int, also=()) -> None:
     unchanged os.getppid() with one side warm and the other cold gives a false "different"."""
     PIDS.clear()
     _PID_RE.clear()
+    COLLIDE.clear()
     for value, label in [(pid, "<pid>"), *((p, "<pid>") for p in also), (ppid, "<parent pid>")]:
         if isinstance(value, int) and value >= PID_MASK_MIN and value not in PIDS:
             PIDS[value] = label
     if PIDS:
-        _PID_RE["re"] = re.compile(r"(?<![0-9])(" + "|".join(str(v) for v in PIDS) + r")(?![0-9])")
+        # The lookbehinds keep a number already inside a token ("<pid or 10054>") from being masked again: a route's
+        # exception message is scrubbed in the worker and once more by canon.
+        _PID_RE["re"] = re.compile(r"(?<!<pid or )(?<!<parent pid or )(?<![0-9])(" + "|".join(str(v) for v in PIDS) + r")(?![0-9])")
+
+
+def _pid_text(match) -> str:
+    n = int(match.group(1))
+    label = PIDS[n]
+    return f"<{label[1:-1]} or {n}>" if n in COLLIDE else label
 
 
 def _scrub(text: str) -> str:
     text = _ADDR.sub("0x…", text)
     pid_re = _PID_RE.get("re")
-    return pid_re.sub(lambda m: PIDS[int(m.group(1))], text) if pid_re is not None else text
+    return pid_re.sub(_pid_text, text) if pid_re is not None else text
+
+
+_DIGITS = re.compile(r"[0-9]+")
+_NUMBER_TAGS = ("float", "Decimal", "date", "datetime", "time", "uuid", "bigint", "enum")
+
+
+def input_numbers(item: dict) -> set:
+    """Every number of at least PID_MASK_MIN in one input's encoded arguments (item["args"] only, never its call text):
+    JSON ints (not bools), every whole digit run in the text of strings and of float, Decimal, date, time, uuid, bigint
+    and enum values, in construct arguments, and in the bytes of bytes, bytearray and memoryview values (read as
+    latin-1). Pickled values stay opaque, and nothing is decoded or built, so no project code runs."""
+    found: set = set()
+
+    def text(s) -> None:
+        if isinstance(s, str):
+            for run in _DIGITS.findall(s):
+                if len(run) <= 20:
+                    found.add(int(run))
+
+    def walk(enc, depth: int = 0) -> None:
+        if depth > MAX_DEPTH + 4 or not isinstance(enc, dict):
+            return
+        t, v = enc.get("t"), enc.get("v")
+        if t == "v":
+            if isinstance(v, int) and not isinstance(v, bool):
+                found.add(v)
+            else:
+                text(v)
+        elif t in _NUMBER_TAGS:
+            text(v)
+        elif t in ("bytes", "bytearray", "memoryview"):
+            if isinstance(v, str):
+                try:
+                    text(base64.b64decode(v).decode("latin-1"))
+                except ValueError:
+                    pass
+        elif t in ("list", "tuple", "set", "frozenset"):
+            for x in v or []:
+                walk(x, depth + 1)
+        elif t == "dict":
+            for pair in v or []:
+                for x in pair:
+                    walk(x, depth + 1)
+        elif t == "construct":
+            for x in enc.get("args") or []:
+                walk(x, depth + 1)
+            for pair in enc.get("kw") or []:
+                walk(pair[1], depth + 1)
+
+    for arg in item.get("args") or []:
+        walk(arg.get("value") if isinstance(arg, dict) else None)
+    return {n for n in found if n >= PID_MASK_MIN}
+
+
+def set_collisions(numbers) -> None:
+    """The current call's input numbers that are also registered pids (see COLLIDE)."""
+    COLLIDE.clear()
+    COLLIDE.update(n for n in numbers if n in PIDS)
+
+
+def clear_collisions() -> None:
+    COLLIDE.clear()
 
 
 def _simple(value):
@@ -245,6 +321,8 @@ def canon(value, depth: int = 0, seen=None):
     """Deterministic comparable form. Sets and dicts are order-independent; object ids are scrubbed."""
     seen = seen if seen is not None else set()
     if PIDS and type(value) is int and value in PIDS:
+        if value in COLLIDE:
+            return {"t": "procid", "v": PIDS[value], "or": value}
         return {"t": "procid", "v": PIDS[value]}
     simple = _simple(value)
     if simple is not None:
@@ -260,10 +338,11 @@ def canon(value, depth: int = 0, seen=None):
         name = "tuple" if isinstance(value, tuple) else "list"
         return {"t": name, "v": [canon(v, depth + 1, seen) for v in list(value)[:MAX_ITEMS]]}
     if isinstance(value, (set, frozenset)):
-        return {"t": "set", "v": sorted((canon(v, depth + 1, seen) for v in value), key=_key)}
+        return {"t": "set", "v": sorted((canon(v, depth + 1, seen) for v in value), key=_sort_key())}
     if isinstance(value, dict):
         items = [[canon(k, depth + 1, seen), canon(v, depth + 1, seen)] for k, v in value.items()]
-        return {"t": "dict", "v": sorted(items, key=lambda kv: _key(kv[0]))}
+        key = _sort_key()
+        return {"t": "dict", "v": sorted(items, key=lambda kv: key(kv[0]))}
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         state = {f.name: getattr(value, f.name, None) for f in dataclasses.fields(value)}
         return {"t": "obj", "cls": _class_ref(type(value)), "state": canon(state, depth + 1, seen)}
@@ -278,10 +357,187 @@ def canon(value, depth: int = 0, seen=None):
     return {"t": "repr", "cls": _class_ref(type(value)), "v": _scrub(repr(value))[:2000]}
 
 
+def _sort_key():
+    """Order of set items and dict keys. With a collision, a token sorts where its number would, so a side that wrote
+    the input as a token and a side that kept it as a number put the items in the same order. Otherwise today's key."""
+    return (lambda x: _key(_literal_form(x))) if COLLIDE else _key
+
+
+_TOKEN = re.compile(r"<(pid|parent pid) or ([0-9]+)>")
+_LABEL_NAMES = ("pid", "parent pid")
+
+
+def _literal_form(x):
+    """x with every token read as its number: {"t": "v", "v": N} for a token value, N for "<pid or N>" in text."""
+    if isinstance(x, dict):
+        if x.get("t") == "procid" and "or" in x:
+            return {"t": "v", "v": x["or"]}
+        return {k: _literal_form(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_literal_form(v) for v in x]
+    if isinstance(x, str) and "<" in x:
+        return _TOKEN.sub(lambda m: m.group(2), x)
+    return x
+
+
+# Tolerant equality (pid collisions). A token {"t": "procid", "v": L, "or": N} (or "<L or N>" in text) means: this
+# position held N, an input number that is also a live pid of this process, so it was either the pid or the input.
+# It matches the plain label L, the literal N, or any token with the same N. Everything else is compared exactly.
+_HAS_TOKEN = re.compile(r'<(?:pid|parent pid) or [0-9]|"or": ')
+_TEXT_PART = re.compile(r"<(pid|parent pid) or ([0-9]+)>|<(pid|parent pid)>|(?<![0-9])([0-9]+)(?![0-9])")
+CUT = 500  # exception messages are cut at this many characters after the scrub (lg_worker._call_once)
+
+
+def same(a, b) -> bool:
+    """True when two canonical values (or diff comparables) are equal, a token being equal to its label or its number.
+    Fails closed: on any error the answer is plain equality of the JSON forms."""
+    try:
+        ka, kb = _key(a), _key(b)
+    except Exception:  # noqa: BLE001
+        return False
+    if ka == kb:
+        return True
+    if not (_HAS_TOKEN.search(ka) or _HAS_TOKEN.search(kb) or _cut_token(a) or _cut_token(b)):
+        return False
+    try:
+        return bool(_same_tree(a, b))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _cut_token(x) -> bool:
+    """A raise outcome whose message was cut at CUT characters, perhaps through a token (its digits gone). Whether the
+    end really is a cut token is decided by _same_message."""
+    message = x.get("message") if isinstance(x, dict) else None
+    return isinstance(message, str) and len(message) == CUT and _strip_fragment(message) != message
+
+
+def _is_token(x) -> bool:
+    return isinstance(x, dict) and x.get("t") == "procid" and "or" in x
+
+
+def _token_matches(tok: dict, other) -> bool:
+    n = tok["or"]
+    if type(n) is not int:
+        return False
+    if _is_token(other):
+        return type(other["or"]) is int and other["or"] == n
+    if not isinstance(other, dict) or set(other) != {"t", "v"}:
+        return False
+    if other["t"] == "procid":
+        return other["v"] == tok["v"]
+    return other["t"] == "v" and type(other["v"]) is int and other["v"] == n
+
+
+def _same_tree(a, b) -> bool:
+    if _is_token(a):
+        return _token_matches(a, b)
+    if _is_token(b):
+        return _token_matches(b, a)
+    if isinstance(a, dict) and isinstance(b, dict):
+        if a.keys() != b.keys():
+            return False
+        raised = "t" not in a and "raise" in (a.get("k"), a.get("outcome")) and a.get("k") == b.get("k") and a.get("outcome") == b.get("outcome")
+        for k in a:
+            if raised and k == "message" and isinstance(a[k], str) and isinstance(b[k], str):
+                if not _same_message(a[k], b[k]):
+                    return False
+            elif not _same_tree(a[k], b[k]):
+                return False
+        return True
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_same_tree(x, y) for x, y in zip(a, b))
+    if isinstance(a, str) and isinstance(b, str):
+        return _same_text(a, b)
+    return type(a) is type(b) and a == b
+
+
+def _text_pattern(a: str, b_numbers: set) -> str:
+    """A regex for text a in which every token, label and colliding number also accepts its other written forms."""
+    parts, pos = [], 0
+    for m in _TEXT_PART.finditer(a):
+        parts.append(re.escape(a[pos:m.start()]))
+        pos = m.end()
+        if m.group(1):
+            label, n = m.group(1), m.group(2)
+            forms = [re.escape(f"<{label}>")] + [re.escape(f"<{name} or {n}>") for name in _LABEL_NAMES]
+            parts.append("(?:" + "|".join(forms) + f"|(?<![0-9]){n}(?![0-9]))")
+        elif m.group(3):
+            label = re.escape(m.group(3))
+            parts.append(f"(?:<{label}>|<{label} or [0-9]+>)")
+        else:
+            n = m.group(4)
+            parts.append(f"(?:{n}|<(?:pid|parent pid) or {n}>)" if n in b_numbers else n)
+    parts.append(re.escape(a[pos:]))
+    return "".join(parts)
+
+
+def _token_numbers(text: str) -> set:
+    return {m.group(2) for m in _TOKEN.finditer(text)}
+
+
+def _same_text(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    if "<" not in a and "<" not in b:
+        return False
+    return re.fullmatch(_text_pattern(a, _token_numbers(b)), b) is not None
+
+
+_FRAGMENT_WORDS = ("pid or ", "parent pid or ")
+
+
+def _strip_fragment(text: str, strong: bool = False) -> str:
+    """text without a token cut off at its very end ("... <pid or 100"); nothing else is ever stripped. strong: only a
+    fragment that already names a token ("<pid or", "<parent pid or 1"), never a shorter one such as "<" or "<pi"."""
+    i = text.rfind("<")
+    if i < 0 or ">" in text[i:]:
+        return text
+    rest = text[i + 1:]
+    if re.fullmatch(r"(?:pid|parent pid) or(?: [0-9]*)?", rest):
+        return text[:i]
+    if not strong and any(w.startswith(rest) for w in _FRAGMENT_WORDS):
+        return text[:i]
+    return text
+
+
+def _growth(text: str) -> int:
+    return sum(len(m.group(0)) - len(m.group(2)) for m in _TOKEN.finditer(text))
+
+
+def _same_message(a: str, b: str) -> bool:
+    """Exception messages, cut at CUT characters. When both were cut, a token makes one side longer than the other
+    before the cut, so one side is matched as a prefix of the other, and the other side's unmatched tail may be at most
+    the growth of the tokens in the matched part (plus a cut-off token). Known limit: those last characters are not
+    compared."""
+    if _same_text(a, b):
+        return True
+    if len(a) != CUT or len(b) != CUT:
+        return False
+    a2, b2 = _strip_fragment(a), _strip_fragment(b)
+    if not (_TOKEN.search(a) or _TOKEN.search(b)):
+        # No complete token on either side: a short fragment ("<", "<pi") is stripped only where the other side has a
+        # number at the same place, so a message that merely ends in "<" or "<p" is still compared in full.
+        a2 = a2 if a2 == _strip_fragment(a, strong=True) or b[len(a2):len(a2) + 1].isdigit() else a
+        b2 = b2 if b2 == _strip_fragment(b, strong=True) or a[len(b2):len(b2) + 1].isdigit() else b
+    fragment = max(len(a) - len(a2), len(b) - len(b2))
+    cut_token = len("<parent pid or >") + fragment if fragment else 0
+    # Both directions: the side that covered less of the original message can be the longer one after stripping, and
+    # the tail is measured from the match's end. The allowance counts only the tokens in the matched part: a token in
+    # the longer side's unmatched tail made no room for itself.
+    for short, long in ((a2, b2), (b2, a2)):
+        m = re.match(_text_pattern(short, _token_numbers(long)), long)
+        if m is not None and len(long) - m.end() <= max(0, _growth(short) - _growth(long[:m.end()])) + cut_token:
+            return True
+    return False
+
+
 def display(enc, plain_decimal: bool = False) -> str:
     """Short Python-like text for a tagged value."""
     t = enc.get("t")
     v = enc.get("v")
+    if t == "procid" and "or" in enc and isinstance(v, str):
+        return f"<{v[1:-1]} or {enc['or']}>"
     if t == "v":
         return repr(v)
     if t == "bigint":

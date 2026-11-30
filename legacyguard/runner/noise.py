@@ -151,7 +151,28 @@ def _segment(a: str, b: str, wa: str, wb: str, before: str, around: tuple[str, s
     return OTHER
 
 
+_PID_PIECE = re.compile(r"(<(?:pid|parent pid)(?: or [0-9]+)?>|[0-9]+)")
+
+
+def _pid_text_only(a: str, b: str) -> bool:
+    """True when two strings differ only where one has a masked process id ("<pid>", "<parent pid>" or a token such as
+    "<pid or 10054>") and the other a number."""
+    pa, pb = _PID_PIECE.split(a), _PID_PIECE.split(b)
+    if len(pa) != len(pb):
+        return False
+    found = False
+    for i, (x, y) in enumerate(zip(pa, pb)):
+        if x == y:
+            continue
+        if i % 2 == 0 or x.startswith("<") == y.startswith("<"):
+            return False
+        found = True
+    return found
+
+
 def _text(a: str, b: str, ea: _Env, eb: _Env) -> set[str]:
+    if _pid_text_only(a, b):
+        return {PROCESS_IDS}
     ta, tb = re.findall(r"\w+|\W", a), re.findall(r"\w+|\W", b)
     if sorted(ta) == sorted(tb) and len(ta) > 1:
         return {ORDER}  # the same pieces in another order: a string built from a set or dict
@@ -181,7 +202,10 @@ def _walk(a, b, ea: _Env, eb: _Env, out: set, budget: list) -> None:
     if isinstance(a, dict) and isinstance(b, dict) and "t" in a and "t" in b:  # a tagged canonical value
         ta, tb = a.get("t"), b.get("t")
         if ta != tb:
-            out.add(OTHER)
+            # A masked process id (or an input-anchored token) against a plain number: a pid read on one side only.
+            other = b if ta == "procid" else a if tb == "procid" else None
+            plain_int = other is not None and other.get("t") == "v" and type(other.get("v")) is int
+            out.add(PROCESS_IDS if plain_int else OTHER)
             return
         va, vb = a.get("v"), b.get("v")
         if ta == "v":

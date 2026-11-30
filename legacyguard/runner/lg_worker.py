@@ -2640,7 +2640,17 @@ LAST_CALL = {"seconds": None, "clock_reads": None}  # how long the last _call_on
 
 
 def _call_once(fn, item, make_self, index: int, trace=None, seconds: float = CALL_TIMEOUT_S) -> dict:
-    """One input through fn, with a fresh seed, clock and instance. The outcome as the comparison reads it."""
+    """One input through fn, with a fresh seed, clock and instance. The outcome as the comparison reads it.
+
+    While the call runs (self snapshot, the call, its value, message and state), input numbers that equal a registered
+    pid are written as input-anchored tokens (lg_codec.COLLIDE); they are cleared afterwards whatever happens."""
+    try:
+        return _call_once_inner(fn, item, make_self, index, trace, seconds)
+    finally:
+        lg_codec.clear_collisions()
+
+
+def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> dict:
     start = len(BLOCKS)
     LAST_CALL["seconds"] = LAST_CALL["clock_reads"] = None
     reset_determinism()
@@ -2650,6 +2660,10 @@ def _call_once(fn, item, make_self, index: int, trace=None, seconds: float = CAL
             pos, kw, watched = _build_args(item, make_self, index)
     except BaseException as exc:  # noqa: BLE001
         return {"outcome": "setup_failed", "detail": f"{type(exc).__name__}: {exc}"}
+    try:
+        lg_codec.set_collisions(lg_codec.input_numbers(item))
+    except Exception:  # noqa: BLE001 - fail open: today's masking
+        lg_codec.clear_collisions()
     self_before = _self_before(fn, watched)
     try:
         sys.settrace(trace)
