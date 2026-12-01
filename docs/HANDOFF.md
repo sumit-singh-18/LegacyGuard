@@ -31,13 +31,13 @@ Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read 
   3.10, 3.12, 3.13; the `guard` job runs on PRs only). Working tree clean apart from the runtime folders
   `.legacyguard/` and `.claude/worktrees/` (never commit them). Recent commits: e839724 7.2b, ebd86f6 7.4 Part B,
   c3fe2f0 7.1, e90ff7f 7.6 Part A, fe0d0c5 7.6 Part B, ab1edb3 process-group fix, 6060062 7.6 Part C, then 7.6 Part D (see `git log`).
-- **976 passed, 11 skipped locally on 3.12** (DRF 3.18.3 installed; the 3.10 venv was wiped by temp cleanup on 2026-12-01 and is not rebuilt yet, see below) (CI runs the buf tests too, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
+- **976 passed, 11 skipped locally on 3.12 and 3.10** (DRF 3.18.3 installed in both venvs; the 3.10 venv was wiped by temp cleanup again and recreated on 2026-12-01, the broken copy kept at `/private/tmp/claude-501/venv310.broken-20261201`) (CI runs the buf tests too, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
   real-binary tests run). The 9 real-buf tests need `LEGACYGUARD_TEST_BUF=<path to buf 1.75.0>` (or buf on `PATH`); without
   it they skip (expect 11 skipped). The verified binary was left at
   `/private/tmp/claude-501/-Users-sumit-Documents-LegacyGuard/51a1ac6f-efe0-499a-958b-a667b5aa61b9/scratchpad/buf-bin/buf`
   (may be cleared; CI downloads its own, checksum-checked) on Python 3.12 (`.venv-dev/bin/python -m pytest -q`,
   about 230 to 300 s, Django 6.1.3 installed) and Python 3.10 (`/private/tmp/claude-501/venv310/bin/python -m pytest -q`).
-  **The 3.10 venv was recreated on 2026-11-26** (it was corrupt again: no `pyvenv.cfg`); FastAPI 0.162.5, Django 5.2.19
+  **The 3.10 venv was recreated on 2026-11-26 and again on 2026-12-01** (it was corrupt again: no `pyvenv.cfg`); FastAPI 0.162.5, Django 5.2.19
   installed. If tests import-fail there, do `/private/tmp/claude-501/venv310/bin/pip install -r requirements-dev.txt`. If the venv is gone, recreate it with
   `/opt/homebrew/bin/python3.10 -m venv /private/tmp/claude-501/venv310` and the same pip line. Without Django the drift
   tests skip instead of failing, so check the skip count (expect 2).
