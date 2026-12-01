@@ -334,3 +334,11 @@ until the reviewer passes it. Newest entries at the bottom.
   403 under default authentication; PASS round 4; D1-D14 and D9b as recommended). DRF 3.18.3 installed in both venvs
   and pinned. Build review REVISE round 1 (two routers in one URLconf, a renamed router variable read as a removal, the
   per-class cap dropping the class-attribute basis), PASS round 2. 974 passed, 11 skipped on 3.12 and 3.10.
+
+## 2026-12-01
+
+- CI on c2b1c57 (7.5b): two pid flakes, green after re-running the two jobs. Fixed: `lg_codec.input_numbers` added a
+  negative input int as is, so `-4980` never matched a parent pid of 4980 (one-sided on Linux, where each worker has its
+  own bwrap parent); now absolute values, and `timedelta` fields are walked. A worker test that expected the frozen year
+  2024 plain (masked when the ppid was 2024) now checks `year - 2000`. Reviewer PASS. 976 passed, 11 skipped on 3.12;
+  the local 3.10 venv was wiped by temp cleanup (CI covers 3.10).

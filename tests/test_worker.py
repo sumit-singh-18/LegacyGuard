@@ -257,11 +257,14 @@ def test_library_subclassing_datetime_at_import_still_works(tmp_path, run_worker
     src = (
         "import abc, datetime\n\n"
         "class Stamp(datetime.datetime, metaclass=abc.ABCMeta):\n    pass\n\n"
-        "def now_year():\n    return datetime.datetime.now().year\n"
+        "def now_year():\n    return datetime.datetime.now().year - 2000\n"
     )
     root = write_tree(tmp_path / "dtlib", {"lib.py": src})
     out = run_worker(root, [{"module": "lib", "qualname": "now_year", "inputs": [call()]}])["lib:now_year"]
-    assert out["status"] == "ran" and out["results"][0]["value"] == {"t": "v", "v": 2024}  # the frozen clock still applies
+    # The frozen clock still applies (2024). Returned as 24, not 2024: a result equal to the worker's pid or ppid is
+    # written as "<pid>"/"<parent pid>" (6.8d), and 2024 is a possible pid (seen on a macOS CI runner); below
+    # PID_MASK_MIN nothing is masked.
+    assert out["status"] == "ran" and out["results"][0]["value"] == {"t": "v", "v": 24}
 
 
 def test_pathlib_read_after_blocks(tmp_path, run_worker):

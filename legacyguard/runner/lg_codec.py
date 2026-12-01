@@ -86,9 +86,10 @@ _NUMBER_TAGS = ("float", "Decimal", "date", "datetime", "time", "uuid", "bigint"
 
 def input_numbers(item: dict) -> set:
     """Every number of at least PID_MASK_MIN in one input's encoded arguments (item["args"] only, never its call text):
-    JSON ints (not bools), every whole digit run in the text of strings and of float, Decimal, date, time, uuid, bigint
-    and enum values, in construct arguments, and in the bytes of bytes, bytearray and memoryview values (read as
-    latin-1). Pickled values stay opaque, and nothing is decoded or built, so no project code runs."""
+    JSON ints (not bools) and timedelta fields, by absolute value (a minus sign is not part of a digit run), every whole
+    digit run in the text of strings and of float, Decimal, date, time, uuid, bigint and enum values, in construct
+    arguments, and in the bytes of bytes, bytearray and memoryview values (read as latin-1). Pickled values stay
+    opaque, and nothing is decoded or built, so no project code runs."""
     found: set = set()
 
     def text(s) -> None:
@@ -103,11 +104,17 @@ def input_numbers(item: dict) -> set:
         t, v = enc.get("t"), enc.get("v")
         if t == "v":
             if isinstance(v, int) and not isinstance(v, bool):
-                found.add(v)
+                # By its absolute value: -4980 prints as "-4980", whose digit run 4980 the text scrub masks.
+                found.add(abs(v))
             else:
                 text(v)
         elif t in _NUMBER_TAGS:
             text(v)
+        elif t == "timedelta":
+            # [days, seconds, microseconds]: str() and .days/.seconds/.microseconds show each one.
+            for x in v if isinstance(v, list) else []:
+                if isinstance(x, int) and not isinstance(x, bool):
+                    found.add(abs(x))
         elif t in ("bytes", "bytearray", "memoryview"):
             if isinstance(v, str):
                 try:

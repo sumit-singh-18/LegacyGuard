@@ -603,6 +603,38 @@ def test_input_numbers_walk():
     assert lg_codec.input_numbers(pickled) == set()
 
 
+def test_input_numbers_sign_and_timedelta():
+    # CI flake on c2b1c57: input n=-4980 with a parent pid 4980. The text "-4980/10" holds the digit run 4980, so the
+    # number counts by its absolute value, as a digit run in text already does ("-4980.5", Decimal("-4980")).
+    import datetime as dt
+    import decimal
+    item = call(-10054, -(2**53 + 1), -10057.5, decimal.Decimal("-10058"), [-12000], lg_codec.Construct("m:Box", [-10061], {}),
+                dt.timedelta(days=-10065, seconds=10066, microseconds=10067), -999)
+    got = lg_codec.input_numbers(item)
+    assert {10054, 2**53 + 1, 10057, 10058, 12000, 10061, 10065, 10066, 10067} <= got, got
+    assert all(n >= lg_codec.PID_MASK_MIN for n in got) and 999 not in got
+    W = 10054
+    with _pids(W, 777, collide=lg_codec.input_numbers(call(-W))):
+        assert lg_codec.COLLIDE == {W}
+        new = lg_codec.canon(f"-{W}/10")
+        assert new == _v(f"-<pid or {W}>/10")
+        assert lg_codec.canon(-W) == _v(-W)  # a negative int is not a pid: never masked
+    assert _both(new, _v(f"-{W}/10"))
+    assert not _both(new, _v(f"-{W + 1}/10"))
+
+
+def test_cold_negative_input_whose_digits_are_the_parent_pid(run_worker, tmp_path):
+    # The CI flake itself, end to end: fmt(n=-P) returned "-P/10" and one side wrote "-<parent pid>/10".
+    root = write_tree(tmp_path / "p", {"m.py": "def fmt(n):\n    return f'{n}/10'\n"})
+    skip_if_low_pids()
+    P = os.getpid()
+    out = run_worker(root, [{"module": "m", "qualname": "fmt", "inputs": [call(-P)]}])["m:fmt"]
+    assert out["env"]["ppid"] == P, "the worker's parent must be pytest itself (no launcher in between)"
+    got = out["results"][0]["value"]
+    assert got == _v(f"-<parent pid or {P}>/10"), got
+    assert lg_codec.same(got, _v(f"-{P}/10"))  # what a side without that parent pid writes
+
+
 def test_cold_input_equal_to_parent_pid(run_worker, tmp_path):
     root = write_tree(tmp_path / "p", {"m.py": "def echo(x):\n    return x\n"})
     skip_if_low_pids()

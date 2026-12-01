@@ -54,7 +54,7 @@ by a re-run under the full limit; never a detection, never fails CI, waivable). 
 
 ## Sprint 1 (branch sprint1-foundations, 2026-11-13)
 
-- **Tests:** `tests/` (pytest; 974 passed + 11 skipped locally after Sprint 7.5b). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
+- **Tests:** `tests/` (pytest; 976 passed + 11 skipped locally after the 2026-12-01 pid fixes). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
   another interpreter: `LG_TEST_TARGET_PY=/path/to/python3.x`. CI: `.github/workflows/tests.yml`.
 - **Sandbox, 3 layers:** (1) OS sandbox around the worker (`runner/os_sandbox.py`: sandbox-exec on macOS,
   bubblewrap on Linux, probed once; config `behavioral_diff.os_sandbox: auto|off`). (2) PEP 578 audit hook in
@@ -218,7 +218,11 @@ Plan in docs/ROADMAP.md section 3d. Success metric: the unchecked share on both 
   the last few characters (up to the allowance) of a cut raise message are not compared; a cut raise message whose
   one side ends inside a number the other side shows whole as a token reads different (about 0.2-0.3% of random cut
   pairs in a fuzz); a message cut through a plain `<pid>` label (`...<pi`) against a digit at the same place reads
-  equal on any input; pickled arguments are not scanned. Tests: `test_nondeterminism.py` (token, equality, compare_one,
+  equal on any input; pickled arguments are not scanned. **Fix 2026-12-01 (CI flake):** a negative input int (-4980) used to
+  put -4980, not 4980, in `COLLIDE`, while the scrub masks the digit run inside "-4980/10"; on Linux each worker runs
+  under its own bwrap parent (no `--unshare-pid`), so only one side's ppid matched. `input_numbers` now adds ints by
+  absolute value and walks `timedelta` fields too. Limit: an enum input is walked by name only, so its value is not
+  an input number. Tests: `test_nondeterminism.py` (token, equality, compare_one,
   input walk, cold parent pid, noise cause), `test_warm.py` (server-pid collision, real change next to one),
   `test_intent.py`, `test_django_routes.py::test_29c_route_id_equal_to_server_pid`; `conftest.skip_if_low_pids`
   (D5) guards the tests that need pids >= 1000.
