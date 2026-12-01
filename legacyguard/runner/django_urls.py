@@ -46,6 +46,12 @@ class Entry:
     line: int
     condition: str = ""       # the enclosing if/try tests, joined with " and "; "" when unconditional
     debug_only: bool = False  # served only with DEBUG on (a positive DEBUG test, or a static() helper)
+    # Sprint 7.5b (D11, R2-3, R3): the entry includes a list at run time (`include(router.urls)`, `include([...])`, a
+    # pattern-list tuple, `admin.site.urls`), so its rows carry `list_include` and claim_rows' step 0 can claim them.
+    list_include: bool = False
+    # ... and the list is named, not written out (`router.urls`, `a.urls`, a name): the reference itself, which
+    # removed_routes compares, since two such entries may share one route.
+    list_ref: str = ""
 
     @property
     def is_include(self) -> bool:
@@ -381,9 +387,45 @@ def readability(text: str | None) -> str:
     return "partial" if any(e.kind == "other" for e in got) else "literal"
 
 
+def _plain_imports(tree) -> set[str]:
+    """Names bound by a plain `import a.b as name` (or `import a`): a module, so include(name) is a module include."""
+    out: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                out.add(a.asname or a.name.split(".", 1)[0])
+    return out
+
+
+def _list_kind(view, includes: set[str], modules: set[str]) -> tuple[bool, str]:
+    """(list include, reference text) for an entry's view (Sprint 7.5b step-0 candidates, R2-3 a, R3)."""
+    if isinstance(view, ast.Call) and _called(view.func) in includes:
+        arg = view.args[0] if view.args else next((k.value for k in view.keywords if k.arg == "arg"), None)
+        if arg is None or _string(arg) is not None:
+            return False, ""
+        if isinstance(arg, (ast.Tuple, ast.List)):
+            first = arg.elts[0] if arg.elts else None
+            if first is not None and _string(first) is not None:
+                return False, ""   # include(("shop.urls", "app")): a module include
+            if isinstance(arg, ast.Tuple) and first is not None and not isinstance(first, (ast.List, ast.Tuple, ast.Call)):
+                return True, _unparse(first)   # include((router.urls, "app")): the named list
+            return True, ""
+        if isinstance(arg, ast.Name) and arg.id in modules:
+            return False, ""
+        return True, _unparse(arg)
+    if isinstance(view, (ast.Tuple, ast.List)):
+        first = view.elts[0] if view.elts else None
+        return (first is not None and _string(first) is None), ""
+    dotted = _dotted(view)
+    if dotted is not None and dotted.endswith(".urls"):
+        return True, dotted
+    return False, ""
+
+
 def _entries_of(tree, parts) -> list[Entry]:
     funcs, includes = _aliases(tree)
     imports = _imports(tree)
+    modules = _plain_imports(tree)
     out = []
     for el, cond, debug in parts:
         if isinstance(el, ast.Call) and _called(el.func) in funcs:
@@ -393,11 +435,12 @@ def _entries_of(tree, parts) -> list[Entry]:
             name_node = kw.get("name")
             if name_node is None and len(el.args) > 3:
                 name_node = el.args[3]
+            listed, ref = _list_kind(view, includes, modules) if view is not None else (False, "")
             out.append(Entry(funcs[_called(el.func)], _string(route_node) if route_node is not None else None,
                              _string(name_node) if name_node is not None else None,
                              _unparse(view) if view is not None else "",
                              _include_target(view, includes, imports) if view is not None else None,
-                             _unparse(el), getattr(el, "lineno", 0), cond, debug))
+                             _unparse(el), getattr(el, "lineno", 0), cond, debug, listed, ref))
         else:
             out.append(Entry("other", None, None, "", None, _unparse(el), getattr(el, "lineno", 0), cond,
                              debug or _is_debug_helper(el, imports)))
@@ -500,8 +543,13 @@ def removed_routes(before: str | None, after: str | None, missing_as_empty: bool
     for e in old:
         if e.kind == "other" or e.route is None:
             continue
+        # Sprint 7.5b (R1-8): when two or more list includes share this route and condition, each is served only by
+        # the same reference; otherwise a changed reference (a renamed router variable) is a change, not a removal.
+        shared = e.list_include and sum(1 for o in old if o.kind != "other" and o.list_include and o.route == e.route
+                                        and o.condition == e.condition) >= 2
         if not any(n.kind != "other" and _regexy(n) == _regexy(e) and n.route == e.route
-                   and (not n.condition or n.condition == e.condition) for n in new):
+                   and (not n.condition or n.condition == e.condition) and (not shared or n.list_ref == e.list_ref)
+                   for n in new):
             out.append(e)
     return out
 
@@ -602,7 +650,8 @@ def _file_match(urlconf_file: str, module: str | None) -> bool:
     return any(urlconf_file == f or urlconf_file.endswith("/" + f) for f in module_files(module))
 
 
-def claim_rows(entries_: list[Entry], rows, rel: str, prefix: str, is_root: bool) -> tuple[list[list], list]:
+def claim_rows(entries_: list[Entry], rows, rel: str, prefix: str, is_root: bool,
+               ambiguous: set | None = None) -> tuple[list[list], list]:
     """D6: which index rows each entry of the URLconf `rel` serves. Returns ([rows claimed by entry i], unclaimed rows).
 
     Row set (R1-5), method ANY left out: every row for the root URLconf; for a non-root one, its own rows plus rows
@@ -610,7 +659,13 @@ def claim_rows(entries_: list[Entry], rows, rel: str, prefix: str, is_root: bool
     Steps, per row: 1. an own row is claimed by a plain entry with the same route whose display path is the row's
     path (and whose name agrees); 2. a row of another file by the include entry whose module file it is; 3. a remaining
     row under `/<prefix><display>` by the entry with the longest non-empty display; 4. a remaining row of another file
-    by the single empty-route include entry, when there is exactly one."""
+    by the single empty-route include entry, when there is exactly one.
+
+    Sprint 7.5b step 0 (D11, R1-1, R1-8, R2-3), first: an own row under a list include (`list_include` {route,
+    ordinal}) is claimed by the candidate entry (a list include, a pattern-list tuple, a `.urls` name; numbered in entry
+    order) with that ordinal when the list is literal and the candidate count equals the number of distinct ordinals
+    in the file's rows, else by the one candidate with that route. Two or more candidates with the route make the row
+    ambiguous: no step claims it and its route goes into `ambiguous`. No candidate with the route: steps 1-4 as before."""
     rows = [r for r in (rows or []) if (getattr(r, "method", "") or "") != "ANY"]
     entries_ = list(entries_ or [])
     lead = "/" + (prefix or "")
@@ -626,10 +681,29 @@ def claim_rows(entries_: list[Entry], rows, rel: str, prefix: str, is_root: bool
     unclaimed = []
     shown = [display(e) if e.kind != "other" else "" for e in entries_]
     empties = [i for i, e in enumerate(entries_) if e.is_include and not shown[i]]
+    candidates = [i for i, e in enumerate(entries_) if e.kind != "other" and e.list_include]
+    literal = all(e.kind != "other" for e in entries_)
+    ordinals = {(r.list_include or {}).get("ordinal") for r in rows
+                if r.urlconf_file == rel and isinstance(getattr(r, "list_include", None), dict) and r.list_include}
+    trust = literal and len(candidates) == len(ordinals)
     for r in pool:
         path = r.path or ""
         own = r.urlconf_file == rel
         hit = None
+        li = getattr(r, "list_include", None) or {}
+        if own and isinstance(li, dict) and li:
+            n = li.get("ordinal")
+            if trust and isinstance(n, int) and 0 <= n < len(candidates) and entries_[candidates[n]].route == li.get("route"):
+                claimed[candidates[n]].append(r)
+                continue
+            same = [i for i in candidates if entries_[i].route == li.get("route")]
+            if len(same) == 1:
+                claimed[same[0]].append(r)
+                continue
+            if len(same) > 1:
+                if ambiguous is not None:
+                    ambiguous.add(li.get("route"))
+                continue
         if own:
             for i, e in enumerate(entries_):
                 if e.kind == "other" or e.is_include or e.route is None:

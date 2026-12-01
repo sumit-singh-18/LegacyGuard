@@ -249,6 +249,32 @@ def _route_handler(cfg, file: str, qualname: str) -> dict:
     return {"module": differ.module_for(file, cfg.root)[0], "qualname": qualname} if _in_tree(file) and qualname else {}
 
 
+# Sprint 7.5b (D6): which DRF rows an edited method of a view class reaches, read from DRF 3.18.3's mixins and generics.
+DRF_SIX = ("list", "create", "retrieve", "update", "partial_update", "destroy")
+DRF_HOOKS = {"perform_create": {"create"}, "get_success_headers": {"create"}, "perform_update": {"update", "partial_update"},
+             "perform_destroy": {"destroy"}, "paginate_queryset": {"list"}, "get_paginated_response": {"list"},
+             "paginator": {"list"}}
+DRF_OBJECT_HOOKS = ("get_object", "check_object_permissions")
+
+
+def drf_hook_filter(rows: list, method_name: str) -> list:
+    """D6: rows (of classes whose MRO has the edited method) that the method can run. Rows with no `drf.action` keep the
+    7.5 rule (all of them). An action name (DRF's six or one of the class's `@action`s) reaches rows of that action
+    (`update` also `partial_update`); perform_* and pagination hooks reach their actions; get_object and
+    check_object_permissions the detail rows; anything else every row."""
+    actions = {(r.drf or {}).get("action") for r in rows if (r.drf or {}).get("action")}
+    if method_name in DRF_SIX or method_name in actions:
+        wanted = {method_name} | ({"partial_update"} if method_name == "update" else set())
+        keep = lambda r: r.drf.get("action") in wanted  # noqa: E731
+    elif method_name in DRF_HOOKS:
+        keep = lambda r: r.drf.get("action") in DRF_HOOKS[method_name]  # noqa: E731
+    elif method_name in DRF_OBJECT_HOOKS:
+        keep = lambda r: r.drf.get("detail") is True or r.drf.get("action") in ("retrieve", "update", "partial_update", "destroy")  # noqa: E731
+    else:
+        return rows
+    return [r for r in rows if not (r.drf or {}).get("action") or keep(r)]
+
+
 def route_targets(cfg, targets: list[differ.Target], skipped: list | None = None) -> list[differ.Target]:
     """API routes whose handler is among the targets, with the requests to send (roadmap C3). Needs `app:` in the
     config (or Django mode, Sprint 7.5) and the routes table from the index.
@@ -266,7 +292,10 @@ def route_targets(cfg, targets: list[differ.Target], skipped: list | None = None
     try:
         by_key = {(t.file, t.qualname): t for t in targets if t.kind != "route"}
         planned: list[tuple] = []   # (edited target, row, method, via MRO)
-        for row in routes_diff.routes_for(conn, set(by_key)):
+        own_rows = routes_diff.routes_for(conn, set(by_key))
+        if django:
+            own_rows = sorted(own_rows, key=routes_diff.drf_order)   # Sprint 7.5b (4.2.5); stable for plain Django rows
+        for row in own_rows:
             planned.append((by_key[(row.file, row.qualname)], row, row.method, False))
         if django:
             # An edited request handler (get, post, ...) is matched by its own rows above; through the MRO it would also
@@ -275,10 +304,16 @@ def route_targets(cfg, targets: list[differ.Target], skipped: list | None = None
                       and t.qualname.rsplit(".", 1)[1] not in DJANGO_HTTP_METHODS]
             handled = {(row.method, row.path) for _, row, _, _ in planned}
             for t in edited:
-                cls = t.qualname.rsplit(".", 1)[0]
-                for row in routes_diff.mro_rows(conn, {(t.file, cls)}):
-                    if (row.method, row.path) in handled or (row.file, row.qualname) == (t.file, t.qualname):
-                        continue
+                cls, method_name = t.qualname.rsplit(".", 1)
+                all_mro = routes_diff.mro_rows(conn, {(t.file, cls)})
+                # Sprint 7.5b (D6): DRF rows narrowed by what DRF's mixins call; D7: rows whose view names the class.
+                mro = [row for row in drf_hook_filter(all_mro, method_name)
+                       if (row.method, row.path) not in handled and (row.file, row.qualname) != (t.file, t.qualname)]
+                taken = {(row.method, row.path) for row in mro}
+                refs = [row for row in routes_diff.ref_rows(conn, {(t.file, cls)})
+                        if (row.method, row.path) not in handled and (row.method, row.path) not in taken
+                        and (row.file, row.qualname) != (t.file, t.qualname)]
+                for row in sorted(mro + refs, key=routes_diff.drf_order):
                     planned.append((t, row, row.method, True))
             extra = []
             for t, row, method, via in planned:
@@ -452,6 +487,169 @@ def urlconf_route_targets(cfg, rel: str, before: str | None, after: str | None,
         conn.close()
 
 
+# ---- Sprint 7.5b: DRF router registrations (D10) and class-attribute edits (D9b) ----
+DRF_REG_REMOVED_NOTE = "the edit removed its registration {reg} from {rel}"
+DRF_REG_VIEW_NOTE = "the edited router now routes it to `{view}`"
+DRF_REG_CHANGED_NOTE = "the edit changed its registration {reg}"
+DRF_ROUTER_CHANGED_NOTE = "the edit changed the router `{name}` itself"
+CLASS_ATTR_NOTE = "the edit changed class attributes of `{cls}`"
+
+
+def drf_router_targets(cfg, rel: str, before: str | None, after: str | None, taken: set[str] | frozenset = frozenset(),
+                       skipped: list | None = None) -> list[differ.Target]:
+    """Sprint 7.5b (D10, 4.5.7): the baseline routes of the `router.register(...)` calls this edit removed or changed
+    (prefix, viewset, basename, condition), and of every registration of a router whose own arguments changed
+    (`trailing_slash`, `use_regex_path`, the router class). Rows come from drf_routers.claim_reg_rows (ambiguous ones
+    included), project handlers first, at most MAX_URLCONF_ROUTES; the rest go to `skipped`. No gate (M == 0)."""
+    from indexer import db
+    from runner import drf_routers, routes_diff
+    if not django_mode(cfg) or before is None or after is None or before == after or ".register(" not in before \
+            or not db.exists(cfg.root):
+        return []
+    module = drf_routers.module_of(rel)
+    old, new = drf_routers.read(before, module), drf_routers.read(after, module)
+    if old is None or new is None or not (old.readable and new.readable) or not old.regs:
+        return []
+    new = drf_routers.follow_renames(old, new)
+    conn = db.connect(cfg.root)
+    try:
+        rows = routes_diff.rows_from(conn, "baseline_routes") or routes_diff.rows_from(conn)
+        claims, _ = drf_routers.claim_reg_rows(cfg.root, rel, before, old.regs, rows)
+        chosen: list[tuple] = []   # (row, note, text)
+        for o, n in drf_routers.pair(old.regs, new.regs):
+            if not drf_routers.changed(o, n):
+                continue
+            i = old.regs.index(o)
+            if n is None or drf_routers.removed([o], new.regs):
+                note = DRF_REG_REMOVED_NOTE.format(reg=o.text(), rel=rel)
+            elif n.viewset_text != o.viewset_text:
+                note = DRF_REG_VIEW_NOTE.format(view=n.viewset_text)
+            else:
+                note = DRF_REG_CHANGED_NOTE.format(reg=o.text())
+            text = o.text() + "|" + (n.text() + "|" + n.condition if n is not None else "removed")
+            chosen += [(r, note, text) for r in claims.get(i, [])]
+        for rid, what in drf_routers.router_changes(old, new).items():
+            name = (old.routers.get(rid) or ("", {}, rid))[2]
+            note = DRF_ROUTER_CHANGED_NOTE.format(name=name)
+            text = f"router|{rid}|{what}|{new.routers.get(rid)}"
+            for i, reg in enumerate(old.regs):
+                if reg.router_id == rid:
+                    chosen += [(r, note, text) for r in claims.get(i, [])]
+        chosen = [c for c in chosen if _in_tree(c[0].file)] + [c for c in chosen if not _in_tree(c[0].file)]
+        out: list[differ.Target] = []
+        names = set(taken)
+        for r, note, text in chosen:
+            name = f"{r.method} {r.path}"
+            if name in names:
+                continue
+            names.add(name)
+            if len(out) >= MAX_URLCONF_ROUTES:
+                if skipped is not None:
+                    skipped.append({"file": rel, "qualname": name, "via_file": rel, "kind": "route",
+                                    "reason": f"over the limit of {MAX_URLCONF_ROUTES} routes per router edit"})
+                continue
+            handler = _route_handler(cfg, r.file, r.qualname)
+            requests = routes_diff.requests_for(cfg.root, r.method, r.path, routes_diff.handler_params(conn, r.file, r.qualname), r)
+            out.append(differ.Target(rel, name, "route", [], symbols.sha(f"{name}|drfrouter|{text}"), requests=requests,
+                                     handler=handler, route_note=note, handler_name="" if handler else (r.qualname or "")))
+        return out
+    except Exception:  # noqa: BLE001 - a route that cannot be planned is skipped, never a failed check
+        return []
+    finally:
+        conn.close()
+
+
+def _changed_classes(before: str, after: str) -> dict[str, str]:
+    """D9b (R1-2): {outermost class name: attribute text} for classes in both texts whose attribute statements changed
+    (decorators, bases, non-def statements, nested classes such as Meta), or that read a module constant the edit
+    changed. Docstrings count only when the file reads them (diff.DOC_READERS)."""
+    keep = bool(differ.DOC_READERS.search(before) or differ.DOC_READERS.search(after))
+    old, new = differ.class_attr_texts(before, keep), differ.class_attr_texts(after, keep)
+    if old is None or new is None:
+        return {}
+    consts = differ._changed_constants(before, after)
+    const_text = differ._module_assignments(after) if consts else {}
+    out: dict[str, str] = {}
+    for name in [n for n in new if n in old]:
+        a, b = old[name], new[name]
+        reads = sorted({c for t in b for c in differ.statement_names(t) & consts}) if consts else []
+        if a == b and not reads:
+            continue
+        changed = [t for t in b if t not in a] + ["-" + t for t in a if t not in b]
+        out[name] = "\n".join(changed + [const_text.get(c, c) for c in reads])
+    return out
+
+
+def class_attr_targets(cfg, rel: str, before: str | None, after: str | None, skipped: list | None = None,
+                       taken: set[str] | frozenset = frozenset()) -> list[differ.Target]:
+    """Sprint 7.5b (D9b, 4.2.4), Django mode: an edit to the class attributes of a class `C` (nested Meta included, or a
+    same-file module constant they read) targets the routes whose view has `C` in its recorded MRO or names it through
+    a DRF policy attribute (`drf.refs`): at most MAX_ROUTES_PER_HANDLER per class in the 4.2.5 order, the rest in
+    `skipped`. Basis "class attribute": such a target can be different or untested, never verified. Routes already
+    targeted (`taken`, route names) are always returned, for merge_class_attr, and use no slot (review round 1: the
+    cap must never let an already targeted route escape the basis)."""
+    from indexer import db
+    from runner import routes_diff
+    if not django_mode(cfg) or before is None or after is None or before == after or not db.exists(cfg.root):
+        return []
+    try:
+        classes = _changed_classes(before, after)
+    except Exception:  # noqa: BLE001
+        return []
+    if not classes:
+        return []
+    conn = db.connect(cfg.root)
+    try:
+        rows = [r for r in routes_diff.rows_from(conn) if r.method != "ANY"]
+        out: list[differ.Target] = []
+        names: set[str] = set()
+        for cls, attr_text in classes.items():
+            key = (rel, cls)
+            hits = [r for r in rows if any(isinstance(c, list) and len(c) >= 2 and (c[0], c[1]) == key for c in r.view_mro)
+                    or any(isinstance(c, list) and len(c) >= 2 and (c[0], c[1]) == key for c in (r.drf or {}).get("refs") or [])]
+            hits = sorted(sorted(hits, key=lambda r: (r.method, r.path)), key=routes_diff.drf_order)
+            count = 0
+            for r in hits:
+                name = f"{r.method} {r.path}"
+                if name in names:
+                    continue
+                names.add(name)
+                if name not in taken:
+                    if count >= MAX_ROUTES_PER_HANDLER:
+                        if skipped is not None:
+                            skipped.append({"file": rel, "qualname": name, "via_file": rel, "kind": "route",
+                                            "reason": f"over the limit of {MAX_ROUTES_PER_HANDLER} routes per edited class"})
+                        continue
+                    count += 1
+                handler = _route_handler(cfg, r.file, r.qualname)
+                requests = routes_diff.requests_for(cfg.root, r.method, r.path,
+                                                    routes_diff.handler_params(conn, r.file, r.qualname), r)
+                out.append(differ.Target(rel, name, "route", [], symbols.sha(f"{name}|classattr|{cls}|{attr_text}"),
+                                         requests=requests, handler=handler, callees=[cls],
+                                         route_basis=differ.CLASS_ATTR_BASIS, route_note=CLASS_ATTR_NOTE.format(cls=cls),
+                                         handler_name="" if handler else (r.qualname or "")))
+        return out
+    except Exception:  # noqa: BLE001 - a route that cannot be planned is skipped, never a failed check
+        return []
+    finally:
+        conn.close()
+
+
+def merge_class_attr(targets: dict, attr: differ.Target) -> None:
+    """R1-3: a class-attribute target whose route is already targeted joins that target (basis "class attribute" unless
+    a URLconf basis is already set, both hashes, both notes), so it can never read verified; otherwise it is added."""
+    have = targets.get(attr.qualname)
+    if have is None:
+        targets[attr.qualname] = attr
+        return
+    if have.kind != "route":
+        return
+    if not have.route_basis:
+        have.route_basis = differ.CLASS_ATTR_BASIS
+    have.code_hash = symbols.sha(have.code_hash + "|" + attr.code_hash)
+    have.route_note = "; ".join(n for n in (have.route_note, attr.route_note) if n)
+
+
 PREFIX_NOTE = ("the route's path was read from the decorator of {name}, so it may lack a router or blueprint prefix "
                "(the framework's own routes for the code before the edit were not available)")
 URLCONF_PREFIX_NOTE = ("the route's path was read from the URLconf entry naming {name}, so it may lack an include() prefix "
@@ -577,6 +775,13 @@ def targets_for(cfg, rel: str, data: dict, skipped: list | None = None) -> list[
     # Sprint 7.5 (D8): routes of the URLconf entries this edit removed or changed.
     for route in urlconf_route_targets(cfg, rel, before, after, set(targets), skipped=extra):
         targets.setdefault(route.qualname, route)
+    # Sprint 7.5b: routes of the router registrations this edit removed or changed (D10), then class-attribute edits
+    # (D9b), merged into any route already targeted (R1-3).
+    for route in drf_router_targets(cfg, rel, before, after, set(targets), skipped=extra):
+        targets.setdefault(route.qualname, route)
+    routes_now = {q for q, t in targets.items() if t.kind == "route"}
+    for route in class_attr_targets(cfg, rel, before, after, skipped=extra, taken=routes_now):
+        merge_class_attr(targets, route)
     for t in targets.values():
         decl = intent.declaration_for(data, t.file, t.qualname)
         if decl and t.kind != "route":

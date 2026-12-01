@@ -11,7 +11,7 @@ from indexer import db
 from indexer.coverage_map import clean_env
 
 RUNNER = Path(__file__).resolve().parent.parent / "runner"
-ROUTES_VERSION = "7.5"  # rows carry the Django columns; an index built before is rebuilt once (indexer.refresh)
+ROUTES_VERSION = "7.5b"  # rows carry the Django and DRF columns; an index built before is rebuilt once (indexer.refresh)
 
 # Sprint 7.2e: the app is loaded by lg_worker.load_app (`module:name` or `module:factory(literal args)`), with the same
 # set-up as the worker: lg_worker.prepare (blocks, a run scratch folder, the tree protected) and setup_phase(), so a
@@ -76,7 +76,8 @@ def introspect(cfg, timeout: int = 60, root: str | None = None, meta: dict | Non
     """[[METHOD, path, handler qualname, handler file (real path)(, extras)]] from the framework, or None. `root` is the
     tree to ask (Sprint 7.2b: ci.run asks the baseline tree for baseline_routes); it defaults to the project root.
     Sprint 7.5: Django rows carry a fifth field (extras, see lg_worker.django_routes), and `meta` gets the framework's
-    meta line (framework, root_urlconf, atomic_requests, drf_viewsets) when one was printed."""
+    meta line (framework, root_urlconf, atomic_requests, drf_version, drf_suffix_rows, drf_unread) when one was
+    printed."""
     if not (cfg.raw.get("app") or cfg.raw.get("django_settings")):
         return None
     from runner import os_sandbox
@@ -141,26 +142,35 @@ def _framework_rows(live: list[list], root: str) -> list[tuple]:
             out.append((m, p, q, rel(f), "framework") + EMPTY_EXTRAS)
             continue
         mro = [[rel(file), name] for file, name in extras.get("view_mro") or []]
+        drf = dict(extras.get("drf") or {})
+        if drf:
+            # Sprint 7.5b: the classes a DRF view refers to, with files relative like the handler's
+            drf["refs"] = [[rel(file), name, attr] for file, name, attr in drf.get("refs") or []]
         out.append((m, p, q, rel(f), "framework", extras.get("url_name") or "", rel(extras.get("urlconf_file") or ""),
                     extras.get("own_pattern") or "", extras.get("regex") or "",
                     json.dumps(extras.get("converters") or {}, sort_keys=True), extras.get("view_class") or "",
-                    rel(extras.get("view_file") or ""), json.dumps(mro), extras.get("method_source") or ""))
+                    rel(extras.get("view_file") or ""), json.dumps(mro), extras.get("method_source") or "",
+                    json.dumps(drf, sort_keys=True), json.dumps(extras.get("list_include") or {}, sort_keys=True)))
     return out
 
 
-DRF_NOTE = "{n} DRF ViewSet routes are not diffed yet"
+# Sprint 7.5b (D13): ViewSets are indexed now; only a callback with `actions` the worker could not read is noted.
+DRF_UNREAD_NOTE = "{n} DRF-style routes could not be read"
 
 
 def _store_meta(conn, meta: dict) -> list[str]:
     """Sprint 7.5: the framework meta in the index (route_framework, django_root_urlconf, django_atomic_requests), and
-    the index notes it gives."""
+    the index notes it gives. Sprint 7.5b: drf_version, drf_suffix_rows (format-suffix copies skipped), drf_unread."""
     framework = meta.get("framework") or ""
     db.set_meta(conn, "route_framework", framework)
     db.set_meta(conn, "django_root_urlconf", meta.get("root_urlconf") or "")
     db.set_meta(conn, "django_atomic_requests", json.dumps(meta.get("atomic_requests") or []))
+    db.set_meta(conn, "drf_version", str(meta.get("drf_version") or ""))
+    db.set_meta(conn, "drf_suffix_rows", str(int(meta.get("drf_suffix_rows") or 0)))
+    db.set_meta(conn, "drf_unread", str(int(meta.get("drf_unread") or 0)))
     notes = []
-    if meta.get("drf_viewsets"):
-        notes.append(DRF_NOTE.format(n=int(meta["drf_viewsets"])))
+    if meta.get("drf_unread"):
+        notes.append(DRF_UNREAD_NOTE.format(n=int(meta["drf_unread"])))
     db.set_meta(conn, "route_notes", json.dumps(notes))
     return notes
 

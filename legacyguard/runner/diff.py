@@ -263,6 +263,54 @@ def same_code(before: str, after: str, before_sym, after_sym) -> bool:
     return old is not None and old == new
 
 
+def class_attr_texts(source: str, keep_doc: bool) -> dict[str, list[str]] | None:
+    """Sprint 7.5b (D9b, R1-2): {outermost class name: [statement texts]} of a module's top-level classes: the class's
+    decorators and bases, then every statement of its body that is not a def, recursing into nested classes (their
+    decorators, bases and non-def statements) in source order. Methods at any depth are left out; so are docstrings
+    unless keep_doc (the file reads them, DOC_READERS). None when the text does not parse."""
+    import ast
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+
+    def header(node) -> str:
+        decs = "".join("@" + ast.unparse(d) + "\n" for d in node.decorator_list)
+        args = [ast.unparse(b) for b in node.bases] + [ast.unparse(k) for k in node.keywords]
+        return f"{decs}class {node.name}({', '.join(args)})"
+
+    def body(node, out: list) -> None:
+        stmts = list(node.body)
+        if not keep_doc and stmts and isinstance(stmts[0], ast.Expr) and isinstance(stmts[0].value, ast.Constant) \
+                and isinstance(stmts[0].value.value, str):
+            stmts = stmts[1:]
+        for st in stmts:
+            if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if isinstance(st, ast.ClassDef):
+                out.append(header(st))
+                body(st, out)
+                continue
+            out.append(ast.unparse(st))
+    out: dict[str, list[str]] = {}
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            texts = [header(node)]
+            body(node, texts)
+            out[node.name] = texts
+    return out
+
+
+def statement_names(text: str) -> set[str]:
+    """The identifiers a statement text reads (ast Name nodes), for the changed-constant rule."""
+    import ast
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return set()
+    return {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+
+
 def _module_assignments(source: str) -> dict[str, str]:
     out = {}
     for stmt in symbols.parse(source).root_node.children:
@@ -782,11 +830,20 @@ URLCONF_BASIS_REASON = ("this route was not chosen by an entry the edit changed,
                         "checked")
 
 
-def _basis_verdict(r: Result) -> Result:
+# Sprint 7.5b (D9b): a route chosen because the edit changed class attributes its view (or a serializer or permission
+# class the view names) uses. Nothing traces which request read an attribute, so equal responses never pass.
+CLASS_ATTR_REASON = ("the edit changed class attributes this route's view or its serializer or permission classes use; "
+                     "responses were compared, but equal responses do not show which requests read them")
+CLASS_ATTR_BASIS = "class attribute"
+
+
+def _basis_verdict(r: Result, basis: str = "") -> Result:
     """Sprint 7.5 fix (D5): a route picked only because the URLconf could not be read entry by entry (or because an opaque
-    part of it changed) never passes on equal responses."""
+    part of it changed) never passes on equal responses. Sprint 7.5b: nor does one picked for a class-attribute edit
+    (basis "class attribute"), merged method targets included."""
     r.status = UNTESTED
-    r.reason = URLCONF_BASIS_REASON + (f" (responses before the edit: {_codes(r.status_counts)})" if r.status_counts else "")
+    text = CLASS_ATTR_REASON if basis == CLASS_ATTR_BASIS else URLCONF_BASIS_REASON
+    r.reason = text + (f" (responses before the edit: {_codes(r.status_counts)})" if r.status_counts else "")
     return r
 
 
@@ -837,7 +894,7 @@ def _route_verdict(r: Result, target: Target, facts: dict, untraced: bool, misse
             return r
         if facts["entry_unknown"]:
             if target.route_basis:
-                return _basis_verdict(r)
+                return _basis_verdict(r, target.route_basis)
             # Passed on responses alone: whether any request ran the handler is not known.
             r.status = DONE
             r.reason = (f"entry unknown: {who} could not be traced, so whether any request ran it is not "
@@ -845,7 +902,7 @@ def _route_verdict(r: Result, target: Target, facts: dict, untraced: bool, misse
                         f"entry unknown: {who} could not be traced")
             return r
     if target.route_basis:
-        return _basis_verdict(r)
+        return _basis_verdict(r, target.route_basis)
     r.status = DONE
     return r
 
@@ -869,6 +926,8 @@ def _deleted_verdict(r: Result, target: Target, facts: dict, short: str) -> Resu
                     f"ran on {r.requests_reached} of {count} requests and answered them itself), so the responses "
                     "agreeing shows nothing about the route")
         return r
+    if target.route_basis:
+        return _basis_verdict(r, target.route_basis)   # Sprint 7.5b (R2-1): a merged class-attribute target never passes
     r.status = DONE
     return r
 

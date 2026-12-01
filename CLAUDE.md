@@ -54,7 +54,7 @@ by a re-run under the full limit; never a detection, never fails CI, waivable). 
 
 ## Sprint 1 (branch sprint1-foundations, 2026-11-13)
 
-- **Tests:** `tests/` (pytest; 931 passed + 11 skipped locally after Sprint 7.7). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
+- **Tests:** `tests/` (pytest; 974 passed + 11 skipped locally after Sprint 7.5b). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
   another interpreter: `LG_TEST_TARGET_PY=/path/to/python3.x`. CI: `.github/workflows/tests.yml`.
 - **Sandbox, 3 layers:** (1) OS sandbox around the worker (`runner/os_sandbox.py`: sandbox-exec on macOS,
   bubblewrap on Linux, probed once; config `behavioral_diff.os_sandbox: auto|off`). (2) PEP 578 audit hook in
@@ -563,7 +563,7 @@ over-cap routes were worded as callers).
   `route_decorators.django_methods`). New route columns (D11, `ALTER TABLE`, duplicate column = success): `url_name`,
   `urlconf_file`, `own_pattern`, `regex`, `converters`, `view_class`, `view_file`, `view_mro`, `method_source`. An index
   built before 7.5 rebuilds its routes once (`ROUTES_VERSION`). Meta: `route_framework`, `django_root_urlconf`,
-  `django_atomic_requests`, a DRF note (callbacks with `actions` and no `view_class` get no rows).
+  `django_atomic_requests`. DRF: see Sprint 7.5b.
 - **Requests (`routes_diff`):** `Row`; samples for int/str/slug/uuid/path converters and regex groups; test literals with
   `reverse`/`reverse_lazy`, form data, JSON, GET data as query params (appended to the path, `client.generic`).
 - **Worker (`_django_caller`):** `setup_test_environment(debug=False)` per route run and torn down in `run_route`'s
@@ -609,7 +609,7 @@ over-cap routes were worded as callers).
   code (`str(qs.query)`) is blocked (on sqlite it runs); `Base.get` edited while a subclass overrides `get` and calls
   `super()` targets no subclass route; an `app:` naming a Django handler without `django_settings` gives an empty
   framework table, not a fallback; the URLconf-cap report text says "routes of edited handlers" for a urls.py edit.
-  Unverified: DRF (not installed), Django 4.2 and 6.0, backends other than sqlite and dummy, GuardBlocked through
+  Unverified: Django 4.2 and 6.0, backends other than sqlite and dummy, GuardBlocked through
   asgiref, streaming bodies, PUT/PATCH form encoding, Linux bubblewrap, `ci.run` end to end on Django, a Stop run with
   skipped routes. D16 real-project check (wagtail/bakerydemo, Django 6.0): `docs/validation/2026-11-d16-bakerydemo.md`;
   it found that a root urls.py with `urlpatterns +=` gives no removed-route break and targets the first 6 rows of the
@@ -670,6 +670,64 @@ over-cap routes were worded as callers).
     rewritten).
 - Tests: `tests/test_django_routes.py` (51 at 7.5, real Django on both versions); `tests/test_worker.py::test_name_lookups_blocked`;
   `tests/test_route_rename.py` inserts name their columns.
+
+## Sprint 7.5b (on main, 2026-11-30), Django REST framework in route diffing
+
+Plan: docs/research/2026-11-sprint7-5b-plan.md (plan review REVISE x3, PASS round 4; user decisions D1-D14 and D9b as
+recommended). Build review REVISE round 1 (two routers included in one URLconf: removing one's registration broke the
+other's routes; renaming a router variable read as a removed include; the per-class cap let an already-targeted route
+lose the class-attribute basis), PASS round 2. DRF 3.18.3 was read in source for the plan and then run.
+- **D1:** `djangorestframework==3.18.3` in `requirements-dev.txt` (CI installs it; needs Python >= 3.10, Django >= 5.2).
+  The worker never imports `rest_framework`; DRF objects are read by duck typing from `sys.modules`.
+- **Indexing (`lg_worker.django_routes`, `ROUTES_VERSION` "7.5b", new columns `drf` JSON and `list_include`):**
+  ViewSet callbacks (`cls`, `actions`, `initkwargs`, no `view_class`) give one row per action method (`method_source`
+  "viewset"); `@api_view` rows point at the project function read from the closure (`view_class` = its qualname,
+  `view_mro` empty, methods sorted); APIView/generic views stay on the CBV path, tagged, with the action from the
+  handler's `co_names` (D5); format-suffix copies are skipped and counted (D3, meta `drf_suffix_rows`); `drf.refs` are
+  the project classes a view names (serializer, permission classes through `&`/`|`/`~` holders to depth 4,
+  `ListSerializer.child`, nested serializer fields to depth 2; D7). `list_include` records the enclosing list include
+  (route and per-file ordinal, reset at module includes; D11). Meta `drf_version`, `drf_unread` ("N DRF-style routes
+  could not be read", D13). `routed()` treats a ViewSet's actions, HEAD and OPTIONS as routed.
+- **Targets (`engine`):** an edited action targets its own rows; hooks are narrowed by the mixin table (D6:
+  `perform_create` -> create, `perform_update` -> update and partial_update, ...), order non-detail body routes first
+  within the 4-route cap; edits to referenced serializer or policy classes reach the views that name them.
+  **Class-attribute edits (D9b, `class_attr_targets`):** a class's attribute text (non-def statements, nested classes
+  such as `Meta` included, docstrings only where `DOC_READERS` applies, plus class statements reading a module constant
+  the edit changed, same file only) targets the routes of views whose MRO or refs hold the class (plain Django CBVs
+  too), with `route_basis` "class attribute": never verified (`CLASS_ATTR_REASON`; `_basis_verdict` picks text by basis;
+  `_deleted_verdict` defers to it). Merged into every route target the edit already has, without using a cap slot
+  (`taken`), so a method edit plus an attribute edit is never verified. Per-class cap 4 goes to `skipped`.
+- **Requests (D8):** Django `Client`, no `Accept` header (DRF picks JSON), no invented body (a bodyless POST already gives
+  `request.data == {}`), `format="json"` test literals sent as JSON. Throttling (D9): the throttle timer is patched to the
+  frozen clock defensively (cold workers already bind it after `install_determinism`), caches are not cleared, so a
+  throttled view answers the same sequence in every run and an `allow_request` edit can still show.
+- **Static checks (`runner/drf_routers.py`, ast only; `checks._drf_breaks`, fails open; D10, D12):** a removed
+  `router.register`, a `trailing_slash` change, `DefaultRouter` -> `SimpleRouter`, and `@action` edits (a dropped method,
+  `url_path`/`detail`/name change, decorator removed) give `route:django METHOD path` breaks. Registrations pair by
+  (router, prefix); routers made in the file or imported (a receiver counts as a router when made in the file or its last
+  dotted name contains "router"); `follow_renames` maps a renamed router variable (same constructor call) back to the
+  old one. Rows are claimed only within a router's reach and by ownership (`_owner_of`: the include entry whose
+  `X.urls` is this router, ordinal for literal lists, else route); anything unclear gives targets plus a
+  `drf-router-ambiguous` note, never a break; an unresolvable receiver gives `drf-router-unread`. `claim_rows` step 0
+  claims list-include rows first and lets unmatched rows fall through to the 7.5 steps; `removed_routes` compares the
+  include reference only when two list includes share a route and condition (else a reference change is a change, not a
+  removal); `django-urlconf-ambiguous` note.
+- Observed with DRF 3.18.3 (tests pin it): a bodyless POST or `{"name": "x"}` gives 400 with no query; a full body is
+  untested "needs a database"; `UniqueValidator` queries in the field loop; with the default authenticators an anonymous
+  denial carries DRF's NotAuthenticated text, so edits to a permission's `message`/`code` read untested (visible only on
+  a view with no authenticators); a throttled view gives 200, 200, 429, 429 in every run, warm and cold.
+- Measured (fixture, median of 5): index 0.37 s (3.12) / 0.39 s (3.10); a cold `diff.run` of an action edit 0.52 s.
+- Limits: on a database-backed DRF project most route results stay untested "needs a database" (the D2 block); editing
+  `REST_FRAMEWORK` settings or a constant imported from another module gives no route target; `get_serializer_class()`
+  and `get_permissions()` overrides are not followed; a router imported under a name without "router" gets no static
+  check and no note; two vanished routers made by the same call read as removals; a URLconf that also uses another
+  `.urls` (e.g. `admin.site.urls`) makes rows under a hidden include ambiguous (note only); a new list-level `@action`
+  reads "different", not "new in this edit" (the old detail route answers its path with 404); `@x.mapping.post`
+  removals are left to the behavioural run; `ScopedRateThrottle` reads its rate per request (a class `rate` is ignored).
+  Unverified: a real DRF project (D14: the user picks one), `ci.run` end to end with DRF, Django 6.0, Linux bubblewrap,
+  the ambiguous path through an opaque list holding several routers' `.urls` (logic and a probe only).
+- Tests: `tests/test_drf_routes.py` (43; skipped without DRF in the target interpreter), `tests/test_django_routes.py`
+  (79, test 7d rewritten).
 
 ## Sprint 7.7 (on main, 2026-11-30), `/legacyguard:characterize`
 

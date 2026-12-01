@@ -370,7 +370,9 @@ def test_7e_flask_app_with_broken_django_settings_keeps_framework_rows(tmp_path,
     assert got == [("GET", "/ping", "ping", "framework")]
 
 
-def test_7d_viewset_shaped_callback_gives_a_note_and_no_row(tmp_path, make_cfg):
+def test_7d_unreadable_viewset_shaped_callback_gives_a_note_and_no_row(tmp_path, make_cfg):
+    """Sprint 7.5b (D13): ViewSets are indexed now; a callback with `actions` but no `cls` cannot be read: no row and
+    the note "1 DRF-style routes could not be read"."""
     views = VIEWS + '''
 
 def viewset_like(request):
@@ -384,8 +386,9 @@ viewset_like.actions = {"get": "list"}
     cfg = make_cfg(root, django_settings="config.settings")
     _git(root)
     report = indexer_main.refresh(cfg)
-    assert report["routes"]["notes"] == ["1 DRF ViewSet routes are not diffed yet"]
+    assert report["routes"]["notes"] == ["1 DRF-style routes could not be read"]
     assert "/vs/" not in {r.path for r in rows(cfg)}
+    assert meta(cfg, "drf_unread") == "1"
 
 
 # --------------------------------------------------------------------------------------------------------- requests

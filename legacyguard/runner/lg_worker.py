@@ -2097,13 +2097,128 @@ def _in_tree(path: str, root_real: str) -> bool:
         and "/dist-packages/" not in path
 
 
+# Sprint 7.5b: Django REST framework, read by duck typing (no `import rest_framework` here; DRF is only touched when the
+# project already loaded it).
+DRF_METHODS = ("get", "post", "put", "patch", "delete")   # canonical row order
+DRF_ACTIONS = ("list", "create", "retrieve", "update", "partial_update", "destroy")
+DRF_POLICY_ATTRS = ("serializer_class", "permission_classes", "authentication_classes", "throttle_classes",
+                    "pagination_class", "filter_backends", "parser_classes", "renderer_classes", "metadata_class",
+                    "versioning_class", "content_negotiation_class")
+
+
+def _drf_view(cb):
+    """(cls, actions, initkwargs) of a DRF ViewSet callback (ViewSetMixin.as_view sets `cls`, `actions` and
+    `initkwargs`, never `view_class`), walking partials and __wrapped__; None when there is none."""
+    fn, depth = _unpartial(cb), 0
+    while fn is not None and depth < 20:
+        try:
+            cls, actions = getattr(fn, "cls", None), getattr(fn, "actions", None)
+        except Exception:  # noqa: BLE001
+            return None
+        if isinstance(cls, type) and isinstance(actions, dict) and actions:
+            kw = getattr(fn, "initkwargs", None)
+            return cls, actions, kw if isinstance(kw, dict) else {}
+        fn, depth = _unpartial(getattr(fn, "__wrapped__", None)), depth + 1
+    return None
+
+
+def _api_view_func(view_class):
+    """The user's function behind a DRF `@api_view` class (WrappedAPIView): each handler is a closure in
+    rest_framework.decorators over `func`. None for any other class."""
+    for m in getattr(view_class, "http_method_names", None) or []:
+        f = view_class.__dict__.get(m) if isinstance(getattr(view_class, "__dict__", None), types.MappingProxyType) else None
+        code = getattr(f, "__code__", None)
+        if code is None or getattr(f, "__module__", "") != "rest_framework.decorators" or "func" not in code.co_freevars:
+            continue
+        try:
+            return f.__closure__[code.co_freevars.index("func")].cell_contents
+        except Exception:  # noqa: BLE001
+            return None
+    return None
+
+
+def _is_apiview(view_class) -> bool:
+    try:
+        return any(c.__module__ == "rest_framework.views" and c.__name__ == "APIView" for c in view_class.__mro__)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _drf_action_of(fn) -> str:
+    """D5: the mixin action a generic view's handler calls (`ListCreateAPIView.get` -> list), read from its code's
+    names; '' unless exactly one of DRF's six is named and the handler is DRF's generics module."""
+    if getattr(fn, "__module__", "") != "rest_framework.generics":
+        return ""
+    names = set(getattr(getattr(fn, "__code__", None), "co_names", ()) or ()) & set(DRF_ACTIONS)
+    return next(iter(names)) if len(names) == 1 else ""
+
+
+def _drf_refs(cls, root_real: str, where) -> list:
+    """D7: [[file, qualname, attr]] of the project classes a DRF view names through its policy attributes (read with
+    getattr, never called): classes and their in-tree MRO, permission holders (`&`, `|`, `~`) to depth 4, and a
+    serializer's declared fields (a field whose type is a project class, a ListSerializer's `.child`) to depth 2."""
+    out: list = []
+    seen: set = set()
+
+    def add(c, attr):
+        f = where(c)
+        if _in_tree(f, root_real):
+            key = (f, c.__qualname__, attr)
+            if key not in seen:
+                seen.add(key)
+                out.append([f, c.__qualname__, attr])
+
+    def fields(t, attr, depth):
+        if depth > 2:
+            return
+        declared = getattr(t, "_declared_fields", None)
+        if not isinstance(declared, dict):
+            return
+        for value in declared.values():
+            kind = type(value)
+            child = getattr(value, "child", None) if kind.__name__ == "ListSerializer" else None
+            if child is not None:
+                kind = type(child)
+            if _in_tree(where(kind), root_real):
+                for c in kind.__mro__:
+                    add(c, attr)
+                fields(kind, attr, depth + 1)
+
+    def expand(value, attr, depth):
+        if depth > 4 or value is None:
+            return
+        if isinstance(value, (list, tuple)):
+            for v in value:
+                expand(v, attr, depth)
+            return
+        if isinstance(value, type):
+            for c in value.__mro__:
+                add(c, attr)
+            fields(value, attr, 1)
+            return
+        if hasattr(value, "op1_class"):
+            expand(getattr(value, "op1_class", None), attr, depth + 1)
+            if hasattr(value, "op2_class"):
+                expand(getattr(value, "op2_class", None), attr, depth + 1)
+    try:
+        for attr in DRF_POLICY_ATTRS:
+            expand(getattr(cls, attr, None), attr, 0)
+        return out
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def django_routes(root_real: str) -> tuple[list, dict]:
     """Sprint 7.5: one row per endpoint and method of the project's URLconf tree, [METHOD, display path, handler
     qualname, handler file, extras], and the index meta. Extras: url_name (namespaced), urlconf_file (the innermost
     URLconf's file), own_pattern, regex (the composed regex, matched against the path without its leading slash),
     converters {name: {kind, regex}}, view_class, view_file, view_mro ([[file, qualname]] of the class's runtime MRO,
-    project classes only), method_source (class, declared or default). DRF-style ViewSet callbacks (an `actions`
-    attribute and no `view_class`) give no row; they are counted."""
+    project classes only), method_source (class, declared, default, viewset or api_view).
+
+    Sprint 7.5b: `drf` ({} unless DRF: kind viewset/api_view/apiview, action, detail, basename, refs) and
+    `list_include` ({} unless the row sits under an include() of a list in its URLconf file: {route, ordinal}). A DRF
+    ViewSet gives one row per (pattern, method) of its `actions`, the handler being the class's action method; an
+    `@api_view` function is its own handler; format-suffix copies are skipped and counted."""
     from django.conf import settings
     from django.urls import get_resolver
     from django.urls.resolvers import RegexPattern, RoutePattern
@@ -2131,37 +2246,84 @@ def django_routes(root_real: str) -> tuple[list, dict]:
             out[name] = {"kind": _converter_kind(conv), "regex": str(getattr(conv, "regex", "") or "")}
         return out
 
+    def mro_of(cls) -> list:
+        mro = []
+        for c in cls.__mro__:
+            f = where(c)
+            if _in_tree(f, root_real):
+                mro.append([f, c.__qualname__])
+        return mro
+
     rows: list = []
+    drf_mod = sys.modules.get("rest_framework")
     meta = {"framework": "django", "root_urlconf": _urlconf_label(getattr(settings, "ROOT_URLCONF", None)) or "",
             "atomic_requests": sorted(a for a, d in (getattr(settings, "DATABASES", None) or {}).items()
                                       if isinstance(d, dict) and d.get("ATOMIC_REQUESTS")),
-            "drf_viewsets": 0}
+            "drf_version": str(getattr(drf_mod, "VERSION", "") or "") if drf_mod is not None else "",
+            "drf_suffix_rows": 0, "drf_unread": 0}
     root = get_resolver()
     root_file = os.path.realpath(getattr(root.urlconf_module, "__file__", "") or "")
+    emitted: dict = {}   # (id(callback), name) -> callback, for D3's format-suffix copies
+    list_counts: dict = {}  # URLconf file -> list includes met directly in it
 
-    def emit(p, rx, disp, namespaces, urlconf_file, convs):
+    def emit(p, rx, disp, namespaces, urlconf_file, convs, list_include):
         cb = _unpartial(p.callback)
-        view_class = getattr(cb, "view_class", None)
-        if not isinstance(view_class, type) and getattr(cb, "actions", None) is not None:
-            meta["drf_viewsets"] += 1
+        key = (id(p.callback), p.name)
+        if "(?P<format>" in rx and key in emitted:
+            meta["drf_suffix_rows"] += 1   # D3: format_suffix_patterns' copy of a route already indexed
             return
+        emitted[key] = p.callback
+        view_class = getattr(cb, "view_class", None)
         base = {"url_name": ":".join(namespaces + [p.name]) if p.name else "", "urlconf_file": urlconf_file,
                 "own_pattern": str(p.pattern), "regex": rx, "converters": convs, "view_class": "", "view_file": "",
-                "view_mro": [], "method_source": ""}
+                "view_mro": [], "method_source": "", "drf": {}, "list_include": dict(list_include)}
         path = "/" + disp
+        if not isinstance(view_class, type) and getattr(cb, "actions", None) is not None:
+            found = _drf_view(cb)
+            if found is None:
+                meta["drf_unread"] += 1
+                return
+            cls, actions, initkwargs = found
+            extras = {**base, "view_class": cls.__qualname__, "view_file": where(cls), "view_mro": mro_of(cls),
+                      "method_source": "viewset"}
+            allowed = getattr(cls, "http_method_names", None) or []
+            refs = _drf_refs(cls, root_real, where)
+            for m in DRF_METHODS:
+                action = actions.get(m)
+                if not action or m not in allowed:
+                    continue
+                target = getattr(cls, action, None)
+                if target is None:
+                    continue
+                fn = inspect.unwrap(target)
+                drf = {"kind": "viewset", "action": action, "detail": initkwargs.get("detail"),
+                       "basename": initkwargs.get("basename") or "", "refs": refs}
+                rows.append([m.upper(), path, getattr(fn, "__qualname__", ""), where(fn), {**extras, "drf": drf}])
+            return
         if isinstance(view_class, type):
-            mro = []
-            for c in view_class.__mro__:
-                f = where(c)
-                if _in_tree(f, root_real):
-                    mro.append([f, c.__qualname__])
-            extras = {**base, "view_class": view_class.__qualname__, "view_file": where(view_class), "view_mro": mro,
-                      "method_source": "class"}
+            func = _api_view_func(view_class)
+            if func is not None:
+                uf = inspect.unwrap(func)
+                allowed = getattr(view_class, "http_method_names", None) or []
+                drf = {"kind": "api_view", "action": "", "detail": None, "basename": "",
+                       "refs": _drf_refs(view_class, root_real, where)}
+                extras = {**base, "view_class": getattr(uf, "__qualname__", ""), "view_file": where(uf), "view_mro": [],
+                          "method_source": "api_view", "drf": drf}
+                for m in DRF_METHODS:
+                    if m in allowed and hasattr(view_class, m):
+                        rows.append([m.upper(), path, getattr(uf, "__qualname__", ""), where(uf), extras])
+                return
+            apiview = _is_apiview(view_class)
+            refs = _drf_refs(view_class, root_real, where) if apiview else []
+            extras = {**base, "view_class": view_class.__qualname__, "view_file": where(view_class),
+                      "view_mro": mro_of(view_class), "method_source": "class"}
             for m in getattr(view_class, "http_method_names", []) or []:
                 if m in DJANGO_SKIP_METHODS or not hasattr(view_class, m):
                     continue
                 fn = inspect.unwrap(getattr(view_class, m))
-                rows.append([m.upper(), path, getattr(fn, "__qualname__", ""), where(fn), extras])
+                drf = {"kind": "apiview", "action": _drf_action_of(fn), "detail": None, "basename": "",
+                       "refs": refs} if apiview else {}
+                rows.append([m.upper(), path, getattr(fn, "__qualname__", ""), where(fn), {**extras, "drf": drf}])
             return
         fn = inspect.unwrap(cb)
         declared = django_declared_methods(cb)
@@ -2173,7 +2335,7 @@ def django_routes(root_real: str) -> tuple[list, dict]:
         for m in methods:
             rows.append([m, path, getattr(fn, "__qualname__", str(fn)), where(fn), {**base, "method_source": source}])
 
-    def walk(patterns, rx_prefix, disp_prefix, namespaces, urlconf_file, convs, depth):
+    def walk(patterns, rx_prefix, disp_prefix, namespaces, urlconf_file, convs, depth, list_include):
         for p in patterns:
             seg_rx = p.pattern.regex.pattern
             seg_rx = seg_rx[1:] if seg_rx.startswith("^") else seg_rx
@@ -2182,12 +2344,20 @@ def django_routes(root_real: str) -> tuple[list, dict]:
                 if depth > 30:
                     continue
                 inner = getattr(p.urlconf_module, "__file__", None)
+                if inner:
+                    inner_file, inner_li = os.path.realpath(inner), {}   # R2-3 b: a module include starts afresh
+                elif list_include:
+                    inner_file, inner_li = urlconf_file, list_include  # a list inside a list keeps the outer entry
+                else:
+                    n = list_counts.get(urlconf_file, 0)
+                    list_counts[urlconf_file] = n + 1
+                    inner_file, inner_li = urlconf_file, {"route": str(p.pattern), "ordinal": n}
                 walk(p.url_patterns, rx_prefix + seg_rx, disp_prefix + display(p.pattern),
-                     namespaces + ([p.namespace] if p.namespace else []),
-                     os.path.realpath(inner) if inner else urlconf_file, merged, depth + 1)
+                     namespaces + ([p.namespace] if p.namespace else []), inner_file, merged, depth + 1, inner_li)
             else:
-                emit(p, rx_prefix + seg_rx, disp_prefix + display(p.pattern), namespaces, urlconf_file, merged)
-    walk(root.url_patterns, "", "", [], root_file, {}, 0)
+                emit(p, rx_prefix + seg_rx, disp_prefix + display(p.pattern), namespaces, urlconf_file, merged,
+                     list_include)
+    walk(root.url_patterns, "", "", [], root_file, {}, 0, {})
     return rows, meta
 
 
@@ -2422,9 +2592,19 @@ def _django_caller(seen: dict):
     counters = {"env_setups": 0, "env_teardowns": 0, "urlconf_imported": []}
     seen["django"] = counters
     ours = False
+    timer: list = []   # Sprint 7.5b (D9): DRF's throttle timer, restored by close()
 
     def close():
         nonlocal ours
+        if timer:
+            cls, had, value = timer.pop()
+            try:
+                if had:
+                    cls.timer = value
+                else:
+                    del cls.timer
+            except Exception:  # noqa: BLE001
+                pass
         if ours:
             ours = False
             try:
@@ -2449,6 +2629,13 @@ def _django_caller(seen: dict):
             client = Client(raise_request_exception=False)
             client.handler.load_middleware()
             secure = bool(getattr(settings, "SECURE_SSL_REDIRECT", False))
+            throttling = sys.modules.get("rest_framework.throttling")
+            srt = getattr(throttling, "SimpleRateThrottle", None) if throttling is not None else None
+            if isinstance(srt, type):
+                # Defensive only: DRF bound `timer = time.time` when its module ran; in our processes that is after
+                # install_determinism, but a project importing DRF earlier (sitecustomize) would keep the real clock.
+                timer.append((srt, "timer" in srt.__dict__, srt.__dict__.get("timer")))
+                srt.timer = staticmethod(lambda: time.time())
         except BaseException:
             close()
             raise
@@ -2463,6 +2650,12 @@ def _django_caller(seen: dict):
         cb = _unpartial(match.func)
         m = method.lower()
         view_class = getattr(cb, "view_class", None)
+        if not isinstance(view_class, type) and getattr(cb, "actions", None) is not None:
+            found = _drf_view(cb)   # Sprint 7.5b: a ViewSet serves its actions, HEAD with GET, and OPTIONS (metadata)
+            if found is None:
+                return None
+            actions = found[1]
+            return m in actions or (m == "head" and "get" in actions) or m == "options"
         if isinstance(view_class, type):
             if m not in (getattr(view_class, "http_method_names", None) or []):
                 return False

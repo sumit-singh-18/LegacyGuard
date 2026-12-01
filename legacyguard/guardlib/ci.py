@@ -177,6 +177,13 @@ def run(root: str, base: str | None = None, python: str | None = None, index: bo
             targets += engine.route_targets(cfg, targets, skipped=out.skipped)
             targets += engine.removed_route_targets(cfg, rel, before, after, {t.qualname for t in targets})
             targets += engine.urlconf_route_targets(cfg, rel, before, after, {t.qualname for t in targets}, skipped=out.skipped)
+            targets += engine.drf_router_targets(cfg, rel, before, after, {t.qualname for t in targets}, skipped=out.skipped)
+            by_name = {t.qualname: t for t in targets}   # Sprint 7.5b (R1-3): class-attribute targets merge into routes
+            for t in engine.class_attr_targets(cfg, rel, before, after, skipped=out.skipped,
+                                               taken={q for q, x in by_name.items() if x.kind == "route"}):
+                if t.qualname not in by_name:
+                    targets.append(t)
+                engine.merge_class_attr(by_name, t)
             seen = {(r.file, r.qualname) for r in out.results}
             targets = [t for t in targets if (t.file, t.qualname) not in seen]
             if not targets:

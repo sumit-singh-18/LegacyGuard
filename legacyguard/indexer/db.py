@@ -41,7 +41,9 @@ def connect(root: str) -> sqlite3.Connection:
 # Sprint 7.5 (D11): Django rows carry more than METHOD, path and handler. Added to both route tables when missing, so an
 # index built before 7.5 keeps working; Flask/FastAPI and decorator rows leave them ''.
 ROUTE_COLUMNS = ("url_name", "urlconf_file", "own_pattern", "regex", "converters", "view_class", "view_file", "view_mro",
-                 "method_source")
+                 "method_source",
+                 # Sprint 7.5b (D2, D11): JSON, {} unless DRF / unless the row sits under an include() of a list
+                 "drf", "list_include")
 ROUTE_FIELDS = ("method", "path", "handler_qualname", "handler_file", "source") + ROUTE_COLUMNS
 
 

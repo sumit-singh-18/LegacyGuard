@@ -46,6 +46,10 @@ class Row:
     view_file: str = ""
     view_mro: list = field(default_factory=list)
     method_source: str = ""
+    # Sprint 7.5b: {} unless DRF ({kind, action, detail, basename, refs [[file, qualname, attr]]}); {} unless the row
+    # sits under an include() of a list in its URLconf file ({route, ordinal}).
+    drf: dict = field(default_factory=dict)
+    list_include: dict = field(default_factory=dict)
 
     @property
     def django(self) -> bool:
@@ -53,7 +57,7 @@ class Row:
 
 
 ROW_SQL = ("SELECT method, path, handler_file, handler_qualname, url_name, urlconf_file, own_pattern, regex, converters, "
-           "view_class, view_file, view_mro, method_source FROM {table}")
+           "view_class, view_file, view_mro, method_source, drf, list_include FROM {table}")
 
 
 def _json_field(text, default):
@@ -75,7 +79,8 @@ def rows_from(conn, table: str = "routes") -> list[Row]:
     out = []
     for r in raw:
         out.append(Row(r[0], r[1], r[2], r[3], r[4] or "", r[5] or "", r[6] or "", r[7] or "", _json_field(r[8], {}),
-                       r[9] or "", r[10] or "", _json_field(r[11], []), r[12] or ""))
+                       r[9] or "", r[10] or "", _json_field(r[11], []), r[12] or "", _json_field(r[13], {}),
+                       _json_field(r[14], {})))
     return out
 
 
@@ -210,6 +215,9 @@ def _django_items(tree, method: str, row: Row, match) -> list[dict]:
                 continue
             ctype = kw.get("content_type")
             ctype = ctype.value if isinstance(ctype, ast.Constant) and isinstance(ctype.value, str) else ""
+            fmt = kw.get("format")   # Sprint 7.5b (D8): DRF's APIClient `format="json"` sends a JSON body
+            if isinstance(fmt, ast.Constant) and fmt.value == "json":
+                ctype = ctype or "application/json"
             body = examples._literal(kw["json"]) if "json" in kw else None
             if body is examples._NO:
                 continue
@@ -396,6 +404,36 @@ def mro_rows(conn, classes: set[tuple[str, str]]) -> list[Row]:
         if r.method != "ANY" and any(tuple(c) in classes for c in r.view_mro if isinstance(c, list) and len(c) == 2):
             out.append(r)
     return sorted(out, key=lambda r: (r.method, r.path, r.file, r.qualname))
+
+
+def ref_rows(conn, classes: set[tuple[str, str]]) -> list[Row]:
+    """Sprint 7.5b (D7): DRF rows whose view refers to one of the (file, class qualname) pairs through a policy
+    attribute (serializer, permission, authentication, throttle, pagination ... classes; `drf.refs`)."""
+    if conn is None or not classes:
+        return []
+    out = []
+    for r in rows_from(conn):
+        refs = (r.drf or {}).get("refs") or []
+        if r.method != "ANY" and any(isinstance(c, list) and len(c) >= 2 and (c[0], c[1]) in classes for c in refs):
+            out.append(r)
+    return sorted(out, key=lambda r: (r.method, r.path, r.file, r.qualname))
+
+
+BODY_ROW_METHODS = ("POST", "PUT", "PATCH")
+
+
+def drf_order(r: Row) -> tuple:
+    """Sprint 7.5b (D6, 4.2.5): within one edited function or class, DRF rows go non-detail body-method rows first
+    (create, a POST `@action(detail=False)`), then other non-detail rows, then detail rows; ties on (method, path).
+    Rows without `drf` rank 0 (their own order is kept by a stable sort)."""
+    if not r.drf:
+        return (0, "", "")
+    detail = r.drf.get("detail") is True or (r.drf.get("action") in DETAIL_ACTIONS)
+    group = 2 if detail else (0 if r.method in BODY_ROW_METHODS else 1)
+    return (group, r.method, r.path)
+
+
+DETAIL_ACTIONS = ("retrieve", "update", "partial_update", "destroy")
 
 
 def handler_params(conn, file: str, qualname: str) -> list[dict]:

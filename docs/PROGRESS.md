@@ -328,3 +328,9 @@ until the reviewer passes it. Newest entries at the bottom.
   instead of time readings (runs B and C read the identical `time.time()`, so the cause came from the frozen run A,
   whose frozen readings were not in its env clock window). Fixed: run A's env carries its frozen clock windows (only
   noise reads them); a test forces that path. Reviewer PASS. 931 passed, 11 skipped on 3.12 and 3.10.
+- Sprint 7.5b DRF in route diffing: plan docs/research/2026-11-sprint7-5b-plan.md (plan review REVISE x3: a nested
+  `Meta` edit got no target, a method plus attribute edit could read verified, router claims could break another
+  router's routes, several planned tests could not reach their rules, a permission message never reaches an anonymous
+  403 under default authentication; PASS round 4; D1-D14 and D9b as recommended). DRF 3.18.3 installed in both venvs
+  and pinned. Build review REVISE round 1 (two routers in one URLconf, a renamed router variable read as a removal, the
+  per-class cap dropping the class-attribute basis), PASS round 2. 974 passed, 11 skipped on 3.12 and 3.10.

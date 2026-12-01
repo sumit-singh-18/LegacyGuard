@@ -266,11 +266,106 @@ DJANGO_NAME_NOTE = ("LegacyGuard: the URL name {name!r} is no longer in {rel} or
 DJANGO_UNREAD_NOTE = ("LegacyGuard: urlpatterns in {rel} is built in a way the guard cannot read, so removed routes in it "
                       "are not checked")
 DJANGO_REMOVED_NOTE = "LegacyGuard: the edit removed urlpatterns from {rel}; every route it served is gone"
+DJANGO_AMBIGUOUS_NOTE = ("LegacyGuard: more than one include() of a list in {rel} has the route {route!r}, and the guard "
+                         "cannot tell which one served which index rows, so removing one of them is not checked route by "
+                         "route")
 
 
 class DjangoRows(list):
-    """Baseline route rows, plus the root URLconf module from the index meta (`django_root_urlconf`)."""
+    """Baseline route rows, plus the root URLconf module from the index meta (`django_root_urlconf`) and the project root
+    (Sprint 7.5b: router registrations read the URLconfs that use a router's `.urls`)."""
     root_urlconf = ""
+    root = ""
+
+
+DRF_ACTION_RE = re.compile(r"@[ \t]*(?:\w+\.)*action\(")   # Sprint 7.5b (D12): a method decorated with DRF's @action
+DRF_UNREAD_NOTE = ("LegacyGuard: the router registrations in {rel} are made in a way the guard cannot read (a loop, a "
+                   "non-literal prefix, a registry change or a router it cannot resolve), so removed DRF routes in it are "
+                   "not checked")
+DRF_AMBIGUOUS_NOTE = ("LegacyGuard: some routes of the router registrations in {rel} are served by more than one router "
+                      "the guard cannot tell apart, so they get no removed-route break: {routes}")
+
+
+def _drf_breaks(rel: str, before: str, after: str, rows, notes: list | None) -> list[Break]:
+    """Sprint 7.5b (D10, D12): router registrations the edit removed (one break per method of each row the registration
+    served, keyed `route:django <METHOD> <path>`), a router whose `trailing_slash` changed by truthiness (every row of
+    it), DefaultRouter replaced (its api-root row), and `@action(...)` edits (dropped literal methods, a changed
+    url_path or detail, a rename without url_path, the decorator removed). Rows served by more than one router are
+    ambiguous: a note, never a break. A file whose registrations cannot all be read gives a note and no router breaks.
+    Fails open."""
+    try:
+        return _drf_breaks_body(rel, before, after, rows, notes)
+    except Exception:  # noqa: BLE001 - hooks fail open
+        return []
+
+
+def _drf_breaks_body(rel: str, before: str, after: str, rows, notes: list | None) -> list[Break]:
+    from runner import drf_routers
+    root = getattr(rows, "root", "") or ""
+    rows = [r for r in (rows or []) if r.method != "ANY"]
+    out: dict[str, Break] = {}
+    module = drf_routers.module_of(rel)
+    if ".register(" in before:
+        old, new = drf_routers.read(before, module), drf_routers.read(after, module)
+        if old is not None and new is not None and (old.mentions or new.mentions):
+            new = drf_routers.follow_renames(old, new)
+            if not (old.readable and new.readable):
+                if notes is not None:
+                    notes.append(("drf-router-unread", DRF_UNREAD_NOTE.format(rel=rel)))
+            else:
+                claims, amb = drf_routers.claim_reg_rows(root, rel, before, old.regs, rows)
+                hidden: set = set()
+
+                def add(r, text):
+                    if (r.method, r.path) in amb:
+                        hidden.add(f"{r.method} {r.path}")
+                        return
+                    item = f"route:django {r.method} {r.path}"
+                    out.setdefault(item, Break("http", item, f"route removed: {r.path} ({text})", "routes", rel))
+                for reg in drf_routers.removed(old.regs, new.regs):
+                    i = old.regs.index(reg)
+                    got = claims.get(i, [])
+                    if got:
+                        for r in got:
+                            add(r, f"router {reg.text()}")
+                    else:
+                        path = "/" + reg.prefix + ("/" if reg.prefix else "")
+                        item = f"route:django GET {path}"
+                        out.setdefault(item, Break("http", item, f"route removed: {path} (router {reg.text()}); "
+                                                   f"{DJANGO_NO_ROWS}", "routes", rel))
+                for rid, what in drf_routers.router_changes(old, new).items():
+                    name = (old.routers.get(rid) or ("", {}, rid))[2]
+                    if "trailing_slash" in what:
+                        for i, reg in enumerate(old.regs):
+                            if reg.router_id == rid:
+                                for r in claims.get(i, []):
+                                    add(r, f"router {name}: trailing_slash changed")
+                    if "default_to_simple" in what:
+                        for r in drf_routers.root_rows(root, rel, before, rid, rows):
+                            add(r, f"router {name}: no longer a DefaultRouter, so its API root is gone")
+                if hidden and notes is not None:
+                    notes.append(("drf-router-ambiguous", DRF_AMBIGUOUS_NOTE.format(rel=rel, routes=", ".join(sorted(hidden)))))
+    if DRF_ACTION_RE.search(before):
+        a_defs, _ = symbols.extract(before)
+        b_defs, _ = symbols.extract(after)
+        b_by = {s.qualname: s for s in b_defs}
+        for sym in a_defs:
+            if sym.kind == "class" or not any("action(" in d for d in sym.decorators or []):
+                continue
+            short = sym.qualname.rsplit(".", 1)[-1]
+            mine = [r for r in rows if (r.file, r.qualname) == (rel, sym.qualname) and (r.drf or {}).get("action") == short]
+            if not mine:
+                continue
+            got = drf_routers.action_changes(sym, b_by.get(sym.qualname), [s for s in b_defs if s.qualname != sym.qualname])
+            if got is None:
+                continue
+            kind, dropped = got
+            for r in mine:
+                if kind == "all" or r.method.lower() in dropped:
+                    item = f"route:django {r.method} {r.path}"
+                    out.setdefault(item, Break("http", item, f"route removed: {r.path} (@action {sym.qualname} changed)",
+                                               "routes", rel))
+    return list(out.values())
 
 
 def _django_breaks(rel: str, before: str, after: str, rows, notes: list | None) -> list[Break]:
@@ -307,9 +402,15 @@ def _django_breaks_body(rel: str, before: str, after: str, rows, notes: list | N
                 break
     gone = django_urls.removed_routes(before, after, missing_as_empty=removed_binding)
     old_entries = django_urls.entries(before) or []
-    claimed, _ = django_urls.claim_rows(old_entries, rows, rel, prefix, is_root) if gone else ([], [])
+    ambiguous: set = set()
+    claimed, _ = django_urls.claim_rows(old_entries, rows, rel, prefix, is_root, ambiguous) if gone else ([], [])
     new_entries = django_urls.entries(after) or []
     for e in gone or []:
+        if e.list_include and e.route in ambiguous:
+            # Sprint 7.5b (R1-8): two list includes share this route and the ordinal cannot be trusted
+            if notes is not None:
+                notes.append(("django-urlconf-ambiguous", DJANGO_AMBIGUOUS_NOTE.format(route=e.route, rel=rel)))
+            continue
         idx = next((i for i, x in enumerate(old_entries) if x == e), None)
         matched = claimed[idx] if idx is not None else []
         cond = django_urls.only_when(new_entries, e)
@@ -351,6 +452,7 @@ def _django_rows(cfg):
         try:
             out = DjangoRows(routes_diff.rows_from(conn, "baseline_routes") or routes_diff.rows_from(conn, "routes"))
             out.root_urlconf = db.get_meta(conn, "django_root_urlconf", "") or ""
+            out.root = str(cfg.root)
             return out
         finally:
             conn.close()
@@ -365,6 +467,9 @@ def check_python_source(rel: str, before: str, after: str, http: dict[str, str] 
     out: list[Break] = []
     if django_rows is not None and "urlpatterns" in before:
         out += _django_breaks(rel, before, after, django_rows, notes)
+    if django_rows is not None and (".register(" in before or DRF_ACTION_RE.search(before)):
+        have = {b.item for b in out}
+        out += [b for b in _drf_breaks(rel, before, after, django_rows, notes) if b.item not in have]
     a_defs, _ = symbols.extract(before)
     b_defs, _ = symbols.extract(after)
     a_by = {s.qualname: s for s in a_defs}
@@ -520,6 +625,7 @@ def run_checks(cfg, rel: str, before: str | None, after: str, http: dict[str, st
             return []  # a regeneration written by /legacyguard:characterize itself (D11 (a), R2-2)
         return check_test_file(rel, before, after)
     if rel.endswith(".py"):
-        rows = _django_rows(cfg) if "urlpatterns" in before_text else None
+        wanted = "urlpatterns" in before_text or ".register(" in before_text or bool(DRF_ACTION_RE.search(before_text))
+        rows = _django_rows(cfg) if wanted else None
         return check_python_source(rel, before_text, after, http, cfg.contract_path("http"), rows, notes)
     return []

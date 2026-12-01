@@ -9,3 +9,5 @@ requests>=2.31
 django>=4.2
 # Only for testing the SQL migration check (squawk, Sprint 7.6 Part C); pinned: tests pin its JSON shape
 squawk-cli==2.74.0
+# Only for testing Django REST framework routes (Sprint 7.5b); pinned: tests pin DRF's error texts and router shapes
+djangorestframework==3.18.3

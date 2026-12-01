@@ -394,6 +394,12 @@ planted-bug kills, and the file is verified under the sandbox before it replaces
 writer. Sprint 7 is complete. Follow-ups: 7.5b DRF ViewSets; condition guard values as characterize inputs (a boundary
 like `x < 100` gets no input 100 today); a real-project check of characterize.
 
+**7.5b done (2026-11-30):** plan `docs/research/2026-11-sprint7-5b-plan.md` (reviewed in 4 rounds; user decisions
+D1-D14 and D9b as recommended). DRF 3.18.3 is pinned in `requirements-dev.txt`. ViewSet, `@api_view` and APIView routes
+are indexed and diffed; class-attribute edits (`permission_classes`, serializer `Meta`) target routes but never read
+verified; removed `router.register` calls and changed `@action`s are static breaks, with unclear router ownership giving
+a note only. Follow-ups: a real DRF project check (D14), a test-database mode (most DRF routes need a database).
+
 **Sprint 7, open roadmap items that need no new research:** C5 contract tools (oasdiff, squawk, `makemigrations
 --check`, buf when present); D3 `/legacyguard:characterize`; C3 Django route diffing; A2 layer 3 (throwaway copy-on-write working folder); route-diff
 validation on the FastAPI and Flask apps picked in run 1's research.
