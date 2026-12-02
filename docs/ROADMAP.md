@@ -394,6 +394,13 @@ planted-bug kills, and the file is verified under the sandbox before it replaces
 writer. Sprint 7 is complete. Follow-ups: 7.5b DRF ViewSets; condition guard values as characterize inputs (a boundary
 like `x < 100` gets no input 100 today); a real-project check of characterize.
 
+**7.7 real-project check, day 1 (2026-12-02):** arrow 1.4.0, plan `docs/research/2026-12-sprint7-7-realcheck-plan.md`
+(PASS round 3), results `docs/validation/2026-12-sprint7-7-arrow.md` (PASS round 2). Safe, fast and stable, but the
+written tests caught 2 of 8 planted bugs (arrow's own suite 6 of 8). Bugs to fix in a later build (user decides): F1
+`@overload` stubs, F2 whole-file 6-function cap and "(time)" label, F5 `/legacyguard:index` under pytest-cov addopts
+(also F6: it rewrites tracked `junit.xml`), F7 classmethod mutants. Limits: F3 whole-file run drops per-method blocks,
+F4 harvested pickled `self` crowds out method inputs, F8-F11. D3 (the user's real `!` run, 2026-12-02) matched the driver's runs byte for byte; final integrity checks passed. Pending: D4 (later day).
+
 **7.5b done (2026-11-30):** plan `docs/research/2026-11-sprint7-5b-plan.md` (reviewed in 4 rounds; user decisions
 D1-D14 and D9b as recommended). DRF 3.18.3 is pinned in `requirements-dev.txt`. ViewSet, `@api_view` and APIView routes
 are indexed and diffed; class-attribute edits (`permission_classes`, serializer `Meta`) target routes but never read

@@ -2,7 +2,11 @@
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
-**Next task: a real-project check of 7.7 (`/legacyguard:characterize`) or of 7.5b (DRF; D14: the user picks a public DRF project not on either held-out list and says whether cloning is allowed).** Sprint 7 and 7.5b are complete (2026-11-30); ask the user which first. See "Next (start here)" below. Run it with `/sprint-loop`
+**Next task: finish the 7.7 real-project check on arrow (started 2026-12-02).** Day 1 is done and reviewed
+(`docs/validation/2026-12-sprint7-7-arrow.md`, PASS round 2). D3 (the user's real run) and the final integrity checks are done and matched.
+Left: **D4**, rerun S0-S4 at least one midnight
+after 2026-12-02 (the locales file against its post-D3 sha256). Then offer a fix build for F1, F2, F5/F6, F7 (user
+decides). After that: the 7.5b DRF check (D14: the user picks a public DRF project not on either held-out list). Run it with `/sprint-loop`
 (plan first, reviewed, user decisions asked, then build and review).
 
 ## Rules the user set (keep these)
@@ -220,8 +224,8 @@ every caller does `str(...)` and gets "False", which `os_sandbox.active`/`wrap` 
 stays on (fails safe, but silently). `behavioral_diff.cwd_mode: off` has the same problem (`str(... or "auto")` turns
 False into "auto"). Fix in config loading (map False to "off") or quote the values in the README.
 
-**Next (start here):** a real-project check of 7.7 or of 7.5b (D14); ask the user. Each needs its
-own plan and review. The 7.4 follow-ups (7.4b bwrap overlay, phase 2 imports, empty-mode rule, cwd masking) stay
+**Next (start here):** finish the arrow check of 7.7 (D4; see the top of this file), then the 7.5b DRF
+check (D14). Each needs its own plan and review. The 7.4 follow-ups (7.4b bwrap overlay, phase 2 imports, empty-mode rule, cwd masking) stay
 queued. 7.6 Part A optional follow-ups: run the real oasdiff once (timing, JSON shape against `tests/oasdiff_fake.py`);
 Linux bwrap sibling-ref path; Django 6.0 and a real Django project; Stop end to end through `stop_audit.handle`;
 dedupe "not checked" notes at Stop.

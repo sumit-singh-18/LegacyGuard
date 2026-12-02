@@ -342,3 +342,18 @@ until the reviewer passes it. Newest entries at the bottom.
   own bwrap parent); now absolute values, and `timedelta` fields are walked. A worker test that expected the frozen year
   2024 plain (masked when the ppid was 2024) now checks `year - 2000`. Reviewer PASS. 976 passed, 11 skipped on 3.12;
   the local 3.10 venv was wiped by temp cleanup (CI covers 3.10).
+
+## 2026-12-02
+
+- Real-project check of 7.7 characterize on arrow 1.4.0 (user's choice of check; user asked for a project that really
+  challenges the tool; arrow picked; cloning allowed). Plan `docs/research/2026-12-sprint7-7-realcheck-plan.md` (review
+  REVISE x2, PASS round 3; D1 (b) both arms, D2-D8 (a)). Day 1 executed by the implementer, results review REVISE
+  round 1 (counts and one severity), PASS round 2. No code changed. Results `docs/validation/2026-12-sprint7-7-arrow.md`:
+  runs safe and fast (max 4.66 s), written tests stable and passing everywhere, but they caught 2 of 8 planted bugs
+  (arrow's suite 6 of 8). Bugs F1 (overloads), F2 (6-function cap), F5 (index under pytest-cov), F7 (classmethod
+  mutants); limits F3, F4, F6 new. D4 (later-day rerun) pending (D3 below). LegacyGuard suite run
+  alone on 3.12: 976 passed, 11 skipped (433 s).
+- D3 of the arrow check: the user ran `/legacyguard:characterize arrow/locales.py::CzechLocale._format_timeframe` in a
+  real `claude --plugin-dir` session (second attempt; the first was typed on a `!` shell line and never ran, and the
+  model's own Skill call was refused). Output and file identical to the driver's runs; final integrity checks passed.
+  D4 pending (at least one midnight later).

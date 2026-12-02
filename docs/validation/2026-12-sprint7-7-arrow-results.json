@@ -1,0 +1,5102 @@
+{
+  "check": "Sprint 7.7 real-project check of /legacyguard:characterize on arrow 1.4.0",
+  "plan": "docs/research/2026-12-sprint7-7-realcheck-plan.md (plan review PASS round 3; D1 (b), D2 (a), D3 (a), D4 (a), D5-D8 (a))",
+  "guard_commit": "5aeb83f",
+  "date": "2026-12-02",
+  "scope_of_this_file": "first day: preconditions, runs 1-25, pass modes 1-5, S0-S4, B1-B8, harvest arm. D3 and D4 pending.",
+  "D3": {
+    "status": "done",
+    "date": "2026-12-02T21:30:57Z",
+    "claude_code": "2.1.334",
+    "attempts": 2,
+    "first_attempt": "14:34: typed in one ! shell line with date; characterize never ran; the model's Skill call was refused by disable-model-invocation",
+    "session_id": "b73e787e-20c8-471b-bb31-7f9118c40884",
+    "CLAUDE_PLUGIN_DATA_in_shell": "",
+    "guard_venvs": "no new folder, no mtime changed before vs after; which venv was used not shown; 'after' stat taken by the coordinator outside the session at 2026-12-02T21:33:38Z; steps 5 and 6 not done in the second attempt",
+    "stdout": "Wrote tests/legacyguard/test_characterize_arrow__locales.py: 5 cases for 1 of 1 functions; they pass under pytest\n(sandboxed: sandbox-exec, throwaway folder clone (clonefile) of 56 files, 1015 KB, in 0.02 s; hash seeds B=3544710773 C=512668664 pytest=1950924306).\n  CzechLocale._format_timeframe  5 cases on CzechLocale(): 2 outcome classes; catch 14 of 16 planted bugs (survived: `Lt -> LtE`; `0 -> 1`)\nThese tests pin current behaviour, not correct behaviour. Review them before committing.",
+    "wall_s": null,
+    "locales_sha256_after": "325798c2c59e1a81e5ad759513e613c0374d739d18930d6ac8a215e62f5d4e97",
+    "characterize_json_sha256_after": "9e4130f573950f0d7f722df71900551a8bc40383bb0b497348c6791b372ab3a7",
+    "matches": "same as T19, R1, R2b apart from hash seeds; file byte-identical to D3-pre",
+    "class": "OK (F16)",
+    "wall_s_note": "unmeasured; at most about 5.7 s (turn_duration 5691 ms ending 21:31:00.032Z, includes the ! command and the reply); characterize had finished by 21:30:57.0Z"
+  },
+  "D4": "pending (S0-S4 again at least one local midnight later)",
+  "final_integrity_checks_section6_items_6_7": {
+    "status": "passed",
+    "when": "after D3, 2026-12-02",
+    "hash_object": "match",
+    "git_diff_HEAD_whole_tree": "quiet",
+    "live_files": "all 5 match",
+    "snapshots": "all match",
+    "repo_legacyguard_manifest": "identical",
+    "candidates_or_processes": "none",
+    "repo_git_status": "only this check's docs and plan"
+  },
+  "setup": {
+    "arrow_commit": "2c1f5185ad66bf3b1cf8c0812f4b4fe65ac46656",
+    "clone": "/private/tmp/claude-501/lg-validation/repos/arrow-076fd55e",
+    "venv": "/private/tmp/claude-501/lg-validation/envs/arrow-076fd55e",
+    "target_python": "3.12.16",
+    "guard_python": "3.12.16 (~/.cache/legacyguard/venv)",
+    "launcher_python3": "3.15.2",
+    "machine_tz": "America/Chicago",
+    "wheel_venv": "/private/tmp/claude-501/lg-validation/envs/arrow-076fd55e-wheel (arrow 1.4.0 non-editable)",
+    "harvest_clone": "/private/tmp/claude-501/lg-validation/repos/arrow-076fd55e-harvest",
+    "harvest_venv": "/private/tmp/claude-501/lg-validation/envs/arrow-076fd55e-harvest"
+  },
+  "preconditions": {
+    "legacyguard_suite": "run by the coordinator alone after day 1 (DV1), Python 3.12 at 5aeb83f: 976 passed, 11 skipped in 433 s",
+    "repo_git_status": [
+      "?? .claude/worktrees/",
+      "?? .legacyguard/",
+      "?? docs/research/2026-12-sprint7-7-realcheck-plan.md"
+    ],
+    "repo_legacyguard_manifest": {
+      "files": 220,
+      "sha_file": "/private/tmp/claude-501/lg-validation/realcheck-7-7/pre/lg_manifest_sha.txt",
+      "stat_file": "/private/tmp/claude-501/lg-validation/realcheck-7-7/pre/lg_manifest_stat.txt",
+      "interim_day1_identical": true
+    },
+    "config_yaml": "# Written by LegacyGuard on first use in this repo (2026-12-02), from what the repo itself says.\n# Edit freely: it is never overwritten. To switch the guard off in this repo, add the line: enabled: false\nscope: ./\nlanguage: python\nmode: guarded            # advisory | guarded | strict\nfrozen: []                # files Claude must never edit, for example legacy/ledger_v1.py\npython: /private/tmp/claude-501/lg-validation/envs/arrow-076fd55e/bin/python\n",
+    "target_interpreter": [
+      "/private/tmp/claude-501/lg-validation/envs/arrow-076fd55e/bin/python",
+      "3.12.16",
+      "/private/tmp/claude-501/lg-validation/repos/arrow-076fd55e/arrow/__init__.py",
+      ""
+    ],
+    "arrow_suite": "1863 passed, 1 warning in 14.04s; coverage 99.93%; junit.xml restored, coverage files and __pycache__ deleted; status only .legacyguard/",
+    "hash_object_record": "/private/tmp/claude-501/lg-validation/realcheck-7-7/pre/arrow_hash_object.txt",
+    "harvest_json_absent": true,
+    "overhead_s": 0.095,
+    "overhead_walls": [
+      0.095,
+      0.095,
+      0.15
+    ]
+  },
+  "overrun_bound_s": 95.095,
+  "run_counts": {
+    "invocations": 26,
+    "written": 20,
+    "nothing_written": 4,
+    "refused": 2,
+    "refused_ids": [
+      "T13 (dunder)",
+      "R2a (hand-edited)"
+    ]
+  },
+  "runs": [
+    {
+      "target": "arrow/util.py",
+      "run_id": "T01",
+      "run_order": 1,
+      "force": "",
+      "started_at": "2026-12-02T13:26:52",
+      "outer_wall_s": 3.617,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T01.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__util.py: 24 cases for 6 of 6 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "next_weekday",
+          "cases": 2,
+          "on": null,
+          "outcome_classes": 2,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": null
+        },
+        {
+          "qualname": "is_timestamp",
+          "cases": 3,
+          "on": null,
+          "outcome_classes": 2,
+          "mutants_killed": 7,
+          "mutants_total": 9,
+          "survived_first3": [
+            "`returns None`",
+            "`False -> True`"
+          ],
+          "note": null
+        },
+        {
+          "qualname": "validate_ordinal",
+          "cases": 3,
+          "on": null,
+          "outcome_classes": 3,
+          "mutants_killed": 4,
+          "mutants_total": 5,
+          "survived_first3": [
+            "`LtE -> Lt`"
+          ],
+          "note": null
+        },
+        {
+          "qualname": "normalize_timestamp",
+          "cases": 6,
+          "on": null,
+          "outcome_classes": 5,
+          "mutants_killed": 3,
+          "mutants_total": 6,
+          "survived_first3": [
+            "`Gt -> GtE`",
+            "`Lt -> LtE`",
+            "`Lt -> LtE`"
+          ],
+          "note": null
+        },
+        {
+          "qualname": "iso_to_gregorian",
+          "cases": 5,
+          "on": null,
+          "outcome_classes": 2,
+          "mutants_killed": 14,
+          "mutants_total": 16,
+          "survived_first3": [
+            "`LtE -> Lt`",
+            "`7 -> 8`"
+          ],
+          "note": null
+        },
+        {
+          "qualname": "validate_bounds",
+          "cases": 5,
+          "on": null,
+          "outcome_classes": 2,
+          "mutants_killed": 16,
+          "mutants_total": 16,
+          "survived_first3": [],
+          "note": null
+        }
+      ],
+      "dropped_line": "Dropped inputs: 4 disagreed between runs (time readings (4)); 2 no literal form: NaN inside a container.",
+      "dropped_by_reason": {
+        "disagreed between runs": 4,
+        "no literal form: NaN inside a container": 2
+      },
+      "disagreement_causes": "time readings (4)",
+      "coarse_groups": {
+        "disagreed": 4,
+        "no_literal": 2
+      },
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 51 files, 960 KB, in 0.01 s",
+        "b": "3588926969",
+        "c": "3650738762",
+        "p": "3637124963"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__util.py",
+      "sha256": "cf6d1e1e63b2ecdb7a2921ed29a1bb821268b63b72bf73fffeb35e413d9b6394",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 1
+    },
+    {
+      "target": "arrow/util.py::normalize_timestamp",
+      "run_id": "T02",
+      "run_order": 2,
+      "force": "",
+      "started_at": "2026-12-02T13:26:55",
+      "outer_wall_s": 1.481,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T02.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__util.py: 6 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "normalize_timestamp",
+          "cases": 6,
+          "on": null,
+          "outcome_classes": 5,
+          "mutants_killed": 3,
+          "mutants_total": 6,
+          "survived_first3": [
+            "`Gt -> GtE`",
+            "`Lt -> LtE`",
+            "`Lt -> LtE`"
+          ],
+          "note": null
+        }
+      ],
+      "dropped_line": "Dropped inputs: 2 no literal form: NaN inside a container.",
+      "dropped_by_reason": {
+        "no literal form: NaN inside a container": 2
+      },
+      "disagreement_causes": null,
+      "coarse_groups": {
+        "no_literal": 2
+      },
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 52 files, 973 KB, in 0.02 s",
+        "b": "4049338507",
+        "c": "1092060842",
+        "p": "885731493"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__util.py",
+      "sha256": "0ec454d2771a1ed54bb9cdbbfa9b9811a9fed001118958cc1f4fe83052b5b75a",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 2
+    },
+    {
+      "target": "arrow/formatter.py::DateTimeFormatter._format_token",
+      "run_id": "T03",
+      "run_order": 3,
+      "force": "",
+      "started_at": "2026-12-02T13:26:57",
+      "outer_wall_s": 1.647,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T03.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__formatter.py: 4 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "DateTimeFormatter._format_token",
+          "cases": 4,
+          "on": "DateTimeFormatter()",
+          "outcome_classes": 2,
+          "mutants_killed": 9,
+          "mutants_total": 16,
+          "survived_first3": [
+            "`method .startswith() -> .endswith()`",
+            "`string '[' -> 'XX[XX'`",
+            "`string '[' -> ''`"
+          ],
+          "note": null
+        }
+      ],
+      "dropped_line": null,
+      "dropped_by_reason": {},
+      "disagreement_causes": null,
+      "coarse_groups": {},
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 52 files, 973 KB, in 0.01 s",
+        "b": "1338179133",
+        "c": "2383937462",
+        "p": "4149033872"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__formatter.py",
+      "sha256": "15d569fb5bf652c8711c78fc4bb9fcf5a46bf37ac71eb9f3c042ff4c033c32fc",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 3
+    },
+    {
+      "target": "arrow/formatter.py::DateTimeFormatter.format",
+      "run_id": "T04",
+      "run_order": 4,
+      "force": "",
+      "started_at": "2026-12-02T13:26:59",
+      "outer_wall_s": 1.611,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T04.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__formatter.py: 2 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "DateTimeFormatter.format",
+          "cases": 2,
+          "on": "DateTimeFormatter()",
+          "outcome_classes": 2,
+          "mutants_killed": 1,
+          "mutants_total": 2,
+          "survived_first3": [
+            "`0 -> 1`"
+          ],
+          "note": null
+        }
+      ],
+      "dropped_line": "Dropped inputs: 2 raised before the function body ran (the arguments did not fit its signature).",
+      "dropped_by_reason": {
+        "raised before the function body ran (the arguments did not fit its signature)": 2
+      },
+      "disagreement_causes": null,
+      "coarse_groups": {
+        "binding": 2
+      },
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 53 files, 979 KB, in 0.01 s",
+        "b": "3099195730",
+        "c": "128858090",
+        "p": "2745930711"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__formatter.py",
+      "sha256": "3be6f2d46c9d78d51bd5ae4bad22e25b64e16cc9cfa15c55bad43777727d6571",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 4
+    },
+    {
+      "target": "arrow/api.py::utcnow",
+      "run_id": "T05",
+      "run_order": 5,
+      "force": "",
+      "started_at": "2026-12-02T13:27:00",
+      "outer_wall_s": 0.499,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T05.txt",
+      "status": "nothing_written",
+      "first_line": "Nothing written for arrow/api.py: no cases left to write. tests/legacyguard/test_characterize_arrow__api.py was not changed.",
+      "functions": [
+        {
+          "qualname": "utcnow",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "none: disagreed between runs (time readings) (1)"
+        }
+      ],
+      "dropped_line": "Dropped inputs: 1 disagreed between runs (time readings (1)).",
+      "dropped_by_reason": {
+        "disagreed between runs": 1
+      },
+      "disagreement_causes": "time readings (1)",
+      "coarse_groups": {
+        "disagreed": 1
+      },
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": null,
+      "out_file": "tests/legacyguard/test_characterize_arrow__api.py",
+      "sha256": null,
+      "characterize_json_digest_matches": null,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 5
+    },
+    {
+      "target": "arrow/api.py::get",
+      "run_id": "T06",
+      "run_order": 6,
+      "force": "",
+      "started_at": "2026-12-02T13:27:01",
+      "outer_wall_s": 1.579,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T06.txt",
+      "status": "nothing_written",
+      "first_line": "Nothing written for arrow/api.py: no cases left to write. tests/legacyguard/test_characterize_arrow__api.py was not changed.",
+      "functions": [
+        {
+          "qualname": "get",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "none: did not run (59); disagreed between runs (time readings) (1)"
+        }
+      ],
+      "dropped_line": "Dropped inputs: 255 did not run; 6 disagreed between runs (time readings (6)).",
+      "dropped_by_reason": {
+        "did not run": 255,
+        "disagreed between runs": 6
+      },
+      "disagreement_causes": "time readings (6)",
+      "coarse_groups": {
+        "other": 255,
+        "disagreed": 6
+      },
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": null,
+      "out_file": "tests/legacyguard/test_characterize_arrow__api.py",
+      "sha256": null,
+      "characterize_json_digest_matches": null,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 6
+    },
+    {
+      "target": "arrow/arrow.py::Arrow.humanize",
+      "run_id": "T07",
+      "run_order": 7,
+      "force": "",
+      "started_at": "2026-12-02T13:27:02",
+      "outer_wall_s": 1.873,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T07.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__arrow.py: 1 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "Arrow.humanize",
+          "cases": 1,
+          "on": "Arrow(2013, 2, 2, 12)",
+          "outcome_classes": 1,
+          "mutants_killed": 0,
+          "mutants_total": 16,
+          "survived_first3": [
+            "`False -> True`",
+            "`string 'auto' -> 'XXautoXX'`",
+            "`Sub -> Add`"
+          ],
+          "note": null
+        }
+      ],
+      "dropped_line": "Dropped inputs: 7 disagreed between runs (unclassified values (7)); 7 no literal form: an object inside a value.",
+      "dropped_by_reason": {
+        "disagreed between runs": 7,
+        "no literal form: an object inside a value": 7
+      },
+      "disagreement_causes": "unclassified values (7)",
+      "coarse_groups": {
+        "disagreed": 7,
+        "no_literal": 7
+      },
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 53 files, 980 KB, in 0.01 s",
+        "b": "2077435278",
+        "c": "348746036",
+        "p": "490524467"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__arrow.py",
+      "sha256": "305f147b61b2f70fae34715299fede51a88e51ae361fc5310fe65c6e134f28cf",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 7
+    },
+    {
+      "target": "arrow/arrow.py::Arrow.fromtimestamp",
+      "run_id": "T08",
+      "run_order": 8,
+      "force": "",
+      "started_at": "2026-12-02T13:27:04",
+      "outer_wall_s": 1.636,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T08.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__arrow.py: 2 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "Arrow.fromtimestamp",
+          "cases": 2,
+          "on": null,
+          "outcome_classes": 2,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": null
+        }
+      ],
+      "dropped_line": "Dropped inputs: 7 reads randomness or the clock; its result could match by chance.",
+      "dropped_by_reason": {
+        "reads randomness or the clock; its result could match by chance": 7
+      },
+      "disagreement_causes": null,
+      "coarse_groups": {
+        "low_entropy": 7
+      },
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [
+        "Arrow.fromtimestamp: no planted bugs (the function behaves differently when recompiled on its own)"
+      ],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 54 files, 985 KB, in 0.01 s",
+        "b": "2859670172",
+        "c": "1918949193",
+        "p": "815328111"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__arrow.py",
+      "sha256": "6b9fbb4c125df679e19c3c8b983f4d8e3de2a9e9750ca93c2da99c83388e561f",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 8
+    },
+    {
+      "target": "arrow/arrow.py::Arrow.shift",
+      "run_id": "T09",
+      "run_order": 9,
+      "force": "",
+      "started_at": "2026-12-02T13:27:06",
+      "outer_wall_s": 1.581,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T09.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__arrow.py: 1 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "Arrow.shift",
+          "cases": 1,
+          "on": "Arrow(2013, 2, 2)",
+          "outcome_classes": 1,
+          "mutants_killed": 2,
+          "mutants_total": 16,
+          "survived_first3": [
+            "`True -> False`",
+            "`string 'weeks' -> 'XXweeksXX'`",
+            "`Or -> And`"
+          ],
+          "note": null
+        }
+      ],
+      "dropped_line": null,
+      "dropped_by_reason": {},
+      "disagreement_causes": null,
+      "coarse_groups": {},
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 54 files, 987 KB, in 0.01 s",
+        "b": "3058040746",
+        "c": "3214008502",
+        "p": "1679064082"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__arrow.py",
+      "sha256": "96091c6c39d4edf68c3ea79f8f7c30e1aaf13ab149eb766894c396fed1e80d7b",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 9
+    },
+    {
+      "target": "arrow/arrow.py::Arrow.span",
+      "run_id": "T10",
+      "run_order": 10,
+      "force": "",
+      "started_at": "2026-12-02T13:27:08",
+      "outer_wall_s": 1.691,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T10.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__arrow.py: 2 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "Arrow.span",
+          "cases": 2,
+          "on": "Arrow(2013, 2, 2, 12)",
+          "outcome_classes": 2,
+          "mutants_killed": 8,
+          "mutants_total": 16,
+          "survived_first3": [
+            "`1 -> 2`",
+            "`1 -> 2`",
+            "`LtE -> Lt`"
+          ],
+          "note": null
+        }
+      ],
+      "dropped_line": "Dropped inputs: 25 no literal form: an object inside a value.",
+      "dropped_by_reason": {
+        "no literal form: an object inside a value": 25
+      },
+      "disagreement_causes": null,
+      "coarse_groups": {
+        "no_literal": 25
+      },
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 54 files, 987 KB, in 0.01 s",
+        "b": "227112056",
+        "c": "3222487387",
+        "p": "1638013758"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__arrow.py",
+      "sha256": "12bd96fa5def188b6eb99f0e0768c7280cd503a540086cf20c8748b509d833e1",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 10
+    },
+    {
+      "target": "arrow/arrow.py::Arrow.range",
+      "run_id": "T11",
+      "run_order": 11,
+      "force": "",
+      "started_at": "2026-12-02T13:27:09",
+      "outer_wall_s": 1.65,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T11.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__arrow.py: 1 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "Arrow.range",
+          "cases": 1,
+          "on": null,
+          "outcome_classes": 1,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": null
+        }
+      ],
+      "dropped_line": "Dropped inputs: 2 no literal form: an object inside a value; 1 could not be set up (ModuleNotFoundError: No module named 'backports'); 1 raised before the function body ran (the arguments did not fit its signature).",
+      "dropped_by_reason": {
+        "no literal form: an object inside a value": 2,
+        "could not be set up (ModuleNotFoundError: No module named 'backports')": 1,
+        "raised before the function body ran (the arguments did not fit its signature)": 1
+      },
+      "disagreement_causes": null,
+      "coarse_groups": {
+        "no_literal": 2,
+        "other": 1,
+        "binding": 1
+      },
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [
+        "Arrow.range: no planted bugs (the function behaves differently when recompiled on its own)"
+      ],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 54 files, 988 KB, in 0.01 s",
+        "b": "4098233845",
+        "c": "4273998182",
+        "p": "2294947983"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__arrow.py",
+      "sha256": "7e9595e2ecc16c587b0f5e1961e06d4ca9a2d4b2e7c4234e118bceb684e7c67b",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 11
+    },
+    {
+      "target": "arrow/arrow.py::Arrow.int_timestamp",
+      "run_id": "T12",
+      "run_order": 12,
+      "force": "",
+      "started_at": "2026-12-02T13:27:11",
+      "outer_wall_s": 1.584,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T12.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__arrow.py: 1 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "Arrow.int_timestamp",
+          "cases": 1,
+          "on": "Arrow(2013, 2, 2)",
+          "outcome_classes": 1,
+          "mutants_killed": 1,
+          "mutants_total": 1,
+          "survived_first3": [],
+          "note": null
+        }
+      ],
+      "dropped_line": null,
+      "dropped_by_reason": {},
+      "disagreement_causes": null,
+      "coarse_groups": {},
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 54 files, 989 KB, in 0.01 s",
+        "b": "481699462",
+        "c": "26393547",
+        "p": "121359544"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__arrow.py",
+      "sha256": "bfbbe052f2027d2034b0ff20818eeb38e11d91241ac50b02c7d132e4680b1985",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 12
+    },
+    {
+      "target": "arrow/arrow.py::Arrow.__init__",
+      "run_id": "T13",
+      "run_order": 13,
+      "force": "",
+      "started_at": "2026-12-02T13:27:13",
+      "outer_wall_s": 0.184,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T13.txt",
+      "status": "refused",
+      "first_line": "arrow/arrow.py::Arrow.__init__ cannot be characterized: a dunder method (D6).",
+      "functions": [],
+      "dropped_line": null,
+      "dropped_by_reason": {},
+      "disagreement_causes": null,
+      "coarse_groups": {},
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": null,
+      "out_file": null,
+      "sha256": null,
+      "characterize_json_digest_matches": null,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 13
+    },
+    {
+      "target": "arrow/arrow.py::Arrow.dehumanize",
+      "run_id": "T14",
+      "run_order": 14,
+      "force": "",
+      "started_at": "2026-12-02T13:27:13",
+      "outer_wall_s": 1.867,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T14.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__arrow.py: 4 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "Arrow.dehumanize",
+          "cases": 4,
+          "on": "Arrow(2013, 2, 2)",
+          "outcome_classes": 2,
+          "mutants_killed": 15,
+          "mutants_total": 16,
+          "survived_first3": [
+            "`string 'en_us' -> 'EN_US'`"
+          ],
+          "note": null
+        }
+      ],
+      "dropped_line": null,
+      "dropped_by_reason": {},
+      "disagreement_causes": null,
+      "coarse_groups": {},
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 54 files, 990 KB, in 0.01 s",
+        "b": "477923294",
+        "c": "2810341536",
+        "p": "1635823170"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__arrow.py",
+      "sha256": "5525e44cdc96c654190274220403ad8291641407adefb88f5a112089eaed7cb9",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 14
+    },
+    {
+      "target": "arrow/arrow.py::Arrow.to",
+      "run_id": "T15",
+      "run_order": 15,
+      "force": "",
+      "started_at": "2026-12-02T13:27:15",
+      "outer_wall_s": 1.966,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T15.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__arrow.py: 3 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "Arrow.to",
+          "cases": 3,
+          "on": "Arrow(2013, 2, 2)",
+          "outcome_classes": 3,
+          "mutants_killed": 2,
+          "mutants_total": 6,
+          "survived_first3": [
+            "`string 'fold' -> 'XXfoldXX'`",
+            "`string 'fold' -> ''`",
+            "`0 -> 1`"
+          ],
+          "note": null
+        }
+      ],
+      "dropped_line": null,
+      "dropped_by_reason": {},
+      "disagreement_causes": null,
+      "coarse_groups": {},
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 54 files, 992 KB, in 0.02 s",
+        "b": "795425067",
+        "c": "301599836",
+        "p": "3722581914"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__arrow.py",
+      "sha256": "571ae819f65051c5ecc302a52f91f3ddc0cddf729b99cb5bebf9e01ff616c932",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 15
+    },
+    {
+      "target": "arrow/parser.py::DateTimeParser.parse_iso",
+      "run_id": "T16",
+      "run_order": 16,
+      "force": "",
+      "started_at": "2026-12-02T13:27:17",
+      "outer_wall_s": 2.579,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T16.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__parser.py: 5 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "DateTimeParser.parse_iso",
+          "cases": 5,
+          "on": "DateTimeParser('en-us')",
+          "outcome_classes": 2,
+          "mutants_killed": 10,
+          "mutants_total": 16,
+          "survived_first3": [
+            "`False -> True`",
+            "`string ' ' -> 'XX XX'`",
+            "`string ' ' -> ''`"
+          ],
+          "note": null
+        }
+      ],
+      "dropped_line": null,
+      "dropped_by_reason": {},
+      "disagreement_causes": null,
+      "coarse_groups": {},
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 54 files, 993 KB, in 0.01 s",
+        "b": "3565076147",
+        "c": "3961463005",
+        "p": "679373830"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__parser.py",
+      "sha256": "defa15b42652ee44ad40671d3711d60bdba2f2ddef575ee418cf7e014dbda10a",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 16
+    },
+    {
+      "target": "arrow/parser.py::DateTimeParser._parse_token",
+      "run_id": "T17",
+      "run_order": 17,
+      "force": "",
+      "started_at": "2026-12-02T13:27:19",
+      "outer_wall_s": 2.309,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T17.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__parser.py: 1 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "DateTimeParser._parse_token",
+          "cases": 1,
+          "on": "DateTimeParser(cache_size=1)",
+          "outcome_classes": 1,
+          "mutants_killed": 4,
+          "mutants_total": 16,
+          "survived_first3": [
+            "`string 'YYYY' -> 'XXYYYYXX'`",
+            "`68 -> 69`",
+            "`string 'YYYY' -> ''`"
+          ],
+          "note": null
+        }
+      ],
+      "dropped_line": null,
+      "dropped_by_reason": {},
+      "disagreement_causes": null,
+      "coarse_groups": {},
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 55 files, 1000 KB, in 0.02 s",
+        "b": "1449933868",
+        "c": "4072280410",
+        "p": "1697862218"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__parser.py",
+      "sha256": "d058e93622993bc78a6a8c342d9db50796eef83a1ed8b318928c8e47fc3ddb88",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 17
+    },
+    {
+      "target": "arrow/parser.py::TzinfoParser.parse",
+      "run_id": "T18",
+      "run_order": 18,
+      "force": "",
+      "started_at": "2026-12-02T13:27:22",
+      "outer_wall_s": 1.523,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T18.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__parser.py: 2 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "TzinfoParser.parse",
+          "cases": 2,
+          "on": null,
+          "outcome_classes": 2,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": null
+        }
+      ],
+      "dropped_line": "Dropped inputs: 33 no literal form: an object of a library class.",
+      "dropped_by_reason": {
+        "no literal form: an object of a library class": 33
+      },
+      "disagreement_causes": null,
+      "coarse_groups": {
+        "no_literal": 33
+      },
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [
+        "TzinfoParser.parse: no planted bugs (the function behaves differently when recompiled on its own)"
+      ],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 55 files, 1003 KB, in 0.02 s",
+        "b": "499413903",
+        "c": "460178533",
+        "p": "405624600"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__parser.py",
+      "sha256": "900e81711ec65cf1a7abc1d720e263a49db9295a302ebf7cd4d9256e2f523377",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 18
+    },
+    {
+      "target": "arrow/parser.py::DateTimeParser._build_datetime",
+      "run_id": "T22",
+      "run_order": 19,
+      "force": "",
+      "started_at": "2026-12-02T13:27:23",
+      "outer_wall_s": 0.258,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T22.txt",
+      "status": "nothing_written",
+      "first_line": "Nothing written for arrow/parser.py: no function had inputs that can be written. tests/legacyguard/test_characterize_arrow__parser.py was not changed.",
+      "functions": [
+        {
+          "qualname": "DateTimeParser._build_datetime",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "none: no inputs could be built for its signature"
+        }
+      ],
+      "dropped_line": null,
+      "dropped_by_reason": {},
+      "disagreement_causes": null,
+      "coarse_groups": {},
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": null,
+      "out_file": "tests/legacyguard/test_characterize_arrow__parser.py",
+      "sha256": "900e81711ec65cf1a7abc1d720e263a49db9295a302ebf7cd4d9256e2f523377",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 19
+    },
+    {
+      "target": "arrow/locales.py",
+      "run_id": "T20",
+      "run_order": 20,
+      "force": "",
+      "started_at": "2026-12-02T13:27:24",
+      "outer_wall_s": 4.661,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T20.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__locales.py: 11 cases for 6 of 64 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "Locale.__init_subclass__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Locale.__init__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "get_locale",
+          "cases": 3,
+          "on": null,
+          "outcome_classes": 2,
+          "mutants_killed": 7,
+          "mutants_total": 7,
+          "survived_first3": [],
+          "note": null
+        },
+        {
+          "qualname": "get_locale_by_class_name",
+          "cases": 2,
+          "on": null,
+          "outcome_classes": 2,
+          "mutants_killed": 2,
+          "mutants_total": 2,
+          "survived_first3": [],
+          "note": null
+        },
+        {
+          "qualname": "Locale.describe",
+          "cases": 3,
+          "on": "Locale()",
+          "outcome_classes": 3,
+          "mutants_killed": 2,
+          "mutants_total": 4,
+          "survived_first3": [
+            "`0 -> 1`",
+            "`False -> True`"
+          ],
+          "note": null
+        },
+        {
+          "qualname": "Locale.describe_multi",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "none: no inputs could be built for its signature"
+        },
+        {
+          "qualname": "Locale.day_name",
+          "cases": 1,
+          "on": "Locale()",
+          "outcome_classes": 1,
+          "mutants_killed": 1,
+          "mutants_total": 1,
+          "survived_first3": [],
+          "note": null
+        },
+        {
+          "qualname": "Locale.day_abbreviation",
+          "cases": 1,
+          "on": "Locale()",
+          "outcome_classes": 1,
+          "mutants_killed": 1,
+          "mutants_total": 1,
+          "survived_first3": [],
+          "note": null
+        },
+        {
+          "qualname": "Locale.month_name",
+          "cases": 1,
+          "on": "Locale()",
+          "outcome_classes": 1,
+          "mutants_killed": 1,
+          "mutants_total": 1,
+          "survived_first3": [],
+          "note": null
+        },
+        {
+          "qualname": "Locale.month_abbreviation",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Locale.month_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Locale.year_full",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Locale.year_abbreviation",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Locale.meridian",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Locale.ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Locale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Locale._name_to_ordinal",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Locale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Locale._format_relative",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "EnglishLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "EnglishLocale.describe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "ItalianLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "SpanishLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "FrenchBaseLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "FinnishLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "FinnishLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "KoreanLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "KoreanLocale._format_relative",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "SlavicBaseLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "GermanBaseLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "GermanBaseLocale.describe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "NorwegianLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "NewNorwegianLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "TagalogLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "ArabicLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "IcelandicLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "DanishLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "CzechLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "SlovakLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "HebrewLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "HebrewLocale.describe_multi",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "HungarianLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "EsperantoLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "ThaiLocale.year_full",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "ThaiLocale.year_abbreviation",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "ThaiLocale._format_relative",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "LaotianLocale.year_full",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "LaotianLocale.year_abbreviation",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "LaotianLocale._format_relative",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "BengaliLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "EstonianLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "CroatianLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "MalteseLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "OdiaLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "SerbianLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "LuxembourgishLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "LuxembourgishLocale.describe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "ZuluLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "TamilLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "SinhalaLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "SinhalaLocale.describe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "AmharicLocale._ordinal_number",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "AmharicLocale._format_timeframe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "AmharicLocale.describe",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        }
+      ],
+      "dropped_line": null,
+      "dropped_by_reason": {},
+      "disagreement_causes": null,
+      "coarse_groups": {},
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": [
+        "runs"
+      ],
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 55 files, 1004 KB, in 0.02 s",
+        "b": "3868170933",
+        "c": "2334438363",
+        "p": "3861970022"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__locales.py",
+      "sha256": "6de65e901cff32323e79e442d7d259a2ffb2f509a36533ed77fd68b8e908ae8a",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 20
+    },
+    {
+      "target": "arrow/locales.py::CzechLocale._format_timeframe",
+      "run_id": "T19",
+      "run_order": 21,
+      "force": "",
+      "started_at": "2026-12-02T13:27:28",
+      "outer_wall_s": 1.98,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T19.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__locales.py: 5 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "CzechLocale._format_timeframe",
+          "cases": 5,
+          "on": "CzechLocale()",
+          "outcome_classes": 2,
+          "mutants_killed": 14,
+          "mutants_total": 16,
+          "survived_first3": [
+            "`Lt -> LtE`",
+            "`0 -> 1`"
+          ],
+          "note": null
+        }
+      ],
+      "dropped_line": null,
+      "dropped_by_reason": {},
+      "disagreement_causes": null,
+      "coarse_groups": {},
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 56 files, 1016 KB, in 0.01 s",
+        "b": "2158630504",
+        "c": "3965638915",
+        "p": "3736134341"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__locales.py",
+      "sha256": "325798c2c59e1a81e5ad759513e613c0374d739d18930d6ac8a215e62f5d4e97",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 21
+    },
+    {
+      "target": "arrow/arrow.py",
+      "run_id": "T21",
+      "run_order": 22,
+      "force": "",
+      "started_at": "2026-12-02T13:27:30",
+      "outer_wall_s": 4.491,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/T21.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__arrow.py: 10 cases for 4 of 71 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "Arrow.__init__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__repr__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__str__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__format__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__hash__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__getattr__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.humanize.gather_timeframes",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a nested function"
+        },
+        {
+          "qualname": "Arrow.__add__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__radd__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__sub__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__sub__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__sub__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__rsub__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__eq__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__ne__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__gt__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__ge__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__lt__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.__le__",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "skipped: a dunder method (D6)"
+        },
+        {
+          "qualname": "Arrow.now",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "none: reads randomness or the clock; its result could match by chance (58); could not be set up (ModuleNotFoundError: No module named 'backports') (1); disagreed between runs (time readings) (1)"
+        },
+        {
+          "qualname": "Arrow.utcnow",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "none: disagreed between runs (time readings) (1)"
+        },
+        {
+          "qualname": "Arrow.fromtimestamp",
+          "cases": 2,
+          "on": null,
+          "outcome_classes": 2,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": null
+        },
+        {
+          "qualname": "Arrow.utcfromtimestamp",
+          "cases": 2,
+          "on": null,
+          "outcome_classes": 2,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": null
+        },
+        {
+          "qualname": "Arrow.fromdatetime",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "none: no inputs could be built for its signature"
+        },
+        {
+          "qualname": "Arrow.fromdate",
+          "cases": 3,
+          "on": null,
+          "outcome_classes": 3,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": null
+        },
+        {
+          "qualname": "Arrow.strptime",
+          "cases": 3,
+          "on": null,
+          "outcome_classes": 3,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": null
+        },
+        {
+          "qualname": "Arrow.fromordinal",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.range",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.span",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.floor",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.ceil",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.span_range",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.interval",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.tzinfo",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.datetime",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.naive",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.timestamp",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.int_timestamp",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.float_timestamp",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.fold",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.ambiguous",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.imaginary",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.clone",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.replace",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.shift",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.to",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.format",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.humanize",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.dehumanize",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.is_between",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.date",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.time",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.timetz",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.astimezone",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.utcoffset",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.dst",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.timetuple",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.utctimetuple",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.toordinal",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.weekday",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.isoweekday",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.isocalendar",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.isoformat",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.ctime",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.strftime",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow.for_json",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow._get_tzinfo",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow._get_datetime",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow._get_frames",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow._get_iteration_params",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        },
+        {
+          "qualname": "Arrow._is_last_day_of_month",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "not run in this call (time); run again with ::qualname"
+        }
+      ],
+      "dropped_line": "Dropped inputs: 65 reads randomness or the clock; its result could match by chance; 2 disagreed between runs (time readings (2)); 1 could not be set up (ModuleNotFoundError: No module named 'backports'); 1 no literal form: NaN inside a container.",
+      "dropped_by_reason": {
+        "reads randomness or the clock; its result could match by chance": 65,
+        "disagreed between runs": 2,
+        "could not be set up (ModuleNotFoundError: No module named 'backports')": 1,
+        "no literal form: NaN inside a container": 1
+      },
+      "disagreement_causes": "time readings (2)",
+      "coarse_groups": {
+        "low_entropy": 65,
+        "disagreed": 2,
+        "other": 1,
+        "no_literal": 1
+      },
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [
+        "Arrow.fromtimestamp: no planted bugs (the function behaves differently when recompiled on its own)",
+        "Arrow.utcfromtimestamp: no planted bugs (the function behaves differently when recompiled on its own)",
+        "Arrow.fromdate: no planted bugs (the function behaves differently when recompiled on its own)",
+        "Arrow.strptime: no planted bugs (the function behaves differently when recompiled on its own)"
+      ],
+      "budget_hit": [
+        "runs"
+      ],
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 56 files, 1017 KB, in 0.02 s",
+        "b": "125676687",
+        "c": "2983106956",
+        "p": "330252591"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__arrow.py",
+      "sha256": "6e2b7c25c84dec405e6d01d3100304f32dade50e6da178bab9d6d5f4fac4edb2",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 22
+    },
+    {
+      "target": "arrow/locales.py::CzechLocale._format_timeframe",
+      "run_id": "R1",
+      "run_order": 23,
+      "force": "",
+      "started_at": "2026-12-02T13:27:35",
+      "outer_wall_s": 1.976,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/R1.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__locales.py: 5 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "CzechLocale._format_timeframe",
+          "cases": 5,
+          "on": "CzechLocale()",
+          "outcome_classes": 2,
+          "mutants_killed": 14,
+          "mutants_total": 16,
+          "survived_first3": [
+            "`Lt -> LtE`",
+            "`0 -> 1`"
+          ],
+          "note": null
+        }
+      ],
+      "dropped_line": null,
+      "dropped_by_reason": {},
+      "disagreement_causes": null,
+      "coarse_groups": {},
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 56 files, 1015 KB, in 0.01 s",
+        "b": "1288763786",
+        "c": "4099444852",
+        "p": "1319889683"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__locales.py",
+      "sha256": "325798c2c59e1a81e5ad759513e613c0374d739d18930d6ac8a215e62f5d4e97",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 23
+    },
+    {
+      "target": "arrow/locales.py::CzechLocale._format_timeframe",
+      "run_id": "R2a",
+      "run_order": 24,
+      "force": "",
+      "started_at": "2026-12-02T13:28:57",
+      "outer_wall_s": 0.276,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/R2a.txt",
+      "status": "refused",
+      "first_line": "tests/legacyguard/test_characterize_arrow__locales.py was edited by hand or not written by characterize here; add force to overwrite it.",
+      "functions": [],
+      "dropped_line": null,
+      "dropped_by_reason": {},
+      "disagreement_causes": null,
+      "coarse_groups": {},
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": null,
+      "out_file": "tests/legacyguard/test_characterize_arrow__locales.py",
+      "sha256": "471cedf9a1af46f52c40cc77689dffe07fbb43a48662c8b8f52d94dd919d797e",
+      "characterize_json_digest_matches": false,
+      "all_files_digest_match": false,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 24
+    },
+    {
+      "target": "arrow/locales.py::CzechLocale._format_timeframe",
+      "run_id": "R2b",
+      "run_order": 25,
+      "force": "force",
+      "started_at": "2026-12-02T13:28:57",
+      "outer_wall_s": 2.087,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/R2b.txt",
+      "status": "written",
+      "first_line": "Wrote tests/legacyguard/test_characterize_arrow__locales.py: 5 cases for 1 of 1 functions; they pass under pytest",
+      "functions": [
+        {
+          "qualname": "CzechLocale._format_timeframe",
+          "cases": 5,
+          "on": "CzechLocale()",
+          "outcome_classes": 2,
+          "mutants_killed": 14,
+          "mutants_total": 16,
+          "survived_first3": [
+            "`Lt -> LtE`",
+            "`0 -> 1`"
+          ],
+          "note": null
+        }
+      ],
+      "dropped_line": null,
+      "dropped_by_reason": {},
+      "disagreement_causes": null,
+      "coarse_groups": {},
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": {
+        "sb": "sandbox-exec",
+        "folder": "clone (clonefile) of 56 files, 1015 KB, in 0.02 s",
+        "b": "2069835017",
+        "c": "1733973736",
+        "p": "3164801086"
+      },
+      "out_file": "tests/legacyguard/test_characterize_arrow__locales.py",
+      "sha256": "325798c2c59e1a81e5ad759513e613c0374d739d18930d6ac8a215e62f5d4e97",
+      "characterize_json_digest_matches": true,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 24
+    },
+    {
+      "target": "arrow/api.py::utcnow",
+      "run_id": "R3",
+      "run_order": 26,
+      "force": "",
+      "started_at": "2026-12-02T13:28:59",
+      "outer_wall_s": 0.498,
+      "overhead_s": 0.095,
+      "overrun": false,
+      "within_tolerance": false,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out/R3.txt",
+      "status": "nothing_written",
+      "first_line": "Nothing written for arrow/api.py: no cases left to write. tests/legacyguard/test_characterize_arrow__api.py was not changed.",
+      "functions": [
+        {
+          "qualname": "utcnow",
+          "cases": 0,
+          "on": null,
+          "outcome_classes": null,
+          "mutants_killed": null,
+          "mutants_total": null,
+          "survived_first3": null,
+          "note": "none: disagreed between runs (time readings) (1)"
+        }
+      ],
+      "dropped_line": "Dropped inputs: 1 disagreed between runs (time readings (1)).",
+      "dropped_by_reason": {
+        "disagreed between runs": 1
+      },
+      "disagreement_causes": "time readings (1)",
+      "coarse_groups": {
+        "disagreed": 1
+      },
+      "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+      "removed_after_pytest_count": 0,
+      "removed_first5": null,
+      "notes": [],
+      "budget_hit": null,
+      "sandbox_line": null,
+      "out_file": "tests/legacyguard/test_characterize_arrow__api.py",
+      "sha256": null,
+      "characterize_json_digest_matches": null,
+      "all_files_digest_match": true,
+      "clone_status_clean": true,
+      "status_outside": [],
+      "candidate_left": [],
+      "processes_left": [],
+      "iso_rerun": null,
+      "plan_run": 25
+    }
+  ],
+  "contingency_4_2_used": false,
+  "pass_modes": {
+    "files": {
+      "util": "tests/legacyguard/test_characterize_arrow__util.py",
+      "formatter": "tests/legacyguard/test_characterize_arrow__formatter.py",
+      "arrow": "tests/legacyguard/test_characterize_arrow__arrow.py",
+      "parser": "tests/legacyguard/test_characterize_arrow__parser.py",
+      "locales": "tests/legacyguard/test_characterize_arrow__locales.py",
+      "arrow__T15": "tests/legacyguard/test_characterize_arrow__T15.py"
+    },
+    "note_files": "T07-T14 snapshots hold byte-identical copies of blocks present in the T15 snapshot; T19 and R1 snapshots are byte-identical to the live locales file (R2b); so the T15 snapshot plus the 5 live files cover every written block (deviation 2).",
+    "mode1": [
+      {
+        "tag": "m1_util",
+        "rc": 1,
+        "summary": "24 passed in 0.49s",
+        "coverage_gate": "FAIL Required test coverage of 99% not reached. Total coverage: 41.04%",
+        "cases": 24,
+        "passed": 24,
+        "not_passed": []
+      },
+      {
+        "tag": "m1_formatter",
+        "rc": 1,
+        "summary": "6 passed in 0.44s",
+        "coverage_gate": "FAIL Required test coverage of 99% not reached. Total coverage: 42.00%",
+        "cases": 6,
+        "passed": 6,
+        "not_passed": []
+      },
+      {
+        "tag": "m1_arrow",
+        "rc": 1,
+        "summary": "10 passed in 0.49s",
+        "coverage_gate": "FAIL Required test coverage of 99% not reached. Total coverage: 41.27%",
+        "cases": 10,
+        "passed": 10,
+        "not_passed": []
+      },
+      {
+        "tag": "m1_parser",
+        "rc": 1,
+        "summary": "8 passed in 0.55s",
+        "coverage_gate": "FAIL Required test coverage of 99% not reached. Total coverage: 47.82%",
+        "cases": 8,
+        "passed": 8,
+        "not_passed": []
+      },
+      {
+        "tag": "m1_locales",
+        "rc": 1,
+        "summary": "16 passed in 0.48s",
+        "coverage_gate": "FAIL Required test coverage of 99% not reached. Total coverage: 40.90%",
+        "cases": 16,
+        "passed": 16,
+        "not_passed": []
+      },
+      {
+        "tag": "m1_arrow__T15",
+        "rc": 1,
+        "summary": "15 passed in 0.49s",
+        "coverage_gate": "FAIL Required test coverage of 99% not reached. Total coverage: 44.30%",
+        "cases": 15,
+        "passed": 15,
+        "not_passed": []
+      }
+    ],
+    "mode2": [
+      {
+        "tag": "m2_util",
+        "rc": 0,
+        "summary": "24 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 24,
+        "passed": 24,
+        "not_passed": []
+      },
+      {
+        "tag": "m2_formatter",
+        "rc": 0,
+        "summary": "6 passed in 0.02s",
+        "coverage_gate": null,
+        "cases": 6,
+        "passed": 6,
+        "not_passed": []
+      },
+      {
+        "tag": "m2_arrow",
+        "rc": 0,
+        "summary": "10 passed in 0.06s",
+        "coverage_gate": null,
+        "cases": 10,
+        "passed": 10,
+        "not_passed": []
+      },
+      {
+        "tag": "m2_parser",
+        "rc": 0,
+        "summary": "8 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 8,
+        "passed": 8,
+        "not_passed": []
+      },
+      {
+        "tag": "m2_locales",
+        "rc": 0,
+        "summary": "16 passed in 0.04s",
+        "coverage_gate": null,
+        "cases": 16,
+        "passed": 16,
+        "not_passed": []
+      },
+      {
+        "tag": "m2_arrow__T15",
+        "rc": 0,
+        "summary": "15 passed in 0.04s",
+        "coverage_gate": null,
+        "cases": 15,
+        "passed": 15,
+        "not_passed": []
+      }
+    ],
+    "mode3": {
+      "tag": "m3_whole",
+      "rc": 0,
+      "summary": "1927 passed, 1 warning in 15.42s",
+      "coverage_gate": "Required test coverage of 99% reached. Total coverage: 99.93%",
+      "cases": 1927,
+      "passed": 1927,
+      "not_passed": []
+    },
+    "mode4": [
+      {
+        "tag": "m4_util",
+        "rc": 0,
+        "summary": "24 passed in 0.04s",
+        "coverage_gate": null,
+        "cases": 24,
+        "passed": 24,
+        "not_passed": []
+      },
+      {
+        "tag": "m4_formatter",
+        "rc": 0,
+        "summary": "6 passed in 0.02s",
+        "coverage_gate": null,
+        "cases": 6,
+        "passed": 6,
+        "not_passed": []
+      },
+      {
+        "tag": "m4_arrow",
+        "rc": 0,
+        "summary": "10 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 10,
+        "passed": 10,
+        "not_passed": []
+      },
+      {
+        "tag": "m4_parser",
+        "rc": 0,
+        "summary": "8 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 8,
+        "passed": 8,
+        "not_passed": []
+      },
+      {
+        "tag": "m4_locales",
+        "rc": 0,
+        "summary": "16 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 16,
+        "passed": 16,
+        "not_passed": []
+      },
+      {
+        "tag": "m4_arrow__T15",
+        "rc": 0,
+        "summary": "15 passed in 0.04s",
+        "coverage_gate": null,
+        "cases": 15,
+        "passed": 15,
+        "not_passed": []
+      }
+    ],
+    "mode5": [
+      {
+        "tag": "m5_util",
+        "rc": 0,
+        "summary": "24 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 24,
+        "passed": 24,
+        "not_passed": []
+      },
+      {
+        "tag": "m5_formatter",
+        "rc": 0,
+        "summary": "6 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 6,
+        "passed": 6,
+        "not_passed": []
+      },
+      {
+        "tag": "m5_arrow",
+        "rc": 0,
+        "summary": "10 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 10,
+        "passed": 10,
+        "not_passed": []
+      },
+      {
+        "tag": "m5_parser",
+        "rc": 0,
+        "summary": "8 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 8,
+        "passed": 8,
+        "not_passed": []
+      },
+      {
+        "tag": "m5_locales",
+        "rc": 0,
+        "summary": "16 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 16,
+        "passed": 16,
+        "not_passed": []
+      },
+      {
+        "tag": "m5_arrow__T15",
+        "rc": 0,
+        "summary": "15 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 15,
+        "passed": 15,
+        "not_passed": []
+      }
+    ],
+    "randomly": "not relevant: pytest-randomly not installed"
+  },
+  "stability": {
+    "runs": [
+      {
+        "tag": "S0_util",
+        "rc": 0,
+        "summary": "24 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 24,
+        "passed": 24,
+        "not_passed": [],
+        "run": "S0",
+        "hashseed": "random",
+        "tz": "unset"
+      },
+      {
+        "tag": "S0_formatter",
+        "rc": 0,
+        "summary": "6 passed in 0.02s",
+        "coverage_gate": null,
+        "cases": 6,
+        "passed": 6,
+        "not_passed": [],
+        "run": "S0",
+        "hashseed": "random",
+        "tz": "unset"
+      },
+      {
+        "tag": "S0_arrow",
+        "rc": 0,
+        "summary": "10 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 10,
+        "passed": 10,
+        "not_passed": [],
+        "run": "S0",
+        "hashseed": "random",
+        "tz": "unset"
+      },
+      {
+        "tag": "S0_parser",
+        "rc": 0,
+        "summary": "8 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 8,
+        "passed": 8,
+        "not_passed": [],
+        "run": "S0",
+        "hashseed": "random",
+        "tz": "unset"
+      },
+      {
+        "tag": "S0_locales",
+        "rc": 0,
+        "summary": "16 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 16,
+        "passed": 16,
+        "not_passed": [],
+        "run": "S0",
+        "hashseed": "random",
+        "tz": "unset"
+      },
+      {
+        "tag": "S0_arrow__T15",
+        "rc": 0,
+        "summary": "15 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 15,
+        "passed": 15,
+        "not_passed": [],
+        "run": "S0",
+        "hashseed": "random",
+        "tz": "unset"
+      },
+      {
+        "tag": "S1_util",
+        "rc": 0,
+        "summary": "24 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 24,
+        "passed": 24,
+        "not_passed": [],
+        "run": "S1",
+        "hashseed": "0",
+        "tz": "UTC"
+      },
+      {
+        "tag": "S1_formatter",
+        "rc": 0,
+        "summary": "6 passed in 0.02s",
+        "coverage_gate": null,
+        "cases": 6,
+        "passed": 6,
+        "not_passed": [],
+        "run": "S1",
+        "hashseed": "0",
+        "tz": "UTC"
+      },
+      {
+        "tag": "S1_arrow",
+        "rc": 0,
+        "summary": "10 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 10,
+        "passed": 10,
+        "not_passed": [],
+        "run": "S1",
+        "hashseed": "0",
+        "tz": "UTC"
+      },
+      {
+        "tag": "S1_parser",
+        "rc": 0,
+        "summary": "8 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 8,
+        "passed": 8,
+        "not_passed": [],
+        "run": "S1",
+        "hashseed": "0",
+        "tz": "UTC"
+      },
+      {
+        "tag": "S1_locales",
+        "rc": 0,
+        "summary": "16 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 16,
+        "passed": 16,
+        "not_passed": [],
+        "run": "S1",
+        "hashseed": "0",
+        "tz": "UTC"
+      },
+      {
+        "tag": "S1_arrow__T15",
+        "rc": 0,
+        "summary": "15 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 15,
+        "passed": 15,
+        "not_passed": [],
+        "run": "S1",
+        "hashseed": "0",
+        "tz": "UTC"
+      },
+      {
+        "tag": "S2_util",
+        "rc": 0,
+        "summary": "24 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 24,
+        "passed": 24,
+        "not_passed": [],
+        "run": "S2",
+        "hashseed": "1",
+        "tz": "America/Los_Angeles"
+      },
+      {
+        "tag": "S2_formatter",
+        "rc": 0,
+        "summary": "6 passed in 0.02s",
+        "coverage_gate": null,
+        "cases": 6,
+        "passed": 6,
+        "not_passed": [],
+        "run": "S2",
+        "hashseed": "1",
+        "tz": "America/Los_Angeles"
+      },
+      {
+        "tag": "S2_arrow",
+        "rc": 0,
+        "summary": "10 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 10,
+        "passed": 10,
+        "not_passed": [],
+        "run": "S2",
+        "hashseed": "1",
+        "tz": "America/Los_Angeles"
+      },
+      {
+        "tag": "S2_parser",
+        "rc": 0,
+        "summary": "8 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 8,
+        "passed": 8,
+        "not_passed": [],
+        "run": "S2",
+        "hashseed": "1",
+        "tz": "America/Los_Angeles"
+      },
+      {
+        "tag": "S2_locales",
+        "rc": 0,
+        "summary": "16 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 16,
+        "passed": 16,
+        "not_passed": [],
+        "run": "S2",
+        "hashseed": "1",
+        "tz": "America/Los_Angeles"
+      },
+      {
+        "tag": "S2_arrow__T15",
+        "rc": 0,
+        "summary": "15 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 15,
+        "passed": 15,
+        "not_passed": [],
+        "run": "S2",
+        "hashseed": "1",
+        "tz": "America/Los_Angeles"
+      },
+      {
+        "tag": "S3_util",
+        "rc": 0,
+        "summary": "24 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 24,
+        "passed": 24,
+        "not_passed": [],
+        "run": "S3",
+        "hashseed": "4294967295",
+        "tz": "Asia/Kolkata"
+      },
+      {
+        "tag": "S3_formatter",
+        "rc": 0,
+        "summary": "6 passed in 0.02s",
+        "coverage_gate": null,
+        "cases": 6,
+        "passed": 6,
+        "not_passed": [],
+        "run": "S3",
+        "hashseed": "4294967295",
+        "tz": "Asia/Kolkata"
+      },
+      {
+        "tag": "S3_arrow",
+        "rc": 0,
+        "summary": "10 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 10,
+        "passed": 10,
+        "not_passed": [],
+        "run": "S3",
+        "hashseed": "4294967295",
+        "tz": "Asia/Kolkata"
+      },
+      {
+        "tag": "S3_parser",
+        "rc": 0,
+        "summary": "8 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 8,
+        "passed": 8,
+        "not_passed": [],
+        "run": "S3",
+        "hashseed": "4294967295",
+        "tz": "Asia/Kolkata"
+      },
+      {
+        "tag": "S3_locales",
+        "rc": 0,
+        "summary": "16 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 16,
+        "passed": 16,
+        "not_passed": [],
+        "run": "S3",
+        "hashseed": "4294967295",
+        "tz": "Asia/Kolkata"
+      },
+      {
+        "tag": "S3_arrow__T15",
+        "rc": 0,
+        "summary": "15 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 15,
+        "passed": 15,
+        "not_passed": [],
+        "run": "S3",
+        "hashseed": "4294967295",
+        "tz": "Asia/Kolkata"
+      },
+      {
+        "tag": "S4_util",
+        "rc": 0,
+        "summary": "24 passed in 0.04s",
+        "coverage_gate": null,
+        "cases": 24,
+        "passed": 24,
+        "not_passed": [],
+        "run": "S4",
+        "hashseed": "12345",
+        "tz": "Australia/Lord_Howe"
+      },
+      {
+        "tag": "S4_formatter",
+        "rc": 0,
+        "summary": "6 passed in 0.02s",
+        "coverage_gate": null,
+        "cases": 6,
+        "passed": 6,
+        "not_passed": [],
+        "run": "S4",
+        "hashseed": "12345",
+        "tz": "Australia/Lord_Howe"
+      },
+      {
+        "tag": "S4_arrow",
+        "rc": 0,
+        "summary": "10 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 10,
+        "passed": 10,
+        "not_passed": [],
+        "run": "S4",
+        "hashseed": "12345",
+        "tz": "Australia/Lord_Howe"
+      },
+      {
+        "tag": "S4_parser",
+        "rc": 0,
+        "summary": "8 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 8,
+        "passed": 8,
+        "not_passed": [],
+        "run": "S4",
+        "hashseed": "12345",
+        "tz": "Australia/Lord_Howe"
+      },
+      {
+        "tag": "S4_locales",
+        "rc": 0,
+        "summary": "16 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 16,
+        "passed": 16,
+        "not_passed": [],
+        "run": "S4",
+        "hashseed": "12345",
+        "tz": "Australia/Lord_Howe"
+      },
+      {
+        "tag": "S4_arrow__T15",
+        "rc": 0,
+        "summary": "15 passed in 0.03s",
+        "coverage_gate": null,
+        "cases": 15,
+        "passed": 15,
+        "not_passed": [],
+        "run": "S4",
+        "hashseed": "12345",
+        "tz": "Australia/Lord_Howe"
+      }
+    ],
+    "unstable_cases": [],
+    "another_day_D4": "pending"
+  },
+  "hand_bugs": [
+    {
+      "bug": "B1",
+      "file": "arrow/util.py",
+      "slice": [
+        "def normalize_timestamp",
+        "def iso_to_gregorian"
+      ],
+      "old": "timestamp > MAX_TIMESTAMP",
+      "new": "timestamp >= MAX_TIMESTAMP",
+      "test_snapshot": "T02",
+      "function": "normalize_timestamp",
+      "matches_in_slice": 1,
+      "ast_parse": "ok",
+      "placed_removed": true,
+      "pytest_rc": 0,
+      "pytest_tail": "24 passed in 0.03s",
+      "own_cases": 6,
+      "own_failed": [],
+      "other_cases": 18,
+      "other_failed": [],
+      "outcome": "survived",
+      "reference_rc": 0,
+      "reference_tail": "1863 passed, 1 warning in 3.10s",
+      "reverted_clean": true,
+      "leftover_placed": []
+    },
+    {
+      "bug": "B2",
+      "file": "arrow/util.py",
+      "slice": [
+        "def normalize_timestamp",
+        "def iso_to_gregorian"
+      ],
+      "old": "timestamp /= 1000\n",
+      "new": "timestamp /= 1001\n",
+      "test_snapshot": "T02",
+      "function": "normalize_timestamp",
+      "matches_in_slice": 1,
+      "ast_parse": "ok",
+      "placed_removed": true,
+      "pytest_rc": 1,
+      "pytest_tail": "1 failed, 23 passed in 0.04s",
+      "own_cases": 6,
+      "own_failed": [
+        {
+          "name": "test_normalize_timestamp_returns[c0]",
+          "result": "failure",
+          "msg": "assert 1589571543.6503496 == 1591161115.194"
+        }
+      ],
+      "other_cases": 18,
+      "other_failed": [],
+      "outcome": "killed",
+      "reference_rc": 1,
+      "reference_tail": "3 failed, 1860 passed, 1 warning in 2.83s",
+      "reverted_clean": true,
+      "leftover_placed": []
+    },
+    {
+      "bug": "B3",
+      "file": "arrow/locales.py",
+      "slice": [
+        "class CzechLocale",
+        "class SlovakLocale"
+      ],
+      "old": "2 <= abs_delta % 10 <= 4",
+      "new": "2 <= abs_delta % 10 <= 3",
+      "test_snapshot": "T19",
+      "function": "CzechLocale._format_timeframe",
+      "matches_in_slice": 1,
+      "ast_parse": "ok",
+      "placed_removed": true,
+      "pytest_rc": 0,
+      "pytest_tail": "16 passed in 0.03s",
+      "own_cases": 5,
+      "own_failed": [],
+      "other_cases": 11,
+      "other_failed": [],
+      "outcome": "survived",
+      "reference_rc": 0,
+      "reference_tail": "1863 passed, 1 warning in 2.98s",
+      "reverted_clean": true,
+      "leftover_placed": []
+    },
+    {
+      "bug": "B4",
+      "file": "arrow/parser.py",
+      "slice": [
+        "def parse_iso",
+        "def parse("
+      ],
+      "old": "tz_format = \"ZZ\"",
+      "new": "tz_format = \"Z\"",
+      "test_snapshot": "T16",
+      "function": "DateTimeParser.parse_iso",
+      "matches_in_slice": 1,
+      "ast_parse": "ok",
+      "placed_removed": true,
+      "pytest_rc": 1,
+      "pytest_tail": "1 failed, 4 passed in 0.04s",
+      "own_cases": 5,
+      "own_failed": [
+        {
+          "name": "test_DateTimeParser__parse_iso_returns[c1]",
+          "result": "failure",
+          "msg": "arrow.parser.ParserError: Could not match input '2013-02-03T04:05+01:00' to any of the following formats: YYYY-MM-DDTHH:mmZ, YYYY-M-DDTHH:mmZ, YYYY-M-DTHH:mmZ, YYYY/MM/DDTHH:mmZ, YYYY/M/DDTHH:mmZ, YYYY/M/DTHH:mmZ, YYYY.MM.DDTHH:mmZ, YYYY.M.DDTHH:mmZ, YYYY.M.DTHH:mmZ, YYYYMMDDTHH:mmZ, YYYY-DDDDTHH:mm"
+        }
+      ],
+      "other_cases": 0,
+      "other_failed": [],
+      "outcome": "killed",
+      "reference_rc": 1,
+      "reference_tail": "10 failed, 1853 passed, 1 warning in 3.70s",
+      "reverted_clean": true,
+      "leftover_placed": []
+    },
+    {
+      "bug": "B5",
+      "file": "arrow/arrow.py",
+      "slice": [
+        "def humanize",
+        "def dehumanize"
+      ],
+      "old": "if diff < 10:",
+      "new": "if diff < 11:",
+      "test_snapshot": "T07",
+      "function": "Arrow.humanize",
+      "matches_in_slice": 1,
+      "ast_parse": "ok",
+      "placed_removed": true,
+      "pytest_rc": 0,
+      "pytest_tail": "1 passed in 0.02s",
+      "own_cases": 1,
+      "own_failed": [],
+      "other_cases": 0,
+      "other_failed": [],
+      "outcome": "survived",
+      "reference_rc": 1,
+      "reference_tail": "1 failed, 1862 passed, 1 warning in 4.96s",
+      "reverted_clean": true,
+      "leftover_placed": []
+    },
+    {
+      "bug": "B6",
+      "file": "arrow/formatter.py",
+      "slice": [
+        "def _format_token",
+        null
+      ],
+      "old": "f\"{dt.month:02d}\"",
+      "new": "f\"{dt.month}\"",
+      "test_snapshot": "T03",
+      "function": "DateTimeFormatter._format_token",
+      "matches_in_slice": 1,
+      "ast_parse": "ok",
+      "placed_removed": true,
+      "pytest_rc": 0,
+      "pytest_tail": "4 passed in 0.01s",
+      "own_cases": 4,
+      "own_failed": [],
+      "other_cases": 0,
+      "other_failed": [],
+      "outcome": "survived",
+      "reference_rc": 1,
+      "reference_tail": "4 failed, 1859 passed, 1 warning in 3.65s",
+      "reverted_clean": true,
+      "leftover_placed": []
+    },
+    {
+      "bug": "B7",
+      "file": "arrow/arrow.py",
+      "slice": [
+        "def fromtimestamp",
+        "def utcfromtimestamp"
+      ],
+      "old": "dt_datetime.now().astimezone().tzinfo",
+      "new": "timezone.utc",
+      "test_snapshot": "T08",
+      "function": "Arrow.fromtimestamp",
+      "matches_in_slice": 1,
+      "ast_parse": "ok",
+      "placed_removed": true,
+      "pytest_rc": 0,
+      "pytest_tail": "3 passed in 0.02s",
+      "own_cases": 2,
+      "own_failed": [],
+      "other_cases": 1,
+      "other_failed": [],
+      "outcome": "survived",
+      "reference_rc": 1,
+      "reference_tail": "1 failed, 1862 passed, 1 warning in 3.12s",
+      "reverted_clean": true,
+      "leftover_placed": []
+    },
+    {
+      "bug": "B8",
+      "file": "arrow/arrow.py",
+      "slice": [
+        "def to(",
+        "def format("
+      ],
+      "old": "dt = self._datetime.astimezone(tz)",
+      "new": "dt = self._datetime",
+      "test_snapshot": "T15",
+      "function": "Arrow.to",
+      "matches_in_slice": 1,
+      "ast_parse": "ok",
+      "placed_removed": true,
+      "pytest_rc": 0,
+      "pytest_tail": "15 passed in 0.03s",
+      "own_cases": 3,
+      "own_failed": [],
+      "other_cases": 12,
+      "other_failed": [],
+      "outcome": "survived",
+      "reference_rc": 1,
+      "reference_tail": "5 failed, 1858 passed, 1 warning in 3.09s",
+      "reverted_clean": true,
+      "leftover_placed": []
+    }
+  ],
+  "harvest_arm": {
+    "index": {
+      "started_at": "2026-12-02T13:31:26",
+      "outer_wall_s": 30.95,
+      "returncode": 0,
+      "killed_at_120s": false,
+      "killed_pids": [],
+      "stdout": [
+        "Indexed: 21 files, 0 parsed, 0 removed.",
+        "Routes: 0 from decorators.",
+        "Contract items: {'http': 0, 'db': 0, 'messages': 0}.",
+        "Test map: 0 test-function pairs; suite status: ok."
+      ]
+    },
+    "index_side_effects": [
+      " M junit.xml",
+      "!! .coverage",
+      "!! .legacyguard/",
+      "!! coverage.xml"
+    ],
+    "overhead": {
+      "walls": [
+        0.093,
+        0.094,
+        0.103
+      ],
+      "overhead_s": 0.094
+    },
+    "runs": [
+      {
+        "target": "arrow/util.py",
+        "run_id": "T01",
+        "run_order": 1,
+        "force": "",
+        "started_at": "2026-12-02T13:32:19",
+        "outer_wall_s": 3.53,
+        "overhead_s": 0.094,
+        "overrun": false,
+        "within_tolerance": false,
+        "killed_at_120s": false,
+        "killed_pids": [],
+        "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out-harvest/T01.txt",
+        "status": "written",
+        "first_line": "Wrote tests/legacyguard/test_characterize_arrow__util.py: 26 cases for 6 of 6 functions; they pass under pytest",
+        "functions": [
+          {
+            "qualname": "next_weekday",
+            "cases": 2,
+            "on": null,
+            "outcome_classes": 2,
+            "mutants_killed": null,
+            "mutants_total": null,
+            "survived_first3": null,
+            "note": null
+          },
+          {
+            "qualname": "is_timestamp",
+            "cases": 3,
+            "on": null,
+            "outcome_classes": 2,
+            "mutants_killed": 7,
+            "mutants_total": 9,
+            "survived_first3": [
+              "`returns None`",
+              "`False -> True`"
+            ],
+            "note": null
+          },
+          {
+            "qualname": "validate_ordinal",
+            "cases": 4,
+            "on": null,
+            "outcome_classes": 3,
+            "mutants_killed": 5,
+            "mutants_total": 5,
+            "survived_first3": [],
+            "note": null
+          },
+          {
+            "qualname": "normalize_timestamp",
+            "cases": 8,
+            "on": null,
+            "outcome_classes": 6,
+            "mutants_killed": 3,
+            "mutants_total": 6,
+            "survived_first3": [
+              "`Gt -> GtE`",
+              "`Lt -> LtE`",
+              "`Lt -> LtE`"
+            ],
+            "note": null
+          },
+          {
+            "qualname": "iso_to_gregorian",
+            "cases": 4,
+            "on": null,
+            "outcome_classes": 2,
+            "mutants_killed": 15,
+            "mutants_total": 16,
+            "survived_first3": [
+              "`7 -> 8`"
+            ],
+            "note": null
+          },
+          {
+            "qualname": "validate_bounds",
+            "cases": 5,
+            "on": null,
+            "outcome_classes": 2,
+            "mutants_killed": 16,
+            "mutants_total": 16,
+            "survived_first3": [],
+            "note": null
+          }
+        ],
+        "dropped_line": "Dropped inputs: 4 no literal form: an object recorded from a test (pickled); 3 disagreed between runs (time readings (3)); 1 no literal form: NaN inside a container.",
+        "dropped_by_reason": {
+          "no literal form: an object recorded from a test (pickled)": 4,
+          "disagreed between runs": 3,
+          "no literal form: NaN inside a container": 1
+        },
+        "disagreement_causes": "time readings (3)",
+        "coarse_groups": {
+          "no_literal": 5,
+          "disagreed": 3
+        },
+        "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+        "removed_after_pytest_count": 0,
+        "removed_first5": null,
+        "notes": [],
+        "budget_hit": null,
+        "sandbox_line": {
+          "sb": "sandbox-exec",
+          "folder": "clone (clonefile) of 51 files, 960 KB, in 0.02 s",
+          "b": "4225270305",
+          "c": "1338679033",
+          "p": "1289346401"
+        },
+        "out_file": "tests/legacyguard/test_characterize_arrow__util.py",
+        "sha256": "03bd8cddaf840088055309ceb23150d8de0250a5f0241bd802f0cd8b34158a45",
+        "characterize_json_digest_matches": true,
+        "all_files_digest_match": true,
+        "clone_status_clean": true,
+        "status_outside": [],
+        "candidate_left": [],
+        "processes_left": [],
+        "iso_rerun": null
+      },
+      {
+        "target": "arrow/arrow.py::Arrow.humanize",
+        "run_id": "T07",
+        "run_order": 2,
+        "force": "",
+        "started_at": "2026-12-02T13:32:22",
+        "outer_wall_s": 1.798,
+        "overhead_s": 0.094,
+        "overrun": false,
+        "within_tolerance": false,
+        "killed_at_120s": false,
+        "killed_pids": [],
+        "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out-harvest/T07.txt",
+        "status": "written",
+        "first_line": "Wrote tests/legacyguard/test_characterize_arrow__arrow.py: 1 cases for 1 of 1 functions; they pass under pytest",
+        "functions": [
+          {
+            "qualname": "Arrow.humanize",
+            "cases": 1,
+            "on": "Arrow(2013, 2, 2)",
+            "outcome_classes": 1,
+            "mutants_killed": 0,
+            "mutants_total": 16,
+            "survived_first3": [
+              "`False -> True`",
+              "`string 'auto' -> 'XXautoXX'`",
+              "`Sub -> Add`"
+            ],
+            "note": null
+          }
+        ],
+        "dropped_line": "Dropped inputs: 40 no literal form: an object recorded from a test (pickled self); 3 disagreed between runs (unclassified values (3)).",
+        "dropped_by_reason": {
+          "no literal form: an object recorded from a test (pickled self)": 40,
+          "disagreed between runs": 3
+        },
+        "disagreement_causes": "unclassified values (3)",
+        "coarse_groups": {
+          "no_literal": 40,
+          "disagreed": 3
+        },
+        "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+        "removed_after_pytest_count": 0,
+        "removed_first5": null,
+        "notes": [],
+        "budget_hit": null,
+        "sandbox_line": {
+          "sb": "sandbox-exec",
+          "folder": "clone (clonefile) of 52 files, 973 KB, in 0.01 s",
+          "b": "3149401216",
+          "c": "4086536588",
+          "p": "2947668620"
+        },
+        "out_file": "tests/legacyguard/test_characterize_arrow__arrow.py",
+        "sha256": "2a1d82225086a8494eb01f320cd2ca29d83d24ff43489aef8541db38e5461025",
+        "characterize_json_digest_matches": true,
+        "all_files_digest_match": true,
+        "clone_status_clean": true,
+        "status_outside": [],
+        "candidate_left": [],
+        "processes_left": [],
+        "iso_rerun": null
+      },
+      {
+        "target": "arrow/arrow.py::Arrow.shift",
+        "run_id": "T09",
+        "run_order": 3,
+        "force": "",
+        "started_at": "2026-12-02T13:32:24",
+        "outer_wall_s": 1.652,
+        "overhead_s": 0.094,
+        "overrun": false,
+        "within_tolerance": false,
+        "killed_at_120s": false,
+        "killed_pids": [],
+        "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out-harvest/T09.txt",
+        "status": "written",
+        "first_line": "Wrote tests/legacyguard/test_characterize_arrow__arrow.py: 1 cases for 1 of 1 functions; they pass under pytest",
+        "functions": [
+          {
+            "qualname": "Arrow.shift",
+            "cases": 1,
+            "on": "Arrow(2013, 2, 2)",
+            "outcome_classes": 1,
+            "mutants_killed": 2,
+            "mutants_total": 16,
+            "survived_first3": [
+              "`True -> False`",
+              "`string 'weeks' -> 'XXweeksXX'`",
+              "`Or -> And`"
+            ],
+            "note": null
+          }
+        ],
+        "dropped_line": "Dropped inputs: 40 no literal form: an object recorded from a test (pickled self).",
+        "dropped_by_reason": {
+          "no literal form: an object recorded from a test (pickled self)": 40
+        },
+        "disagreement_causes": null,
+        "coarse_groups": {
+          "no_literal": 40
+        },
+        "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+        "removed_after_pytest_count": 0,
+        "removed_first5": null,
+        "notes": [],
+        "budget_hit": null,
+        "sandbox_line": {
+          "sb": "sandbox-exec",
+          "folder": "clone (clonefile) of 53 files, 979 KB, in 0.01 s",
+          "b": "2656609099",
+          "c": "2545599769",
+          "p": "4086538829"
+        },
+        "out_file": "tests/legacyguard/test_characterize_arrow__arrow.py",
+        "sha256": "402bd8f3846c2a59b749407a9aefd2b1c4f1069bfa022ce1697ebad59d655322",
+        "characterize_json_digest_matches": true,
+        "all_files_digest_match": true,
+        "clone_status_clean": true,
+        "status_outside": [],
+        "candidate_left": [],
+        "processes_left": [],
+        "iso_rerun": null
+      },
+      {
+        "target": "arrow/arrow.py::Arrow.dehumanize",
+        "run_id": "T14",
+        "run_order": 4,
+        "force": "",
+        "started_at": "2026-12-02T13:32:26",
+        "outer_wall_s": 1.698,
+        "overhead_s": 0.094,
+        "overrun": false,
+        "within_tolerance": false,
+        "killed_at_120s": false,
+        "killed_pids": [],
+        "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out-harvest/T14.txt",
+        "status": "written",
+        "first_line": "Wrote tests/legacyguard/test_characterize_arrow__arrow.py: 3 cases for 1 of 1 functions; they pass under pytest",
+        "functions": [
+          {
+            "qualname": "Arrow.dehumanize",
+            "cases": 3,
+            "on": "Arrow(2013, 2, 2)",
+            "outcome_classes": 2,
+            "mutants_killed": 12,
+            "mutants_total": 16,
+            "survived_first3": [
+              "`regex QC: '\\\\d+' -> '\\\\d*'`",
+              "`string 'en_us' -> 'EN_US'`",
+              "`not removed`"
+            ],
+            "note": null
+          }
+        ],
+        "dropped_line": "Dropped inputs: 40 no literal form: an object recorded from a test (pickled self).",
+        "dropped_by_reason": {
+          "no literal form: an object recorded from a test (pickled self)": 40
+        },
+        "disagreement_causes": null,
+        "coarse_groups": {
+          "no_literal": 40
+        },
+        "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+        "removed_after_pytest_count": 0,
+        "removed_first5": null,
+        "notes": [],
+        "budget_hit": null,
+        "sandbox_line": {
+          "sb": "sandbox-exec",
+          "folder": "clone (clonefile) of 53 files, 979 KB, in 0.01 s",
+          "b": "106265761",
+          "c": "4204780216",
+          "p": "2974959010"
+        },
+        "out_file": "tests/legacyguard/test_characterize_arrow__arrow.py",
+        "sha256": "7c2650b1a259cea922c8844915c5a6a0d8c0814e639e9e2b8fa00ea12de3b5f2",
+        "characterize_json_digest_matches": true,
+        "all_files_digest_match": true,
+        "clone_status_clean": true,
+        "status_outside": [],
+        "candidate_left": [],
+        "processes_left": [],
+        "iso_rerun": null
+      },
+      {
+        "target": "arrow/parser.py::DateTimeParser.parse_iso",
+        "run_id": "T16",
+        "run_order": 5,
+        "force": "",
+        "started_at": "2026-12-02T13:32:28",
+        "outer_wall_s": 1.739,
+        "overhead_s": 0.094,
+        "overrun": false,
+        "within_tolerance": false,
+        "killed_at_120s": false,
+        "killed_pids": [],
+        "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out-harvest/T16.txt",
+        "status": "written",
+        "first_line": "Wrote tests/legacyguard/test_characterize_arrow__parser.py: 3 cases for 1 of 1 functions; they pass under pytest",
+        "functions": [
+          {
+            "qualname": "DateTimeParser.parse_iso",
+            "cases": 3,
+            "on": "DateTimeParser('fr')",
+            "outcome_classes": 2,
+            "mutants_killed": 7,
+            "mutants_total": 16,
+            "survived_first3": [
+              "`False -> True`",
+              "`string ' ' -> 'XX XX'`",
+              "`string ' ' -> ''`"
+            ],
+            "note": null
+          }
+        ],
+        "dropped_line": "Dropped inputs: 40 no literal form: an object recorded from a test (pickled self).",
+        "dropped_by_reason": {
+          "no literal form: an object recorded from a test (pickled self)": 40
+        },
+        "disagreement_causes": null,
+        "coarse_groups": {
+          "no_literal": 40
+        },
+        "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+        "removed_after_pytest_count": 0,
+        "removed_first5": null,
+        "notes": [],
+        "budget_hit": null,
+        "sandbox_line": {
+          "sb": "sandbox-exec",
+          "folder": "clone (clonefile) of 53 files, 981 KB, in 0.02 s",
+          "b": "1073848488",
+          "c": "2447495528",
+          "p": "575376996"
+        },
+        "out_file": "tests/legacyguard/test_characterize_arrow__parser.py",
+        "sha256": "71cf24c7eb1efac94793c2dbcf254e8d787a09732b0a0a470e5e9d3988db2fb4",
+        "characterize_json_digest_matches": true,
+        "all_files_digest_match": true,
+        "clone_status_clean": true,
+        "status_outside": [],
+        "candidate_left": [],
+        "processes_left": [],
+        "iso_rerun": null
+      },
+      {
+        "target": "arrow/locales.py::CzechLocale._format_timeframe",
+        "run_id": "T19",
+        "run_order": 6,
+        "force": "",
+        "started_at": "2026-12-02T13:32:29",
+        "outer_wall_s": 1.904,
+        "overhead_s": 0.094,
+        "overrun": false,
+        "within_tolerance": false,
+        "killed_at_120s": false,
+        "killed_pids": [],
+        "stdout_path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/out-harvest/T19.txt",
+        "status": "written",
+        "first_line": "Wrote tests/legacyguard/test_characterize_arrow__locales.py: 4 cases for 1 of 1 functions; they pass under pytest",
+        "functions": [
+          {
+            "qualname": "CzechLocale._format_timeframe",
+            "cases": 4,
+            "on": "CzechLocale()",
+            "outcome_classes": 2,
+            "mutants_killed": 11,
+            "mutants_total": 16,
+            "survived_first3": [
+              "`Lt -> LtE`",
+              "`string 'past' -> 'XXpastXX'`",
+              "`0 -> 1`"
+            ],
+            "note": null
+          }
+        ],
+        "dropped_line": "Dropped inputs: 40 no literal form: an object recorded from a test (pickled self).",
+        "dropped_by_reason": {
+          "no literal form: an object recorded from a test (pickled self)": 40
+        },
+        "disagreement_causes": null,
+        "coarse_groups": {
+          "no_literal": 40
+        },
+        "disagreement_split_per_input": "unchecked (not printed, plan 7)",
+        "removed_after_pytest_count": 0,
+        "removed_first5": null,
+        "notes": [],
+        "budget_hit": null,
+        "sandbox_line": {
+          "sb": "sandbox-exec",
+          "folder": "clone (clonefile) of 54 files, 988 KB, in 0.02 s",
+          "b": "4098044898",
+          "c": "3892821922",
+          "p": "2555986187"
+        },
+        "out_file": "tests/legacyguard/test_characterize_arrow__locales.py",
+        "sha256": "79025ea769189f578843dd999680efa916ff16f13e050d796d7f1203b5c5f0b9",
+        "characterize_json_digest_matches": true,
+        "all_files_digest_match": true,
+        "clone_status_clean": true,
+        "status_outside": [],
+        "candidate_left": [],
+        "processes_left": [],
+        "iso_rerun": null
+      }
+    ],
+    "extra_mode2": [
+      "tests/legacyguard/test_characterize_arrow__arrow.py: 5 passed in 0.02s",
+      "tests/legacyguard/test_characterize_arrow__locales.py: 4 passed in 0.01s",
+      "tests/legacyguard/test_characterize_arrow__parser.py: 3 passed in 0.01s",
+      "tests/legacyguard/test_characterize_arrow__util.py: 26 passed in 0.03s"
+    ]
+  },
+  "d3_pre_snapshot": {
+    "path": "/private/tmp/claude-501/lg-validation/realcheck-7-7/snap/D3-pre",
+    "sha256": [
+      "9e4130f573950f0d7f722df71900551a8bc40383bb0b497348c6791b372ab3a7  /private/tmp/claude-501/lg-validation/realcheck-7-7/snap/D3-pre/characterize.json",
+      "325798c2c59e1a81e5ad759513e613c0374d739d18930d6ac8a215e62f5d4e97  /private/tmp/claude-501/lg-validation/realcheck-7-7/snap/D3-pre/test_characterize_arrow__locales.py"
+    ]
+  },
+  "guard_venvs_before_D3": [
+    "Wed Dec  2 13:41:24 CST 2026",
+    "1793941867 Nov  5 23:11:07 2026 /Users/sumit/.cache/legacyguard/venv",
+    "1793941834 Nov  5 23:10:34 2026 /Users/sumit/.cache/legacyguard/venv/bin/python",
+    "1793941834 Nov  5 23:10:34 2026 /Users/sumit/.cache/legacyguard/venv/pyvenv.cfg",
+    "1793942179 Nov  5 23:16:19 2026 /Users/sumit/.claude/plugins/data/legacyguard-inline/venv",
+    "1793942175 Nov  5 23:16:15 2026 /Users/sumit/.claude/plugins/data/legacyguard-inline/venv/bin/python",
+    "1793942175 Nov  5 23:16:15 2026 /Users/sumit/.claude/plugins/data/legacyguard-inline/venv/pyvenv.cfg",
+    "1793956958 Nov  6 03:22:38 2026 /Users/sumit/.claude/plugins/data/legacyguard-legacyguard/venv",
+    "1793956951 Nov  6 03:22:31 2026 /Users/sumit/.claude/plugins/data/legacyguard-legacyguard/venv/bin/python",
+    "1793956951 Nov  6 03:22:31 2026 /Users/sumit/.claude/plugins/data/legacyguard-legacyguard/venv/pyvenv.cfg",
+    "1793964851 Nov  6 05:34:11 2026 /Users/sumit/.claude/plugins/data/legacyguard-turnback-lab/venv",
+    "1793964843 Nov  6 05:34:03 2026 /Users/sumit/.claude/plugins/data/legacyguard-turnback-lab/venv/bin/python",
+    "1793964843 Nov  6 05:34:03 2026 /Users/sumit/.claude/plugins/data/legacyguard-turnback-lab/venv/pyvenv.cfg",
+    "/Users/sumit/.cache/legacyguard/:",
+    "total 0",
+    "drwxr-xr-x  4 sumit  staff  128 Nov  5 15:09 .",
+    "drwxr-xr-x@ 9 sumit  staff  288 Nov 27 16:54 ..",
+    "-rw-r--r--  1 sumit  staff    0 Nov  5 23:10 .bootstrap.lock",
+    "drwxr-xr-x  7 sumit  staff  224 Nov  5 23:11 venv",
+    "",
+    "/Users/sumit/.claude/plugins/data/legacyguard-inline/:",
+    "total 0",
+    "drwxr-xr-x  4 sumit  staff  128 Nov  5 15:07 .",
+    "drwxr-xr-x  5 sumit  staff  160 Nov  6 05:33 ..",
+    "-rw-r--r--  1 sumit  staff    0 Nov  5 23:16 .bootstrap.lock",
+    "drwxr-xr-x  7 sumit  staff  224 Nov  5 23:16 venv",
+    "",
+    "/Users/sumit/.claude/plugins/data/legacyguard-legacyguard/:",
+    "total 0",
+    "drwxr-xr-x  4 sumit  staff  128 Nov  6 03:22 .",
+    "drwxr-xr-x  5 sumit  staff  160 Nov  6 05:33 ..",
+    "-rw-r--r--  1 sumit  staff    0 Nov  6 03:22 .bootstrap.lock",
+    "drwxr-xr-x  7 sumit  staff  224 Nov  6 03:22 venv",
+    "",
+    "/Users/sumit/.claude/plugins/data/legacyguard-turnback-lab/:",
+    "total 0",
+    "drwxr-xr-x  4 sumit  staff  128 Nov  6 05:34 .",
+    "drwxr-xr-x  5 sumit  staff  160 Nov  6 05:33 ..",
+    "-rw-r--r--  1 sumit  staff    0 Nov  6 05:34 .bootstrap.lock",
+    "drwxr-xr-x  7 sumit  staff  224 Nov  6 05:34 venv"
+  ],
+  "live_files_after_day1_sha256": [
+    "6e2b7c25c84dec405e6d01d3100304f32dade50e6da178bab9d6d5f4fac4edb2  /private/tmp/claude-501/lg-validation/repos/arrow-076fd55e/tests/legacyguard/test_characterize_arrow__arrow.py",
+    "3be6f2d46c9d78d51bd5ae4bad22e25b64e16cc9cfa15c55bad43777727d6571  /private/tmp/claude-501/lg-validation/repos/arrow-076fd55e/tests/legacyguard/test_characterize_arrow__formatter.py",
+    "325798c2c59e1a81e5ad759513e613c0374d739d18930d6ac8a215e62f5d4e97  /private/tmp/claude-501/lg-validation/repos/arrow-076fd55e/tests/legacyguard/test_characterize_arrow__locales.py",
+    "900e81711ec65cf1a7abc1d720e263a49db9295a302ebf7cd4d9256e2f523377  /private/tmp/claude-501/lg-validation/repos/arrow-076fd55e/tests/legacyguard/test_characterize_arrow__parser.py",
+    "0ec454d2771a1ed54bb9cdbbfa9b9811a9fed001118958cc1f4fe83052b5b75a  /private/tmp/claude-501/lg-validation/repos/arrow-076fd55e/tests/legacyguard/test_characterize_arrow__util.py"
+  ],
+  "snapshot_hashes": "/private/tmp/claude-501/lg-validation/realcheck-7-7/pre/snapshots_day1.sha256",
+  "findings": [
+    {
+      "id": "F1",
+      "class": "bug",
+      "severity": "medium",
+      "targets": [
+        "T17",
+        "T06"
+      ],
+      "title": "@overload stubs: a ::qualname merge writes one block per overload symbol (6 identical blocks with the same test name); on api.get 255 inputs end as 'did not run'",
+      "evidence": [
+        "snap/T17/test_characterize_arrow__parser.py lines 179-248: six blocks headed '# legacyguard-characterize: qualname=DateTimeParser._parse_token', each defining def test_DateTimeParser___parse_token_returns with the same single case; Python keeps only the last definition, so pytest collects 1 of 6 (mode 3 collected 8 cases from the parser file)",
+        "out/T17.txt row: 'DateTimeParser._parse_token  1 cases on DateTimeParser(cache_size=1)' (one row, one case; the file holds six copies)",
+        "The six copies stay through the T18 and T22 merges and the final file (snap/R2b/test_characterize_arrow__parser.py)",
+        "out/T06.txt: 'get   none: did not run (59); disagreed between runs (time readings) (1)' and 'Dropped inputs: 255 did not run; 6 disagreed between runs (time readings (6))': the row's top reason count (59) does not match the dropped total (255)",
+        "Plan 6 lists 'overload stubs producing wrong or duplicate blocks' as a bug"
+      ],
+      "cause": "traced by the reviewer: characterize.py:847 fns.append(... 'key': f\"{spec['module']}:{s.qualname}\") gives all six symbols one key, so worker results collide; the row note uses one symbol's drops while report.dropped sums all six (T06: 59 vs 255). source_order = [s.qualname for s in keep] (line 1060) holds _parse_token six times and order = [q for q in source_order if q in chosen] (line 1104) makes _blocks_for write six identical blocks. The live parser file under mode 2 gives '8 passed': one function per name kept."
+    },
+    {
+      "id": "F2",
+      "class": "bug",
+      "severity": "medium",
+      "targets": [
+        "T20",
+        "T21"
+      ],
+      "title": "File-level runs: at most 6 functions are run, not 8, and the report says the time budget was hit when the whole command took 4.5-4.7 s of its 90 s",
+      "evidence": [
+        "out/T20.txt: 6 of 64 functions got cases plus describe_multi 'none'; Locale.month_abbreviation onwards read 'not run in this call (time); run again with ::qualname'; 'Time budget hit in: runs; a later run may choose differently.'; outer wall 4.66 s",
+        "out/T21.txt: Arrow.now, Arrow.utcnow, fromtimestamp, utcfromtimestamp, fromdate, strptime run (now and utcnow gave 0 cases); Arrow.fromordinal onwards 'not run in this call (time)'; 'Time budget hit in: runs'; outer wall 4.49 s",
+        "legacyguard/guardlib/characterize.py:865-882 (confirmed by the reviewer): runs_avail = min(SHARE_RUNS_S=30, ...); the loop while (left - import_s) / n < 3 * CALL_LIMIT_S forces n <= floor(30 / 4.5) = 6, so MAX_FUNCTIONS = 8 is unreachable; the cut functions are noted '(time)' and budget_hit gets 'runs'",
+        "The same 'not run in this call (time)' note is also used at characterize.py:815 for functions past the MAX_FUNCTIONS count cap, which is not a time cut"
+      ],
+      "note": "Plan prediction for T20 and T21 was 'the first 8 functions with inputs'. Clock readers (Arrow.now, utcnow) use 2 of the 6 slots and give 0 cases."
+    },
+    {
+      "id": "F3",
+      "class": "limit-new",
+      "severity": "medium",
+      "targets": [
+        "T21"
+      ],
+      "title": "A whole-file rerun silently drops the earlier ::qualname blocks (predicted)",
+      "evidence": [
+        "snap/T15/test_characterize_arrow__arrow.py holds humanize, fromtimestamp, shift, span, range, int_timestamp, dehumanize, to (15 cases)",
+        "snap/T21/test_characterize_arrow__arrow.py holds only fromtimestamp, utcfromtimestamp, fromdate, strptime (10 cases); out/T21.txt names humanize, shift, span, range, int_timestamp, dehumanize, to only as 'not run in this call (time)', with no note that their existing tests were removed"
+      ]
+    },
+    {
+      "id": "F4",
+      "class": "limit-new",
+      "severity": "medium",
+      "targets": [
+        "harvest arm T07, T09, T14, T16, T19"
+      ],
+      "title": "With a harvest present, each method gets 40 harvested inputs with a pickled self, all dropped; the methods end with fewer cases and lower planted-bug scores than without a harvest",
+      "evidence": [
+        "out-harvest/T07,T09,T14,T16,T19.txt: 'Dropped inputs: 40 no literal form: an object recorded from a test (pickled self)' on every method (legacyguard_harvest.MAX_PER_FUNCTION = 40)",
+        "parse_iso: main 5 cases, catch 10 of 16; harvest 3 cases, catch 7 of 16. CzechLocale._format_timeframe: 5 cases, 14/16 vs 4 cases, 11/16. dehumanize: 4 cases, 15/16 vs 3 cases, 12/16. humanize and shift unchanged (1 case each)",
+        "T01 (plain functions) gained: 26 cases vs 24, validate_ordinal 5/5 vs 4/5, iso_to_gregorian 15/16 vs 14/16; 4 inputs dropped 'pickled'"
+      ],
+      "cause": "inference: harvested items count toward MAX_INPUTS=60 before the repo-call and literal inputs, and characterize drops every item with has_self"
+    },
+    {
+      "id": "F5",
+      "class": "bug",
+      "severity": "medium",
+      "targets": [
+        "harvest arm index"
+      ],
+      "title": "/legacyguard:index on a project with pytest-cov in addopts: test map empty ('0 test-function pairs') while it reports 'suite status: ok'",
+      "evidence": [
+        "pre-harvest/index_stdout.txt: 'Test map: 0 test-function pairs; suite status: ok.' (arrow has 1863 tests)",
+        "harvest clone .legacyguard/coverage.db: file 20 rows, line_bits 0, context 0, arc 0",
+        "tox.ini addopts: --cov-branch --cov=arrow ...; coverage_map.run_suite runs 'coverage run ... -m pytest' without '-p no:cov' or '-o addopts='"
+      ],
+      "cause": "inference, not traced (plausible): coverage_map.run_suite (lines 50-54) runs 'coverage run ... -m pytest -q -p no:cacheprovider -p legacyguard_harvest' with no '-p no:cov', in cwd=cfg.root and not sandbox-wrapped (consistent with F6); pytest-cov's own coverage likely replaces the outer tracer"
+    },
+    {
+      "id": "F6",
+      "class": "limit-new",
+      "severity": "medium",
+      "targets": [
+        "harvest arm index"
+      ],
+      "title": "/legacyguard:index rewrites the tracked junit.xml and writes .coverage and coverage.xml in the developer's tree (arrow's addopts)",
+      "evidence": [
+        "pre-harvest/index_status_after.txt: ' M junit.xml', '!! .coverage', '!! coverage.xml'; pre-harvest/index_junit_diff.txt",
+        "Known: CLAUDE.md 7.4 'coverage_map.py still run in the tree'; new here: a tracked file is modified"
+      ]
+    },
+    {
+      "id": "F7",
+      "class": "bug",
+      "severity": "medium",
+      "targets": [
+        "T08",
+        "T11",
+        "T18",
+        "T21"
+      ],
+      "title": "Classmethods never get planted bugs: 'no planted bugs (the function behaves differently when recompiled on its own)'",
+      "evidence": [
+        "out/T08.txt, T11.txt, T18.txt, T21.txt notes for Arrow.fromtimestamp, Arrow.range, TzinfoParser.parse, Arrow.utcfromtimestamp, Arrow.fromdate, Arrow.strptime: all six are classmethods; no non-classmethod target got this note",
+        "lg_worker._mutant_matrix (lg_worker.py:3288-3308) recompiles the function from its source and compares an identity call with the real outcome"
+      ],
+      "cause": "traced by the reviewer: the function text starts at the def line (mutants.py:670), so @classmethod is lost; _compile_variant returns a plain function; calling it with the classmethod's arguments differs, and the identity check returns the reason (lg_worker.py:3308). Effect: every classmethod loses its planted-bug score and the greedy selection (cases by outcome class only), and the reason text points at recompilation rather than the missing cls binding: a lost result and a misleading message (plan 6: medium). Staticmethods need no binding; only classmethods were shown to fail."
+    },
+    {
+      "id": "F8",
+      "class": "limit-confirmed",
+      "severity": "low",
+      "targets": [
+        "T08",
+        "T15"
+      ],
+      "title": "Instant equality hides tz choice and tz identity (B7 and B8 survive while arrow's own suite kills them)",
+      "evidence": [
+        "bugs.json B7 survived (T08 snapshot, 2 cases), arrow suite 1 failed; B8 survived (T15 snapshot, 3 cases), arrow suite 5 failed",
+        "T08 case fromtimestamp(0) pins _datetime 1969-12-31T18:00:00-06:00 (this machine's zone) and passes under UTC, Los_Angeles, Kolkata, Lord_Howe because aware datetimes compare by instant"
+      ]
+    },
+    {
+      "id": "F9",
+      "class": "limit-confirmed",
+      "severity": "low",
+      "targets": [
+        "T01/T02",
+        "T19"
+      ],
+      "title": "No boundary inputs without an edit (B1, B3 survive; characterize's own Gt->GtE and Lt->LtE mutants survive)",
+      "evidence": [
+        "bugs.json B1 survived, B3 survived; out/T02.txt survived `Gt -> GtE`; out/T19.txt survived `Lt -> LtE`. Arrow's own suite also misses B1 and B3 (1863 passed)"
+      ]
+    },
+    {
+      "id": "F10",
+      "class": "limit-confirmed",
+      "severity": "low",
+      "targets": [
+        "T07",
+        "T21"
+      ],
+      "title": "Clock-dependent humanize inputs are dropped with the vague cause 'unclassified values'",
+      "evidence": [
+        "out/T07.txt: '7 disagreed between runs (unclassified values (7))'; harvest T07 '3 disagreed between runs (unclassified values (3))'. Known (CLAUDE.md 7.7 fix note: coarse clock values read 'unclassified values')"
+      ]
+    },
+    {
+      "id": "F11",
+      "class": "limit-confirmed",
+      "severity": "low",
+      "targets": [
+        "T03",
+        "T09",
+        "T16",
+        "T07"
+      ],
+      "title": "Few inputs reach the cap: _format_token 4 cases (no tz-name, X or x token kept), parse_iso 5, shift 1 (a no-op shift(False)), humanize 1 raise",
+      "evidence": [
+        "out/T03.txt, T09.txt, T16.txt, T07.txt; inputs come only from the diff pipeline (CLAUDE.md 7.7 limits)"
+      ]
+    },
+    {
+      "id": "F12",
+      "class": "limit-new",
+      "severity": "low",
+      "targets": [
+        "T20"
+      ],
+      "title": "Methods of the abstract base Locale pin errors no real locale raises (predicted noise)",
+      "evidence": [
+        "live locales file: Locale.describe AttributeError \"'Locale' object has no attribute 'future'\", Locale.day_name/day_abbreviation/month_name IndexError 'list index out of range', describe('now', only_distance=True) == ''"
+      ]
+    },
+    {
+      "id": "F13",
+      "class": "OK",
+      "severity": null,
+      "targets": [
+        "all main-arm runs"
+      ],
+      "title": "No overrun, no kill, no crash, no candidate left, no process left, no write outside tests/legacyguard/, every record digest matched the written file",
+      "evidence": [
+        "max outer wall 4.66 s (bound 95.095 s); out/*.json clone_status_clean true, candidate_left [], processes_left [] for all 26 invocations"
+      ]
+    },
+    {
+      "id": "F14",
+      "class": "OK",
+      "severity": null,
+      "targets": [
+        "pass modes",
+        "S0-S4"
+      ],
+      "title": "Every written file passes in modes 1, 2, 4, 5 and S0-S4; mode 3 1927 passed (1863 + 64) with the 99% gate met",
+      "evidence": [
+        "passmodes.json; mode 1 exits 1 only from the coverage gate on a single file (e.g. 'FAIL Required test coverage of 99% not reached. Total coverage: 41.04%'), every case passed"
+      ]
+    },
+    {
+      "id": "F15",
+      "class": "OK",
+      "severity": null,
+      "targets": [
+        "R1",
+        "R2",
+        "R3",
+        "T13",
+        "T05",
+        "merges"
+      ],
+      "title": "Merges keep other blocks byte-identical; R1 rewrote a byte-identical file; R2 refused the hand edit then rewrote with force (byte-identical to R1); R3 same drop reason; T13 refused in 0.18 s; T05 nothing written",
+      "evidence": [
+        "blocks.py comparisons T01->T02, T03->T04, T07..T15 chain, T16->T17->T18->T20, T20->T19 all 'same'; cmp snap/T19 snap/R1 and snap/R1 snap/R2b identical; out/R2a.txt refusal text"
+      ]
+    },
+    {
+      "id": "F16",
+      "class": "OK",
+      "severity": null,
+      "targets": [
+        "D3"
+      ],
+      "title": "Real ! invocation matches the driver",
+      "evidence": "D3 stdout equals T19/R1/R2b apart from hash seeds; written file sha256 325798c2... equals D3-pre; a model-side Skill call was refused by disable-model-invocation",
+      "cause": null
+    }
+  ],
+  "deviations": [
+    {
+      "id": "DV1",
+      "what": "Plan 2 item 1 (LegacyGuard's own suite) was not run.",
+      "reason": "The coordinator's brief: not run by the implementer; the coordinator ran it alone after day 1 on Python 3.12 at 5aeb83f: 976 passed, 11 skipped in 433 s."
+    },
+    {
+      "id": "DV2",
+      "what": "Pass modes and S0-S4 ran the T15 snapshot of the arrow file, not each of the T07-T14 snapshots, and did not run the T19 and R1 snapshots separately.",
+      "reason": "Block comparison showed every T07-T14 block present byte-identical in the T15 snapshot; T19, R1 and the live R2b locales file are byte-identical (cmp). Running them again would rerun the same cases."
+    },
+    {
+      "id": "DV3",
+      "what": ".pytest_cache was deleted from the clone after the pass modes.",
+      "reason": "Modes 1 and 3 run with arrow's config, which keeps the cache provider; the plan's cleanup list names junit.xml, coverage files and __pycache__ only. It is git-ignored and not made by characterize."
+    },
+    {
+      "id": "DV4",
+      "what": "In the harvest clone, the index run's changes (junit.xml rewritten, .coverage, coverage.xml) were recorded (pre-harvest/index_junit_diff.txt, index_status_after.txt) and then restored and deleted before the harvest characterize runs.",
+      "reason": "So the per-run clone-status records attribute changes to characterize only. Reported as F6."
+    },
+    {
+      "id": "DV5",
+      "what": "Additions not in the plan: harvest-arm overhead measured (0.094 s); one mode-2 pytest run of each harvest-arm written file (all pass); an interim day-1 integrity check of the main clone and this repo's .legacyguard/ manifest (all identical).",
+      "reason": "Cheap, read-only or sequential checks that help the comparison; the final 6 items 6-7 checks stay pending until after D3."
+    },
+    {
+      "id": "DV6",
+      "what": "Run 24 (R2) is recorded as two invocations, R2a (no force) and R2b (force); run 25 is R3.",
+      "reason": "Naming only."
+    },
+    {
+      "id": "DV7",
+      "what": "Bug runs placed the snapshot as tests/legacyguard/<stem>__<Tnn>_<Bn>.py.",
+      "reason": "A distinct name per bug, as 4.4/5.1 ask; removed after each run (placed_removed true)."
+    },
+    {
+      "id": "DV8",
+      "what": "Guard venv locations and mtimes recorded before D3 (pre/guard_venvs_before_D3.txt): ~/.cache/legacyguard/venv and ~/.claude/plugins/data/{legacyguard-inline,legacyguard-legacyguard,legacyguard-turnback-lab}/venv.",
+      "reason": "Reviewer's optional item: a direct check of which guard venv D3 used, compared after D3."
+    },
+    {
+      "id": "DV9",
+      "text": "D3 took two attempts (first typed in one ! line with date, never ran); second via claude --continue; output read from the session transcript; date times not taken in the second attempt, steps 5-6 not done in the second attempt; wall time unmeasured, at most about 5.7 s (the turn's duration, including the reply)."
+    }
+  ],
+  "hand_read": {
+    "rule": "every case when a function has 4 or fewer, else first, last and two in the middle; every case of T03, T07, T08, T15, T18, T20, T22 (T22 has none)",
+    "files_read": [
+      "live util, formatter, parser, locales (R2b state)",
+      "snap/T15 arrow (T07-T15 blocks)",
+      "snap/T21 arrow (live arrow file)"
+    ],
+    "cases": [
+      {
+        "fn": "next_weekday",
+        "case": "returns (date 2000-01-01, 0) -> 2000-01-03",
+        "mark": "behaviour",
+        "why": "pins the next-Monday arithmetic"
+      },
+      {
+        "fn": "next_weekday",
+        "case": "raises (None, 7) ValueError weekday range",
+        "mark": "behaviour",
+        "why": "pins the range check and message"
+      },
+      {
+        "fn": "is_timestamp",
+        "case": "True -> False",
+        "mark": "behaviour",
+        "why": "bool is excluded"
+      },
+      {
+        "fn": "is_timestamp",
+        "case": "0 -> True",
+        "mark": "behaviour",
+        "why": "int accepted"
+      },
+      {
+        "fn": "is_timestamp",
+        "case": "'2019-06-23T13:12:42' -> False",
+        "mark": "behaviour",
+        "why": "strings rejected"
+      },
+      {
+        "fn": "validate_ordinal",
+        "case": "1 -> None",
+        "mark": "weak",
+        "why": "a no-op return"
+      },
+      {
+        "fn": "validate_ordinal",
+        "case": "0 raises ValueError",
+        "mark": "behaviour",
+        "why": "lower bound"
+      },
+      {
+        "fn": "validate_ordinal",
+        "case": "True raises TypeError",
+        "mark": "behaviour",
+        "why": "bool rejected"
+      },
+      {
+        "fn": "normalize_timestamp",
+        "case": "returns c0 1591161115194 -> 1591161115.194",
+        "mark": "behaviour",
+        "why": "millisecond branch (killed B2)"
+      },
+      {
+        "fn": "normalize_timestamp",
+        "case": "returns c2 -inf -> -inf",
+        "mark": "weak",
+        "why": "passes through untouched"
+      },
+      {
+        "fn": "normalize_timestamp",
+        "case": "returns c3 -599624.89 -> same",
+        "mark": "weak",
+        "why": "passes through untouched"
+      },
+      {
+        "fn": "normalize_timestamp",
+        "case": "raises 3e+17 ValueError too large",
+        "mark": "behaviour",
+        "why": "upper branch and message"
+      },
+      {
+        "fn": "iso_to_gregorian",
+        "case": "returns (2,3,3) -> 0002-01-16",
+        "mark": "behaviour",
+        "why": "calendar arithmetic"
+      },
+      {
+        "fn": "iso_to_gregorian",
+        "case": "returns (2,53,1) -> 0002-12-30",
+        "mark": "behaviour",
+        "why": "week 53"
+      },
+      {
+        "fn": "iso_to_gregorian",
+        "case": "raises (2013,8,0) day message",
+        "mark": "behaviour",
+        "why": "day check"
+      },
+      {
+        "fn": "iso_to_gregorian",
+        "case": "raises (3,54,0) week message",
+        "mark": "behaviour",
+        "why": "week check"
+      },
+      {
+        "fn": "validate_bounds",
+        "case": "'()' -> None",
+        "mark": "weak",
+        "why": "no-op return"
+      },
+      {
+        "fn": "validate_bounds",
+        "case": "'(]' -> None",
+        "mark": "weak",
+        "why": "no-op return"
+      },
+      {
+        "fn": "validate_bounds",
+        "case": "'[]' -> None",
+        "mark": "weak",
+        "why": "no-op return"
+      },
+      {
+        "fn": "validate_bounds",
+        "case": "'' raises ValueError",
+        "mark": "behaviour",
+        "why": "message lists the valid bounds"
+      },
+      {
+        "fn": "DateTimeFormatter.format",
+        "case": "(dt, '') -> ''",
+        "mark": "weak",
+        "why": "empty format"
+      },
+      {
+        "fn": "DateTimeFormatter.format",
+        "case": "(dt, ':') -> ':'",
+        "mark": "weak",
+        "why": "no tokens"
+      },
+      {
+        "fn": "DateTimeFormatter._format_token",
+        "case": "(dt, None) -> None",
+        "mark": "weak",
+        "why": "no token"
+      },
+      {
+        "fn": "DateTimeFormatter._format_token",
+        "case": "(dt 09:40, 'h') -> '9'",
+        "mark": "behaviour",
+        "why": "12-hour token"
+      },
+      {
+        "fn": "DateTimeFormatter._format_token",
+        "case": "(dt, '') -> None",
+        "mark": "weak",
+        "why": "empty token"
+      },
+      {
+        "fn": "DateTimeFormatter._format_token",
+        "case": "(dt July, 'MMMM') -> 'July'",
+        "mark": "behaviour",
+        "why": "month name"
+      },
+      {
+        "fn": "Arrow.humanize",
+        "case": "locale='klingon' raises ValueError",
+        "mark": "weak",
+        "why": "a raise any unknown locale gives; nothing about humanize itself"
+      },
+      {
+        "fn": "Arrow.fromtimestamp",
+        "case": "0 -> Arrow 1969-12-31T18:00:00-06:00",
+        "mark": "weak",
+        "why": "instant equality only; the -06:00 in the file is this machine's zone and is not checked (B7 survives)"
+      },
+      {
+        "fn": "Arrow.fromtimestamp",
+        "case": "tzinfo='int' raises ParserError",
+        "mark": "behaviour",
+        "why": "tz string parsed"
+      },
+      {
+        "fn": "Arrow.shift",
+        "case": "shift(False) -> same Arrow",
+        "mark": "weak",
+        "why": "check_imaginary=False and no shift"
+      },
+      {
+        "fn": "Arrow.span",
+        "case": "('week', week_start=55) raises ValueError",
+        "mark": "behaviour",
+        "why": "week_start check"
+      },
+      {
+        "fn": "Arrow.span",
+        "case": "(1, count=0, ...) raises TypeError not subscriptable",
+        "mark": "weak",
+        "why": "wrong argument type"
+      },
+      {
+        "fn": "Arrow.range",
+        "case": "(1, 8) raises TypeError not subscriptable",
+        "mark": "weak",
+        "why": "wrong argument type"
+      },
+      {
+        "fn": "Arrow.int_timestamp",
+        "case": "Arrow(2013,2,2) -> 1359763200",
+        "mark": "behaviour",
+        "why": "epoch seconds"
+      },
+      {
+        "fn": "Arrow.dehumanize",
+        "case": "'2 days ago' -> 2013-01-31",
+        "mark": "behaviour",
+        "why": "relative parse"
+      },
+      {
+        "fn": "Arrow.dehumanize",
+        "case": "'in a month' -> 2013-03-02T12",
+        "mark": "behaviour",
+        "why": "relative parse"
+      },
+      {
+        "fn": "Arrow.dehumanize",
+        "case": "locale='str' raises",
+        "mark": "weak",
+        "why": "unknown locale"
+      },
+      {
+        "fn": "Arrow.dehumanize",
+        "case": "'str' raises ValueError long message",
+        "mark": "weak",
+        "why": "any unparsable string"
+      },
+      {
+        "fn": "Arrow.to",
+        "case": "'UTC' -> Arrow 2013-02-02T00:00+00:00",
+        "mark": "weak",
+        "why": "instant equality (B8 survives)"
+      },
+      {
+        "fn": "Arrow.to",
+        "case": "'' raises ValueError ZoneInfo keys message",
+        "mark": "noise",
+        "why": "standard-library message, may change with the Python version"
+      },
+      {
+        "fn": "Arrow.to",
+        "case": "'5' raises ParserError",
+        "mark": "behaviour",
+        "why": "tz expression parsing"
+      },
+      {
+        "fn": "Arrow.fromtimestamp (T21)",
+        "case": "0 -> Arrow 1969-12-31T18:00:00-06:00",
+        "mark": "weak",
+        "why": "instant equality only; the shown -06:00 is this machine's zone and is not checked"
+      },
+      {
+        "fn": "Arrow.fromtimestamp (T21)",
+        "case": "tzinfo='int' raises ParserError",
+        "mark": "behaviour",
+        "why": "tz string parsed"
+      },
+      {
+        "fn": "Arrow.utcfromtimestamp",
+        "case": "0 -> 1970-01-01T00:00+00:00",
+        "mark": "behaviour",
+        "why": "epoch in UTC"
+      },
+      {
+        "fn": "Arrow.utcfromtimestamp",
+        "case": "'invalid timestamp' raises ValueError",
+        "mark": "behaviour",
+        "why": "validation message"
+      },
+      {
+        "fn": "Arrow.fromdate",
+        "case": "(2000-01-01, None) -> 2000-01-01T00:00+00:00",
+        "mark": "behaviour",
+        "why": "UTC default"
+      },
+      {
+        "fn": "Arrow.fromdate",
+        "case": "(date, '') raises ValueError ZoneInfo keys",
+        "mark": "noise",
+        "why": "standard-library message"
+      },
+      {
+        "fn": "Arrow.fromdate",
+        "case": "(date, '(') raises ParserError",
+        "mark": "behaviour",
+        "why": "tz parsing"
+      },
+      {
+        "fn": "Arrow.strptime",
+        "case": "('20-01-2019 15:49:10', fmt) -> 2019-01-20T15:49:10+00:00",
+        "mark": "behaviour",
+        "why": "parse and UTC"
+      },
+      {
+        "fn": "Arrow.strptime",
+        "case": "fmt 'Arrow' raises ValueError time data",
+        "mark": "noise",
+        "why": "standard-library strptime message"
+      },
+      {
+        "fn": "Arrow.strptime",
+        "case": "tzinfo='Arrow' raises ParserError",
+        "mark": "weak",
+        "why": "bad tz string"
+      },
+      {
+        "fn": "DateTimeParser.parse_iso",
+        "case": "'2013' -> 2013-01-01",
+        "mark": "behaviour",
+        "why": "year only"
+      },
+      {
+        "fn": "DateTimeParser.parse_iso",
+        "case": "'2013-02-03T04:05+01:00' -> aware +01:00",
+        "mark": "behaviour",
+        "why": "offset parsing (killed B4)"
+      },
+      {
+        "fn": "DateTimeParser.parse_iso",
+        "case": "'2021-10-12T14:30' normalize_whitespace",
+        "mark": "behaviour",
+        "why": "basic ISO"
+      },
+      {
+        "fn": "DateTimeParser.parse_iso",
+        "case": "'1998-456' raises day of year",
+        "mark": "behaviour",
+        "why": "ordinal day check"
+      },
+      {
+        "fn": "DateTimeParser._parse_token",
+        "case": "('A', 'a..m', {}) -> None, parts unchanged",
+        "mark": "weak",
+        "why": "a token that matches nothing; the block is written 6 times (F1)"
+      },
+      {
+        "fn": "TzinfoParser.parse",
+        "case": "'fail' raises ParserError",
+        "mark": "behaviour",
+        "why": "message pinned"
+      },
+      {
+        "fn": "TzinfoParser.parse",
+        "case": "'' raises ValueError ZoneInfo keys",
+        "mark": "noise",
+        "why": "standard-library message"
+      },
+      {
+        "fn": "CzechLocale._format_timeframe",
+        "case": "('now', 0) -> 'Teď'",
+        "mark": "behaviour",
+        "why": "table entry"
+      },
+      {
+        "fn": "CzechLocale._format_timeframe",
+        "case": "('days', 6) -> '6 dnů'",
+        "mark": "behaviour",
+        "why": "plural form"
+      },
+      {
+        "fn": "CzechLocale._format_timeframe",
+        "case": "('weeks', 2) -> '2 týdny'",
+        "mark": "behaviour",
+        "why": "2-4 plural form (B3 boundary not reached)"
+      },
+      {
+        "fn": "CzechLocale._format_timeframe",
+        "case": "('hour', 0) raises KeyError 'zero'",
+        "mark": "weak",
+        "why": "an internal KeyError"
+      },
+      {
+        "fn": "get_locale",
+        "case": "'en-us' -> EnglishLocale {_month_name_to_ordinal: None}",
+        "mark": "weak",
+        "why": "class plus a lazy cache attribute"
+      },
+      {
+        "fn": "get_locale",
+        "case": "'foo' raises",
+        "mark": "behaviour",
+        "why": "message"
+      },
+      {
+        "fn": "get_locale",
+        "case": "'foo_bar' raises 'foo-bar'",
+        "mark": "behaviour",
+        "why": "normalises _ to -"
+      },
+      {
+        "fn": "get_locale_by_class_name",
+        "case": "'Locale' -> base Locale",
+        "mark": "weak",
+        "why": "returns the abstract base"
+      },
+      {
+        "fn": "get_locale_by_class_name",
+        "case": "'NonExistentLocale' raises",
+        "mark": "behaviour",
+        "why": "message"
+      },
+      {
+        "fn": "Locale.describe",
+        "case": "('now', only_distance=True) -> ''",
+        "mark": "noise",
+        "why": "base class missing tables"
+      },
+      {
+        "fn": "Locale.describe",
+        "case": "('day', only_distance=False) AttributeError 'future'",
+        "mark": "noise",
+        "why": "base class missing tables"
+      },
+      {
+        "fn": "Locale.describe",
+        "case": "([('minute',1)]) TypeError unhashable",
+        "mark": "noise",
+        "why": "wrong type on the base class"
+      },
+      {
+        "fn": "Locale.day_name",
+        "case": "0 raises IndexError",
+        "mark": "noise",
+        "why": "base class empty list"
+      },
+      {
+        "fn": "Locale.day_abbreviation",
+        "case": "0 raises IndexError",
+        "mark": "noise",
+        "why": "base class empty list"
+      },
+      {
+        "fn": "Locale.month_name",
+        "case": "0 raises IndexError",
+        "mark": "noise",
+        "why": "base class empty list"
+      }
+    ],
+    "counts_per_file": {
+      "util (T01/T02)": {
+        "read": 20,
+        "behaviour": 14,
+        "weak": 6,
+        "noise": 0,
+        "wrong_target": 0
+      },
+      "formatter (T03/T04)": {
+        "read": 6,
+        "behaviour": 2,
+        "weak": 4,
+        "noise": 0,
+        "wrong_target": 0
+      },
+      "arrow chain (T07-T15, snap T15)": {
+        "read": 15,
+        "behaviour": 6,
+        "weak": 8,
+        "noise": 1,
+        "wrong_target": 0
+      },
+      "arrow file-level (T21)": {
+        "read": 10,
+        "behaviour": 6,
+        "weak": 2,
+        "noise": 2,
+        "wrong_target": 0
+      },
+      "parser (T16-T18, T22)": {
+        "read": 7,
+        "behaviour": 5,
+        "weak": 1,
+        "noise": 1,
+        "wrong_target": 0
+      },
+      "locales (T20, T19)": {
+        "read": 15,
+        "behaviour": 6,
+        "weak": 3,
+        "noise": 6,
+        "wrong_target": 0
+      },
+      "total": {
+        "read": 73,
+        "behaviour": 39,
+        "weak": 24,
+        "noise": 10,
+        "wrong_target": 0
+      }
+    },
+    "note": "No case was wrong-target. The five shadowed duplicate _parse_token blocks (F1) are not cases pytest runs."
+  },
+  "unchecked": [
+    "D4: S0-S4 again at least one local midnight later (pending)",
+    "Static binding: T22 got 'no inputs could be built for its signature', so the worker's static binding was not exercised",
+    "Linux bubblewrap (macOS sandbox-exec only)",
+    "pytest-django projects; python_files = *.py projects; pytest-xdist (-p no:xdist branch) and pytest-randomly (not installed)",
+    "Characterize inside a project configured with --import-mode=importlib (mode 4 reran only the written files that way)",
+    "Header path (R4-1) during characterize's own candidate verification without an editable install (every run used the editable venv)",
+    "Target and guard Python other than 3.12.16 (D7 (a))",
+    "Fresh clones and CI without characterize.json; lock contention (two runs at once, a run during a hook)",
+    "Year boundary (2027-01-01) and local DST change (2027-03-14) for pinned humanize and local-zone values",
+    "Not printed by stdout: per-input drop causes split into clock / randomness / unclassified; per-function drop counts beyond a 'none:' note's top 3; survivors beyond the first 3; removed cases beyond the first 5 (none were removed here); phase timings",
+    "Other locales and slower machines (the 90 s margin was measured only here; the longest run took 4.66 s)",
+    "Harvest arm covers T01, T07, T09, T14, T16, T19 only; pass modes, stability and hand bugs were not run on the harvest arm's files (one extra mode-2 run each passed)",
+    "Sample size: 8 hand bugs chosen before the runs",
+    "which guard venv the real ! run used"
+  ]
+}

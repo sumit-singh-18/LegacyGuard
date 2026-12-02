@@ -789,8 +789,8 @@ choice; user decisions D1-D12 as recommended). Build review REVISE round 1 (C-le
   of small results can still agree by chance (stated in the file header); CI and fresh clones have no
   `characterize.json`, so a regeneration that drops a test reads "test deleted" there; `a_/b.py` and `a/_b.py` share a
   name (refused by the `target=` check); a project with `python_files = *.py` may collect a stale `_lgcandidate_*` until
-  the next run; Claude can still run `lg.py` through Bash. Unverified: Linux bubblewrap, real projects (the 90 s margin
-  with slow imports), `--import-mode=importlib`, pytest-django projects, the real `!` skill invocation.
+  the next run; Claude can still run `lg.py` through Bash. Unverified: Linux bubblewrap, slow-import projects (the 90 s margin), characterize itself run under a
+  project's `--import-mode=importlib`, pytest-django projects (the real `!` skill invocation was checked on arrow, D3).
 - **Fix after 7.7 (CI, cause label):** when runs B and C read the identical `time.time()` (two processes started
   together; seen once in CI), the cause is named from A against B, and A's frozen reading lay outside A's real clock
   window, so the reason read "unclassified values". Run A's env now also carries `frozen_time`/`frozen_monotonic`
@@ -799,6 +799,21 @@ choice; user decisions D1-D12 as recommended). Build review REVISE round 1 (C-le
   hour) almost always agrees in B and C, goes A-vs-B and still reads "unclassified values" (dropped correctly; only
   the reason is vague).
 - Tests: `tests/test_characterize.py` (62), `tests/test_pin.py` (8).
+- **Real-project check (arrow 1.4.0, 2026-12-02, day 1; plan `docs/research/2026-12-sprint7-7-realcheck-plan.md`,
+  plan review PASS round 3, results review PASS round 2; write-up `docs/validation/2026-12-sprint7-7-arrow.md`):** 26
+  runs through the skill's command line, longest 4.66 s, no overrun, kill or stray write; every written file passes
+  under arrow's config, `--import-mode=importlib` and a non-editable install, and in five seed/time-zone runs (395 case
+  runs, 0 failures). Planted bugs: the written tests caught 2 of 8 (arrow's own suite 6 of 8). Hand read: 73 cases, 39
+  behaviour, 24 weak, 10 noise. Findings (reported, not fixed): F1 `@overload` stubs share one key, so a merge writes
+  same-named duplicate tests and the drop counts disagree; F2 a whole-file run can never reach 8 functions (the run
+  share allows 6) and says "(time)" also for the count cap; F3 a whole-file run drops earlier per-method blocks with
+  only "not run in this call"; F4 harvested pickled `self` inputs fill the input cap and lower method results; F5
+  `/legacyguard:index` with pytest-cov addopts maps 0 tests (no `-p no:cov`); F6 that index run rewrites tracked
+  `junit.xml` and writes coverage files in the tree; F7 classmethods lose the planted-bug matrix (the recompiled text
+  drops `@classmethod`). Confirmed limits F8-F11 (instant equality hides time zones, no boundary inputs, vague clock
+  label, few inputs). D3: the user's real `/legacyguard:characterize` run gave the same output and a byte-identical
+  file as the driver's `lg.py --skill` line, and a model-side Skill call was refused (`disable-model-invocation`).
+  Pending: D4 (stability again on a later day).
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 
