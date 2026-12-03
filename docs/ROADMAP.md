@@ -420,6 +420,25 @@ validation on the FastAPI and Flask apps picked in run 1's research.
 **Deferred, with reason:** E2 (TypeScript) stays out of scope until the Python results on the held-out set are
 stable; depth in Python is the product's claim.
 
+## 3e. Next phase: multi-language behavioural checks with assurance (planned 2026-12-03)
+
+Status: proposal, nothing built. Full reasoning and sources: [research plan v1](research/2026-12-03-research-plan-v1.md);
+build order and fixed contracts: [build order v1](research/2026-12-03-build-order-v1.md). One milestone at a time with
+`/sprint-loop`, each with its own `docs/research/<date>-<M>-plan.md`; no milestone starts before the previous gate passes.
+
+| Milestone | What | Gate / accept |
+|---|---|---|
+| M0 | Baseline freeze: re-run tuning set and held-out set 2 on main; results schema version, empty per-function `assurance` field in `tools/validate.py` | verdicts match run 4 plus later fixes, or each change explained  **Done 2026-12-03:** [baseline](validation/2026-12-03-m0-baseline.md); held-out set 2 unchanged (8 of 9 unchecked) |
+| M1 | `legacyguard/lang/` adapter seam, Python only | suite unchanged; a second fake adapter registers |
+| M2 | Recipes (SplitMix64, replay, shrink), harness contract, `harness_request`/`submit_harness` | scripted author turns "no inputs" fixtures into DIFFERENT/VERIFIED |
+| M3 | `guardlib/assurance.py`: G, M, Good-Turing U, 3/n, verdict lattice | hand-computed estimator tests; no VERIFIED without G |
+| M4 | Python validation, **decision gate** | unchecked share on held-out set 2 clearly below run 4's 8/9, no new type-C false alarms |
+| M5-M6 | TypeScript/JavaScript runner, then Go | same verdict kinds as the Python fixtures |
+| M7-M9 | RegBench-X, experiments and preprint, in-the-loop study | see the build order |
+
+Open before M1 (the user decides): language order, API key or cluster model for CI/experiments, method name, hours per
+week, faculty co-author at M4.
+
 ## 4. Success metrics to publish
 
 - Detection rate on BugsInPy reversals and on mutants (target: >70% for functions that can be checked).

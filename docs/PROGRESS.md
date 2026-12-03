@@ -369,3 +369,13 @@ until the reviewer passes it. Newest entries at the bottom.
   11 skipped on 3.12 and 3.10. Arrow re-check in fresh clones: every targeted failure gone; index 0 -> 3196 pairs with
   the tree unchanged.
 
+
+## 2026-12-03 (research plan v1, M0)
+
+- Research plan v1 and its build order added (`docs/research/2026-12-03-research-plan-v1.md`,
+  `-build-order-v1.md`, renamed from `plan.md`); ROADMAP section 3e.
+- M0 baseline freeze, run directly (no sprint loop, user's choice): `tools/validate.py` schema version 2,
+  `guard_commit`, empty per-function `assurance`. All three sets rerun on a83102b: held-out set 2 identical to run 4
+  (8 of 9 unchecked without fix tests, 1 of 9 found). Changes since run 4: thefuck-1 (pid fix) and luigi-33 (F7) as
+  expected; luigi-20 flips run to run; black-19 carving 14 -> 9 calls unexplained. Write-up
+  `docs/validation/2026-12-03-m0-baseline.md`. Suite 1007 passed, 11 skipped (3.12).

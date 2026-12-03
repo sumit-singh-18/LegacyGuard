@@ -1,19 +1,32 @@
-# Handoff (2026-12-03)
+# Handoff (2026-12-03, after M0)
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
-**Next task: D4 of the 7.7 arrow check** (due now: at least one midnight after 2026-12-02). Rerun S0-S4 of the
-written tests in the check's clone `/private/tmp/claude-501/lg-validation/repos/arrow-076fd55e` exactly as plan
-`docs/research/2026-12-sprint7-7-realcheck-plan.md` §5.3 says (integrity first: HEAD, git status, sha256 of every
-written file and snapshot against `realcheck-7-7/pre/live_files_after_day1.sha256` and `snapshots_day1.sha256`, venv
-imports), then record it in `docs/validation/2026-12-sprint7-7-arrow.md` and the JSON. The fixes for F1, F2, F3, F5/F6
-and F7 are built and committed (2026-12-03; see CLAUDE.md "Fixes after the arrow check"); they do not change the
-written files D4 reruns. Optional follow-ups from the fix review: pass the timeout into the `cov_flag` probe, wrap
-`tree_state` in a try, read `pytest.toml`. After that: the 7.5b DRF check (D14: the user picks a public DRF project
-not on either held-out list). Run builds with `/sprint-loop` (the user types it).
+**Next task: M1 of research plan v1** (language adapter seam, Python only; build order
+`docs/research/2026-12-03-build-order-v1.md`, full reasoning `docs/research/2026-12-03-research-plan-v1.md`, ROADMAP
+section 3e). Before M1 starts, the user answers the five "open before M1" questions (language order, API key or cluster
+model for CI and experiments, method name, hours per week, faculty co-author at M4). Write
+`docs/research/<date>-m1-plan.md` first. The user said to run milestones directly (not through `/sprint-loop`) unless
+they type it.
+
+**M0 is done (2026-12-03):** `docs/validation/2026-12-03-m0-baseline.md` (+ `-results.json`, `-raw.md`). Held-out set 2
+is identical to run 4: 8 of 9 unchecked without fix tests, 1 of 9 found (the number the M4 gate must beat). luigi-20
+flips between unchecked and detected run to run, so M4 runs each held-out case at least 3 times. Open: black-19's
+carving captures 9 calls where run 4 had 14 (status unchanged, not investigated: held-out set 1).
+
+**Still open from the 7.7 arrow check:** D4 (rerun S0-S4 of the written tests in
+`/private/tmp/claude-501/lg-validation/repos/arrow-076fd55e` on a later day, per
+`docs/research/2026-12-sprint7-7-realcheck-plan.md` §5.3: integrity first against
+`realcheck-7-7/pre/live_files_after_day1.sha256` and `snapshots_day1.sha256`, then record in
+`docs/validation/2026-12-sprint7-7-arrow.md` and the JSON). Optional fix follow-ups: pass the timeout into the
+`cov_flag` probe, wrap `tree_state` in a try, read `pytest.toml`. Later: the 7.5b DRF check (D14: the user picks a public
+DRF project not on either held-out list).
 
 ## Rules the user set (keep these)
 - **Authorship:** every commit is by the user only. No Claude co-author trailer and no PR attribution. Commit to `main` directly; no pull requests.
+- **Commit and push automatically (2026-12-03):** when a task or milestone is finished and its checks pass (tests green;
+  reviewer PASS when a review loop ran), commit to `main` and push without asking, then check CI. Never commit
+  `.legacyguard/` or `.claude/worktrees/`; if tests fail, do not commit.
 - **Plugin builds:** the old installed builds `legacyguard@legacyguard` 0.3.1 and `legacyguard@turnback-lab` 0.5.0 were
   turned off in `~/.claude/settings.json` (2026-11-21). They had no mkdir guard and left about 148 empty junk folders at
   the repo root (removed).
@@ -31,6 +44,8 @@ not on either held-out list). Run builds with `/sprint-loop` (the user types it)
 - `docs/PROGRESS.md`: the running log.
 - `docs/research/`: the reviewed build plans (`2026-11-sprint7-2-plan.md`, `-7-4-plan.md`, `-7-6-plan.md`).
 - `docs/validation/2026-11-run3.md`: the write-up that motivated Sprint 6.8. Raw data in `2026-11-run3-raw.md` and `-results.json`.
+- `docs/research/2026-12-03-research-plan-v1.md` and `-build-order-v1.md`: the next phase (M0-M9).
+- `docs/validation/2026-12-03-m0-baseline.md`: M0, the current baseline (compare later milestones against it).
 - `docs/validation/2026-11-run4.md`: run 4, the first measurement of Sprint 6.8, on held-out set 2 (`holdout-set-2.md`). Raw data in `2026-11-run4-raw.md` and `-results.json`.
 
 ## State at handoff
@@ -38,7 +53,7 @@ not on either held-out list). Run builds with `/sprint-loop` (the user types it)
   3.10, 3.12, 3.13; the `guard` job runs on PRs only). Working tree clean apart from the runtime folders
   `.legacyguard/` and `.claude/worktrees/` (never commit them). Recent commits: e839724 7.2b, ebd86f6 7.4 Part B,
   c3fe2f0 7.1, e90ff7f 7.6 Part A, fe0d0c5 7.6 Part B, ab1edb3 process-group fix, 6060062 7.6 Part C, then 7.6 Part D (see `git log`).
-- **1005 passed, 11 skipped locally on 3.12 and 3.10** (2026-12-03, after the characterize fixes; pytest-cov 7.1.0 now in both venvs) (DRF 3.18.3 installed in both venvs; the 3.10 venv was wiped by temp cleanup again and recreated on 2026-12-01, the broken copy kept at `/private/tmp/claude-501/venv310.broken-20261201`) (CI runs the buf tests too, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
+- **1007 passed, 11 skipped locally on 3.12** after M0 (2026-12-03; 3.10 not rerun after M0, 1005 + 11 before it). Before M0: **1005 passed, 11 skipped locally on 3.12 and 3.10** (2026-12-03, after the characterize fixes; pytest-cov 7.1.0 now in both venvs) (DRF 3.18.3 installed in both venvs; the 3.10 venv was wiped by temp cleanup again and recreated on 2026-12-01, the broken copy kept at `/private/tmp/claude-501/venv310.broken-20261201`) (CI runs the buf tests too, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
   real-binary tests run). The 9 real-buf tests need `LEGACYGUARD_TEST_BUF=<path to buf 1.75.0>` (or buf on `PATH`); without
   it they skip (expect 11 skipped). The verified binary was left at
   `/private/tmp/claude-501/-Users-sumit-Documents-LegacyGuard/51a1ac6f-efe0-499a-958b-a667b5aa61b9/scratchpad/buf-bin/buf`
@@ -48,7 +63,7 @@ not on either held-out list). Run builds with `/sprint-loop` (the user types it)
   installed. If tests import-fail there, do `/private/tmp/claude-501/venv310/bin/pip install -r requirements-dev.txt`. If the venv is gone, recreate it with
   `/opt/homebrew/bin/python3.10 -m venv /private/tmp/claude-501/venv310` and the same pip line. Without Django the drift
   tests skip instead of failing, so check the skip count (expect 2).
-- Sprint 7 progress: 7.4 Part A and B, 7.2a, 7.2b, 7.1, 7.6 Parts A to D, 7.5, 7.7, 7.5b are done
+- Sprint 7 progress: 7.4 Part A and B, 7.2a, 7.2b, 7.1, 7.6 Parts A to D, 7.5, 7.7, 7.5b are done; then the arrow check and its fixes (a83102b), and M0 of research plan v1
   (see "Next" below).
 - The run 3 and run 4 write-ups and the README headline (held-out set 2) are committed.
 

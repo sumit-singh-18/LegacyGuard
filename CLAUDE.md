@@ -54,7 +54,7 @@ by a re-run under the full limit; never a detection, never fails CI, waivable). 
 
 ## Sprint 1 (branch sprint1-foundations, 2026-11-13)
 
-- **Tests:** `tests/` (pytest; 1005 passed + 11 skipped locally on 3.12 and 3.10 after the 2026-12-03 characterize fixes). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
+- **Tests:** `tests/` (pytest; 1007 passed + 11 skipped locally on 3.12 after M0 (2026-12-03); 1005 + 11 on 3.10 before it). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
   another interpreter: `LG_TEST_TARGET_PY=/path/to/python3.x`. CI: `.github/workflows/tests.yml`.
 - **Sandbox, 3 layers:** (1) OS sandbox around the worker (`runner/os_sandbox.py`: sandbox-exec on macOS,
   bubblewrap on Linux, probed once; config `behavioral_diff.os_sandbox: auto|off`). (2) PEP 578 audit hook in
@@ -854,6 +854,14 @@ choice; user decisions D1-D12 as recommended). Build review REVISE round 1 (C-le
   label, few inputs). D3: the user's real `/legacyguard:characterize` run gave the same output and a byte-identical
   file as the driver's `lg.py --skill` line, and a model-side Skill call was refused (`disable-model-invocation`).
   Pending: D4 (stability again on a later day).
+
+## M0 of research plan v1 (on main, 2026-12-03), baseline freeze
+
+Plan: docs/research/2026-12-03-m0-plan.md (run directly, no sprint loop, by the user's choice). Results:
+docs/validation/2026-12-03-m0-baseline.md (+ `-results.json`, `-raw.md`). `tools/validate.py` writes `schema_version` 2,
+`guard_commit` and an empty per-function `assurance` record (filled by M3); test `tests/test_validate_schema.py`.
+Held-out set 2 identical to run 4 (8 of 9 unchecked without fix tests); thefuck-1 and luigi-33 changed as expected;
+luigi-20 flips between unchecked and detected from run to run; black-19 carving captures 9 calls, not 14 (unexplained).
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 

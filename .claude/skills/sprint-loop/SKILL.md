@@ -32,6 +32,6 @@ This session coordinates. Three subagents do the work: `researcher` (sources), `
 
 4. Finish
    - Every task has a reviewer PASS. Docs (CLAUDE.md, READMEs, roadmap status) reflect the change.
-   - Commit as the user, with no Claude attribution lines. Merge into main and push, as the user asked, then
+   - Commit as the user, with no Claude attribution lines. Merge into main and push without asking first (standing user rule), then
      check the GitHub CI run for the new commit.
    - Report: what changed, the evidence (reviewer verdicts, tests, CI), the sources, and what is unverified.

@@ -58,6 +58,24 @@ from guardlib import baseline, checks, ci, config as cfgmod  # noqa: E402
 from runner import diff  # noqa: E402
 
 DETECTED, QUIET, UNCHECKED, ERROR = "detected", "quiet", "unchecked", "error"
+
+# results.json format. Files without the key are version 1 (runs 1 to 4). Version 2 (M0, 2026-12-03) adds
+# schema_version, guard_commit and an empty per-function "assurance" record.
+SCHEMA_VERSION = 2
+
+
+def guard_commit() -> str | None:
+    """HEAD of the repository this harness runs from, with "-dirty" when tracked files differ; None if git fails."""
+    root = Path(__file__).resolve().parent.parent
+    try:
+        head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=30)
+        if head.returncode:
+            return None
+        dirty = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
+                               capture_output=True, text=True, timeout=30)
+        return head.stdout.strip() + ("-dirty" if dirty.stdout.strip() else "")
+    except (OSError, subprocess.SubprocessError):
+        return None
 WITH, WITHOUT, BOTH = "with", "without", "both"
 MODE_LABEL = {WITHOUT: "without fix tests", WITH: "with fix tests"}
 TEST_DIRS = {"test", "tests", "unittests"}                           # any file under these is a test file
@@ -360,7 +378,9 @@ def overrides_for(case: dict) -> dict:
 
 def _function(r) -> dict:
     out = {"file": r.file, "qualname": r.qualname, "status": r.status, "reason": r.reason,
-           "inputs_compared": r.inputs_compared, "mutants_killed": r.mutants_killed, "mutants_total": r.mutants_total}
+           "inputs_compared": r.inputs_compared, "mutants_killed": r.mutants_killed, "mutants_total": r.mutants_total,
+           # M0: filled by M3 (reach gate G, planted-bug score M, unseen-behaviour estimate, 3/n bound); empty until then.
+           "assurance": {}}
     if r.via:
         out["via"], out["via_file"] = r.via, r.via_file
     if getattr(r, "slowdowns", None):
@@ -1030,7 +1050,7 @@ def run(manifest, workdir: Path, out_dir: Path, only: list[str] | None = None, e
     by_mode = metrics_by_mode(records, modes)
     out_dir.mkdir(parents=True, exist_ok=True)
     shown = [str(p) for p in ([manifest] if isinstance(manifest, (str, Path)) else manifest)]
-    result = {"manifest": shown[0] if len(shown) == 1 else shown, "workdir": str(workdir), "generated": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    result = {"schema_version": SCHEMA_VERSION, "guard_commit": guard_commit(), "manifest": shown[0] if len(shown) == 1 else shown, "workdir": str(workdir), "generated": time.strftime("%Y-%m-%dT%H:%M:%S"),
               "fix_tests": fix_tests, "headline_mode": modes[0], "metrics": by_mode[modes[0]],
               "metrics_by_mode": by_mode, "cases": records}
     (out_dir / "results.json").write_text(json.dumps(result, indent=2, default=str))
