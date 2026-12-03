@@ -39,6 +39,10 @@ def cmd_index(args) -> int:
         print(f"Co-change pairs: {r['history']['pairs']}.")
     if "tests" in r:
         print(f"Test map: {r['tests']['rows']} test-function pairs; suite status: {r['tests']['status']}.")
+        from indexer.coverage_map import changes_text
+        changed = changes_text(r["tests"].get("changed_files") or [], r["tests"].get("large_folders"))
+        if changed:
+            print(changed)
     return 0
 
 

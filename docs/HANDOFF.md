@@ -1,13 +1,16 @@
-# Handoff (2026-11-30)
+# Handoff (2026-12-03)
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
-**Next task: finish the 7.7 real-project check on arrow (started 2026-12-02).** Day 1 is done and reviewed
-(`docs/validation/2026-12-sprint7-7-arrow.md`, PASS round 2). D3 (the user's real run) and the final integrity checks are done and matched.
-Left: **D4**, rerun S0-S4 at least one midnight
-after 2026-12-02 (the locales file against its post-D3 sha256). Then offer a fix build for F1, F2, F5/F6, F7 (user
-decides). After that: the 7.5b DRF check (D14: the user picks a public DRF project not on either held-out list). Run it with `/sprint-loop`
-(plan first, reviewed, user decisions asked, then build and review).
+**Next task: D4 of the 7.7 arrow check** (due now: at least one midnight after 2026-12-02). Rerun S0-S4 of the
+written tests in the check's clone `/private/tmp/claude-501/lg-validation/repos/arrow-076fd55e` exactly as plan
+`docs/research/2026-12-sprint7-7-realcheck-plan.md` §5.3 says (integrity first: HEAD, git status, sha256 of every
+written file and snapshot against `realcheck-7-7/pre/live_files_after_day1.sha256` and `snapshots_day1.sha256`, venv
+imports), then record it in `docs/validation/2026-12-sprint7-7-arrow.md` and the JSON. The fixes for F1, F2, F3, F5/F6
+and F7 are built and committed (2026-12-03; see CLAUDE.md "Fixes after the arrow check"); they do not change the
+written files D4 reruns. Optional follow-ups from the fix review: pass the timeout into the `cov_flag` probe, wrap
+`tree_state` in a try, read `pytest.toml`. After that: the 7.5b DRF check (D14: the user picks a public DRF project
+not on either held-out list). Run builds with `/sprint-loop` (the user types it).
 
 ## Rules the user set (keep these)
 - **Authorship:** every commit is by the user only. No Claude co-author trailer and no PR attribution. Commit to `main` directly; no pull requests.
@@ -35,7 +38,7 @@ decides). After that: the 7.5b DRF check (D14: the user picks a public DRF proje
   3.10, 3.12, 3.13; the `guard` job runs on PRs only). Working tree clean apart from the runtime folders
   `.legacyguard/` and `.claude/worktrees/` (never commit them). Recent commits: e839724 7.2b, ebd86f6 7.4 Part B,
   c3fe2f0 7.1, e90ff7f 7.6 Part A, fe0d0c5 7.6 Part B, ab1edb3 process-group fix, 6060062 7.6 Part C, then 7.6 Part D (see `git log`).
-- **976 passed, 11 skipped locally on 3.12 and 3.10** (DRF 3.18.3 installed in both venvs; the 3.10 venv was wiped by temp cleanup again and recreated on 2026-12-01, the broken copy kept at `/private/tmp/claude-501/venv310.broken-20261201`) (CI runs the buf tests too, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
+- **1005 passed, 11 skipped locally on 3.12 and 3.10** (2026-12-03, after the characterize fixes; pytest-cov 7.1.0 now in both venvs) (DRF 3.18.3 installed in both venvs; the 3.10 venv was wiped by temp cleanup again and recreated on 2026-12-01, the broken copy kept at `/private/tmp/claude-501/venv310.broken-20261201`) (CI runs the buf tests too, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
   real-binary tests run). The 9 real-buf tests need `LEGACYGUARD_TEST_BUF=<path to buf 1.75.0>` (or buf on `PATH`); without
   it they skip (expect 11 skipped). The verified binary was left at
   `/private/tmp/claude-501/-Users-sumit-Documents-LegacyGuard/51a1ac6f-efe0-499a-958b-a667b5aa61b9/scratchpad/buf-bin/buf`
@@ -224,7 +227,7 @@ every caller does `str(...)` and gets "False", which `os_sandbox.active`/`wrap` 
 stays on (fails safe, but silently). `behavioral_diff.cwd_mode: off` has the same problem (`str(... or "auto")` turns
 False into "auto"). Fix in config loading (map False to "off") or quote the values in the README.
 
-**Next (start here):** finish the arrow check of 7.7 (D4; see the top of this file), then the 7.5b DRF
+**Next (start here):** D4 of the arrow check (see the top of this file), then the 7.5b DRF
 check (D14). Each needs its own plan and review. The 7.4 follow-ups (7.4b bwrap overlay, phase 2 imports, empty-mode rule, cwd masking) stay
 queued. 7.6 Part A optional follow-ups: run the real oasdiff once (timing, JSON shape against `tests/oasdiff_fake.py`);
 Linux bwrap sibling-ref path; Django 6.0 and a real Django project; Stop end to end through `stop_audit.handle`;

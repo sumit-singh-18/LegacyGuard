@@ -8,9 +8,12 @@ on the baseline says nothing about this session and is left out.
 from __future__ import annotations
 
 import concurrent.futures as cf
+import configparser
 import os
 import re
+import shlex
 import subprocess
+import time
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -93,6 +96,7 @@ def run(cfg, tree_root: str, nodeids: list[str], timeout: float) -> dict[str, di
         return {}
     py = cfgmod.target_python(cfg)
     with scratch.current(cfg, tree_root) as cwd, tempfile.TemporaryDirectory(prefix="lgtests") as tmp:
+        began = time.monotonic()  # the timeout covers pytest (and a --no-cov retry), as before, not the folder setup
         report = Path(tmp) / "junit.xml"
         env = clean_env(cfg)
         extra = [str(Path(tree_root) / r) for r in cfg.raw.get("source_roots") or []]
@@ -102,25 +106,30 @@ def run(cfg, tree_root: str, nodeids: list[str], timeout: float) -> dict[str, di
         # "tests." prefix and to_nodeid would drop the results. Results stay keyed by relative nodeids, which the
         # baseline cache compares across trees.
         args = [str(Path(tree_root) / n) for n in nodeids]
-        cmd = [py, "-B", "-c", LAUNCH, "-q", "-p", "no:cacheprovider", "--no-header", f"--junitxml={report}",
-               "-o", "junit_family=xunit2", f"--rootdir={tree_root}", *args]
-        writable = [tempfile.gettempdir(), tmp] + ([cwd.path] if cwd.strategy != "off" else [])
-        cmd = os_sandbox.wrap(cmd, py, writable=writable, readonly=[str(cfg.root), tree_root],
-                              mode=str(cfg.behavioral_diff.get("os_sandbox", "auto")))
+        flag = cov_flag(cfg, env, root=tree_root)
+
+        def build(cov: list[str]) -> list[str]:
+            cmd = [py, "-B", "-c", LAUNCH, "-q", "-p", "no:cacheprovider", "--no-header", *cov, f"--junitxml={report}",
+                   "-o", "junit_family=xunit2", f"--rootdir={tree_root}", *args]
+            writable = [tempfile.gettempdir(), tmp] + ([cwd.path] if cwd.strategy != "off" else [])
+            return os_sandbox.wrap(cmd, py, writable=writable, readonly=[str(cfg.root), tree_root],
+                                   mode=str(cfg.behavioral_diff.get("os_sandbox", "auto")))
         try:
-            os_sandbox.run(cmd, timeout, cwd=cwd.path, env=env, capture_output=True, text=True)
+            run_with_cov_retry(build, flag, lambda cmd, left: os_sandbox.run(cmd, left, cwd=cwd.path, env=env,
+                                                                             capture_output=True, text=True),
+                               timeout, began)
         except (subprocess.TimeoutExpired, OSError):
             return {}
         return _parse_junit(report, tree_root)
 
 
+XDIST_PROBE = ("import importlib.util, sys; f = importlib.util.find_spec; "
+               "print(f('pytest') is not None, f('xdist') is not None, f('pytest_cov') is not None)")
 
-XDIST_PROBE = "import importlib.util, sys; print(importlib.util.find_spec('pytest') is not None, importlib.util.find_spec('xdist') is not None)"
 
-
-def pytest_available(cfg, timeout: float = 20) -> tuple[bool, bool] | None:
-    """(pytest importable, xdist importable) in the target interpreter, or None when the probe could not run. Only
-    find_spec: nothing is imported."""
+def pytest_available(cfg, timeout: float = 20) -> tuple[bool, bool, bool] | None:
+    """(pytest importable, xdist importable, pytest-cov importable) in the target interpreter, or None when the probe
+    could not run. Only find_spec: nothing is imported."""
     py = cfgmod.target_python(cfg)
     try:
         done = os_sandbox.run([py, "-c", XDIST_PROBE], timeout, capture_output=True, text=True,
@@ -128,9 +137,137 @@ def pytest_available(cfg, timeout: float = 20) -> tuple[bool, bool] | None:
     except (subprocess.TimeoutExpired, OSError):
         return None
     words = (done.stdout or "").split()
-    if len(words) != 2:
+    if len(words) != 3:
         return None
-    return words[0] == "True", words[1] == "True"
+    return words[0] == "True", words[1] == "True", words[2] == "True"
+
+
+# ---- pytest-cov in the project's options (Sprint 7.7 fixes, F5/F6) ----
+# A project whose addopts carry --cov... starts pytest-cov's own coverage in every run: it replaces the coverage map's
+# collector and writes .coverage / coverage.xml into the tree. pytest-cov's --no-cov turns it off, but it is a usage
+# error when pytest-cov is installed and not loaded, so it is passed only when the plugin will load, and a run that
+# still stops with "unrecognized arguments: --no-cov" is run once more without it.
+
+NO_COV = "--no-cov"
+NO_COV_ERROR = "unrecognized arguments: --no-cov"
+_COV_OFF = {"no:cov", "no:pytest_cov", "no:pytest_cov.plugin"}
+_COV_ON = {"pytest_cov", "pytest_cov.plugin"}
+
+
+def ini_addopts(root: str) -> str:
+    """The addopts text of the pytest ini file pytest would use in root (pytest.ini, .pytest.ini, pyproject.toml,
+    tox.ini, setup.cfg, first match), or "" when none is found or it cannot be read."""
+    base = Path(root)
+    for name, section in (("pytest.ini", "pytest"), (".pytest.ini", "pytest"), ("pyproject.toml", None),
+                          ("tox.ini", "pytest"), ("setup.cfg", "tool:pytest")):
+        path = base / name
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if section is None:
+            found = _toml_addopts(text)
+            if found is None:
+                continue
+            return found
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            parser.read_string(text)
+        except configparser.Error:
+            if name.startswith(("pytest", ".pytest")):
+                return ""
+            continue
+        if parser.has_section(section):
+            return parser.get(section, "addopts", fallback="") or ""
+        if name.startswith(("pytest", ".pytest")):
+            return ""  # pytest.ini is the ini file even without a [pytest] section
+    return ""
+
+
+def _toml_addopts(text: str) -> str | None:
+    """addopts of [tool.pytest.ini_options] (or [tool.pytest]), None when the file has no pytest table."""
+    data = None
+    try:
+        import tomllib as toml  # Python 3.11+
+    except ImportError:
+        try:
+            import tomli as toml  # type: ignore[no-redef]
+        except ImportError:
+            toml = None
+    if toml is not None:
+        try:
+            data = toml.loads(text)
+        except Exception:  # noqa: BLE001 - an unreadable file: fall back to the text
+            data = None
+    if data is not None:
+        tool = (data.get("tool") or {}).get("pytest")
+        if not isinstance(tool, dict):
+            return None
+        table = tool.get("ini_options") if isinstance(tool.get("ini_options"), dict) else tool
+        value = table.get("addopts", "")
+        return " ".join(str(v) for v in value) if isinstance(value, list) else str(value or "")
+    m = re.search(r"^\[tool\.pytest(?:\.ini_options)?\]\s*$(.*?)(?=^\[|\Z)", text, re.M | re.S)
+    if not m:
+        return None
+    a = re.search(r"^addopts\s*=\s*(.+?)$", m.group(1), re.M)
+    return a.group(1).strip("'\"[] ") if a else ""
+
+
+def _words(text: str) -> list[str]:
+    try:
+        return shlex.split(text)
+    except ValueError:
+        return text.split()
+
+
+def _plugin_args(words: list[str]) -> list[str]:
+    """The names given to -p (`-p name`, `-pname`, `-p=name`)."""
+    out = []
+    for i, w in enumerate(words):
+        if w == "-p" and i + 1 < len(words):
+            out.append(words[i + 1])
+        elif w.startswith("-p=") or (w.startswith("-p") and not w.startswith("--") and len(w) > 2):
+            out.append(w[3:] if w.startswith("-p=") else w[2:])
+    return out
+
+
+def cov_flag(cfg, env: dict, probe=None, root: str | None = None) -> list[str]:
+    """["--no-cov"] when pytest-cov is installed in the target interpreter and will load, else []. Not loaded: the
+    probe did not find it; plugin autoload is off (PYTEST_DISABLE_PLUGIN_AUTOLOAD set, or --disable-plugin-autoload in
+    the ini addopts or PYTEST_ADDOPTS) and no `-p pytest_cov` brings it back; or `-p no:cov` / `-p no:pytest_cov` is in
+    the ini addopts or PYTEST_ADDOPTS. probe: pytest_available()'s answer, measured when not given."""
+    if probe is None:
+        probe = pytest_available(cfg)
+    if not probe or len(probe) < 3 or not probe[2]:
+        return []
+    words = _words(ini_addopts(root or cfg.root)) + _words(str(env.get("PYTEST_ADDOPTS") or ""))
+    plugins = set(_plugin_args(words))
+    if plugins & _COV_OFF:
+        return []
+    autoload_off = bool(env.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD")) or "--disable-plugin-autoload" in words
+    if autoload_off and not plugins & _COV_ON:
+        return []
+    return [NO_COV]
+
+
+def run_with_cov_retry(build, flag: list[str], runner, timeout: float, began: float):
+    """runner(build(flag), time left); when that stops with a usage error about --no-cov, once more without it in the
+    time still left. Returns the finished process, with `no_cov_retry` set on it."""
+    done = runner(build(flag), max(0.1, timeout - (time.monotonic() - began)))
+    retried = False
+    if flag and done.returncode == 4 and NO_COV_ERROR in ((done.stdout or "") + (done.stderr or "")):
+        left = timeout - (time.monotonic() - began)
+        if left <= 0:
+            raise subprocess.TimeoutExpired("pytest", timeout)
+        done = runner(build([a for a in flag if a != NO_COV]), left)
+        retried = True
+    try:
+        done.no_cov_retry = retried
+    except AttributeError:
+        pass
+    return done
 
 
 def _parse_cases(path: Path, root: str) -> dict[str, dict] | None:
@@ -166,32 +303,42 @@ def _parse_cases(path: Path, root: str) -> dict[str, dict] | None:
 
 
 def run_cases(cfg, tree_root: str, rel_paths: list[str], timeout: float, env_extra: dict | None = None,
-              no_xdist: bool = False) -> dict | None:
+              no_xdist: bool = False, probe=None) -> dict | None:
     """Run test files by explicit path, sandboxed, and return each parametrized case apart (Sprint 7.7, characterize):
     {"cases": {nodeid[id]: {outcome, message}}, "exit": code, "output": last lines}. Unlike run: no PYTHONPATH (the
     file's own header must make the import work), env_extra after clean_env (PYTHONHASHSEED), its own throwaway working
-    folder, and -p no:xdist when xdist is installed. None on a timeout, a failed start or no junit report."""
+    folder, and -p no:xdist when xdist is installed. `--no-cov` when pytest-cov will load (cov_flag, one retry without
+    it on a usage error; `no_cov_retry` in the result). probe: pytest_available()'s answer, measured when not given.
+    None on a timeout, a failed start or no junit report."""
     py = cfgmod.target_python(cfg)
     with scratch.current(cfg, tree_root) as cwd, tempfile.TemporaryDirectory(prefix="lgtests") as tmp:
+        began = time.monotonic()  # the timeout covers pytest (and a --no-cov retry), as before, not the folder setup
         report = Path(tmp) / "junit.xml"
         env = clean_env(cfg)
         env.pop("PYTHONPATH", None)
         env.update({str(k): str(v) for k, v in (env_extra or {}).items()})
         args = [str(Path(tree_root) / r) for r in rel_paths]
-        cmd = [py, "-B", "-c", LAUNCH, "-q", "-p", "no:cacheprovider", *(["-p", "no:xdist"] if no_xdist else []),
-               "--no-header", f"--junitxml={report}", "-o", "junit_family=xunit2", f"--rootdir={tree_root}", *args]
-        writable = [tempfile.gettempdir(), tmp] + ([cwd.path] if cwd.strategy != "off" else [])
-        cmd = os_sandbox.wrap(cmd, py, writable=writable, readonly=[str(cfg.root), tree_root],
-                              mode=str(cfg.behavioral_diff.get("os_sandbox", "auto")))
+        flag = cov_flag(cfg, env, probe=probe, root=tree_root)
+
+        def build(cov: list[str]) -> list[str]:
+            cmd = [py, "-B", "-c", LAUNCH, "-q", "-p", "no:cacheprovider", *(["-p", "no:xdist"] if no_xdist else []),
+                   "--no-header", *cov, f"--junitxml={report}", "-o", "junit_family=xunit2", f"--rootdir={tree_root}",
+                   *args]
+            writable = [tempfile.gettempdir(), tmp] + ([cwd.path] if cwd.strategy != "off" else [])
+            return os_sandbox.wrap(cmd, py, writable=writable, readonly=[str(cfg.root), tree_root],
+                                   mode=str(cfg.behavioral_diff.get("os_sandbox", "auto")))
         try:
-            done = os_sandbox.run(cmd, timeout, cwd=cwd.path, env=env, capture_output=True, text=True)
+            done = run_with_cov_retry(build, flag, lambda cmd, left: os_sandbox.run(cmd, left, cwd=cwd.path, env=env,
+                                                                                    capture_output=True, text=True),
+                                      timeout, began)
         except (subprocess.TimeoutExpired, OSError):
             return None
         cases = _parse_cases(report, tree_root)
         if cases is None:
             return None
         tail = "\n".join(((done.stdout or "") + (done.stderr or "")).strip().splitlines()[-30:])
-        return {"cases": cases, "exit": done.returncode, "output": tail, "cwd": cwd.label}
+        return {"cases": cases, "exit": done.returncode, "output": tail, "cwd": cwd.label,
+                "no_cov_retry": bool(getattr(done, "no_cov_retry", False))}
 
 
 def compare(cfg, baseline_root: str, work_root: str, nodeids: list[str], old_cache: dict) -> tuple[list[dict], dict, dict]:

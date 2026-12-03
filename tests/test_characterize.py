@@ -1362,3 +1362,411 @@ def test_3_cause_named_when_the_unfrozen_runs_agree(tmp_path, make_cfg, monkeypa
     r = char(cfg, "pkg/st.py", seeds=(11, 22, 33))
     fr = next(f for f in r.functions if f.qualname == "stamp")
     assert fr.cases == 0 and fr.dropped == {"disagreed between runs (time readings)": 1}, characterize.render_report(r)
+
+
+# ---- Sprint 7.7 fixes (docs/research/2026-12-sprint7-7-fixes-plan.md): F7 classmethods keep planted bugs ----
+
+SHAPES = {"pkg/__init__.py": "", "pkg/figure.py": '''
+    class Shape:
+        def __init__(self, k: int):
+            self.k = k
+
+        @classmethod
+        def from_sides(cls, a: int, b: int):
+            if a > b:
+                return cls.__name__ + str(a * b)
+            return cls.__name__ + str(a + b)
+
+        @staticmethod
+        def scale(a: int, b: int):
+            if a > b:
+                return a * b
+            return a - b
+
+        @property
+        def twice(self):
+            if self.k > 3:
+                return self.k * 2
+            return self.k + 1
+''', "tests/test_figure.py": '''
+    from pkg.figure import Shape
+
+
+    def test_figure():
+        assert Shape.from_sides(3, 2) == "Shape6"
+        assert Shape.from_sides(1, 4) == "Shape5"
+        assert Shape.scale(3, 2) == 6
+        assert Shape.scale(1, 4) == -3
+        assert Shape(5).twice == 10
+        assert Shape(1).twice == 2
+'''}
+
+
+def test_f7a_classmethod_matrix_characterize(tmp_path, make_cfg):
+    cfg = project(tmp_path, make_cfg, SHAPES)
+    r = char(cfg, "pkg/figure.py")
+    text = characterize.render_report(r)
+    assert r.written, text
+    fr = next(f for f in r.functions if f.qualname == "Shape.from_sides")
+    assert fr.cases and fr.mutants_total > 0, text
+    assert "Shape.from_sides: no planted bugs" not in text and "recompiled on its own" not in text, text
+
+
+def test_f7c_static_property_unchanged(tmp_path, make_cfg):
+    cfg = project(tmp_path, make_cfg, SHAPES)
+    r = char(cfg, "pkg/figure.py")
+    text = characterize.render_report(r)
+    assert r.written, text
+    rows = {f.qualname: (f.cases, f.classes, f.mutants_total, f.mutants_killed, list(f.survived)) for f in r.functions}
+    # Pinned on this fixture before the F7 change (lg_worker._compile_variant): plain-function bindings are untouched.
+    assert rows["Shape.scale"] == (4, 3, 5, 5, []), text
+    assert rows["Shape.twice"] == (1, 1, 8, 3, ["`Gt -> GtE`", "`3 -> 4`", "`returns None`"]), text
+
+
+# ---- Sprint 7.7 fixes, F1: @overload stubs, property accessors and repeated definitions share one qualname ----
+
+OVER = {"pkg/__init__.py": "", "pkg/over.py": '''
+    import typing
+    from typing import overload
+
+
+    @overload
+    def convert(x: int) -> int: ...
+    @overload
+    def convert(x: str) -> str: ...
+    def convert(x):
+        if isinstance(x, int):
+            return x * 2
+        return x.upper()
+
+
+    class Reader:
+        @typing.overload
+        def token(self, box: dict) -> int: ...
+        @typing.overload
+        def token(self, box: list) -> int: ...
+        def token(self, box):
+            box["seen"] = len(box) + 10
+            return len(box) * 3
+
+
+    def plain(n: int):
+        if n > 5:
+            return n - 5
+        return n + 100
+''', "tests/test_over.py": '''
+    from pkg.over import Reader, convert, plain
+
+
+    def test_over():
+        assert convert(3) == 6
+        assert convert("ab") == "AB"
+        assert Reader().token({"k": 5}) == 6
+        assert plain(4) == 104
+        assert plain(9) == 4
+'''}
+
+
+def _defs(text: str) -> list[str]:
+    import ast
+    return [n.name for n in ast.parse(text).body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+
+def _collected(root: Path, test_file: Path, cwd: Path) -> int:
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    done = subprocess.run([TARGET_PY, "-m", "pytest", "-q", "--collect-only", "-p", "no:cacheprovider", f"--rootdir={root}",
+                           str(test_file)], cwd=cwd, capture_output=True, text=True, env=env, timeout=120)
+    return sum(1 for ln in done.stdout.splitlines() if "::" in ln)
+
+
+def _drops_agree(r) -> None:
+    rows = sum(sum(f.dropped.values()) for f in r.functions)
+    assert rows == sum(r.dropped.values()), (rows, r.dropped, [(f.qualname, f.dropped) for f in r.functions])
+
+
+@needs_pytest
+def test_f1a_overload_whole_file(tmp_path, make_cfg):
+    cfg = project(tmp_path, make_cfg, OVER)
+    r = char(cfg, "pkg/over.py")
+    text = characterize.render_report(r)
+    assert r.written, text
+    names = [f.qualname for f in r.functions]
+    assert sorted(names) == ["Reader.token", "convert", "plain"], names
+    for q in ("convert", "Reader.token"):
+        assert f"{q}: 2 `@overload` stubs skipped; the implementation is characterized" in r.notes, r.notes
+    assert "did not run" not in text, text
+    out = out_file(cfg, "pkg/over.py").read_text()
+    defs = _defs(out)
+    assert defs.count("test_convert_returns") == 1 and len(defs) == len(set(defs)), defs
+    assert _collected(Path(cfg.root), out_file(cfg, "pkg/over.py"), tmp_path) == r.total_cases, text
+
+
+def test_f1b_overload_qualname_merge(tmp_path, make_cfg):
+    cfg = project(tmp_path, make_cfg, OVER)
+    first = char(cfg, "pkg/over.py")
+    assert first.written, characterize.render_report(first)
+    before = characterize.parse_blocks(out_file(cfg, "pkg/over.py").read_text())[0]
+    r = char(cfg, "pkg/over.py::Reader.token")
+    assert r.written, characterize.render_report(r)
+    out = out_file(cfg, "pkg/over.py").read_text()
+    after = characterize.parse_blocks(out)[0]
+    assert len([q for q, _ in after if q == "Reader.token"]) == len([q for q, _ in before if q == "Reader.token"]) >= 1
+    assert [b for b in after if b[0] != "Reader.token"] == [b for b in before if b[0] != "Reader.token"]
+    defs = _defs(out)
+    assert len(defs) == len(set(defs)), defs
+
+
+def test_f1c_drop_counts_agree(tmp_path, make_cfg):
+    cfg = project(tmp_path, make_cfg, OVER)
+    whole = char(cfg, "pkg/over.py")
+    _drops_agree(whole)
+    one = char(cfg, "pkg/over.py::convert")
+    _drops_agree(one)
+    assert [f.qualname for f in one.functions] == ["convert"]
+
+
+def test_f1d_only_stubs(tmp_path, make_cfg):
+    cfg = project(tmp_path, make_cfg, {"pkg/__init__.py": "", "pkg/shapes.py": '''
+        from typing import overload
+
+
+        @overload
+        def shape(x: int) -> int: ...
+        @overload
+        def shape(x: str) -> str: ...
+
+
+        def real(x: int):
+            return x + 1
+    '''})
+    with pytest.raises(characterize.Refused) as stop:
+        char(cfg, "pkg/shapes.py::shape")
+    assert "only `@overload` stubs" in str(stop.value)
+    keep, skipped, _notes = characterize._functions((Path(cfg.root) / "pkg/shapes.py").read_text())
+    assert [s.qualname for s in keep] == ["real"] and dict(skipped)["shape"].startswith("only `@overload` stubs")
+
+
+def test_f1e_redefinition(tmp_path, make_cfg):
+    cfg = project(tmp_path, make_cfg, {"pkg/__init__.py": "", "pkg/twice.py": '''
+        def f(n: int):
+            return n + 1
+
+
+        def f(n: int):
+            if n > 3:
+                return n * 7
+            return n - 70
+    ''', "tests/test_twice.py": '''
+        from pkg.twice import f
+
+
+        def test_f():
+            assert f(5) == 35
+            assert f(1) == -69
+    '''})
+    r = char(cfg, "pkg/twice.py")
+    text = characterize.render_report(r)
+    assert r.written, text
+    assert [f.qualname for f in r.functions] == ["f"], text
+    assert "f: defined 2 times in the file; the last definition (line 5) is characterized" in r.notes, r.notes
+    out = out_file(cfg, "pkg/twice.py").read_text()
+    assert "((5,), {}), 35" in out and "((1,), {}), -69" in out, out
+    assert "((5,), {}), 6" not in out, out
+
+
+def test_f1f_duplicate_blocks_collapsed(tmp_path, make_cfg):
+    cfg = project(tmp_path, make_cfg, {"pkg/__init__.py": "", "pkg/pair.py": '''
+        def g(n: int):
+            if n > 2:
+                return n * 4
+            return n + 40
+
+
+        def other(n: int):
+            return n - 1
+    ''', "tests/test_pair.py": '''
+        from pkg.pair import g, other
+
+
+        def test_pair():
+            assert g(3) == 12
+            assert g(1) == 41
+            assert other(5) == 4
+    '''})
+    first = char(cfg, "pkg/pair.py")
+    assert first.written, characterize.render_report(first)
+    final = out_file(cfg, "pkg/pair.py")
+    text = final.read_text()
+    blocks = characterize.parse_blocks(text)[0]
+    g_block = next(b for q, b in blocks if q == "g")
+    # An older version wrote the same block twice: duplicate it, then give the file a valid digest and record it.
+    old = text.replace(g_block, g_block + "\n\n" + g_block, 1)
+    head = characterize.HEADER_LINE.search(old)
+    old = old.replace(head.group("digest"), characterize.digest_of(old))
+    final.write_text(old)
+    final_rel = final.relative_to(cfg.root).as_posix()
+    characterize._write_record(cfg, final_rel, __import__("hashlib").sha256(final.read_bytes()).hexdigest())
+    assert [q for q, _ in characterize.parse_blocks(old)[0]].count("g") == 2 * [q for q, _ in blocks].count("g")
+    r = char(cfg, "pkg/pair.py::other")
+    assert r.written, characterize.render_report(r)
+    after = characterize.parse_blocks(final.read_text())[0]
+    assert [b for q, b in after if q == "g"] == [b for q, b in blocks if q == "g"]
+    assert "removed 1 duplicate test blocks for g (written by an older version)" in r.notes, r.notes
+
+
+def test_f1g_stub_alias():
+    text = '''
+import typing as t
+
+
+def overload_handler(kind):
+    def wrap(fn):
+        return fn
+    return wrap
+
+
+@t.overload
+def a(x: int) -> int: ...
+def a(x):
+    return x
+
+
+@overload_handler("x")
+def b(x):
+    return x
+'''
+    keep, skipped, notes = characterize._functions(text)
+    assert [s.qualname for s in keep] == ["overload_handler", "a", "b"]
+    assert notes == ["a: 1 `@overload` stubs skipped; the implementation is characterized"]
+    stub = next(s for s in characterize.symbols.extract(text)[0] if s.qualname == "a")
+    assert characterize._is_overload_stub(stub)
+    for decs in (["overload"], ["typing.overload"], ["typing_extensions.overload"], ["t.overload"]):
+        assert characterize._is_overload_stub(type("S", (), {"decorators": decs})())
+    for decs in (["overload_handler('x')"], ["overload()"], ["overloaded"], []):
+        assert not characterize._is_overload_stub(type("S", (), {"decorators": decs})())
+
+
+def test_f1h_property_setter(tmp_path, make_cfg):
+    cfg = project(tmp_path, make_cfg, {"pkg/__init__.py": "", "pkg/box.py": '''
+        class Box:
+            def __init__(self, items: list):
+                self.items = items
+
+            @property
+            def size(self):
+                if len(self.items) > 2:
+                    return len(self.items) * 10
+                return len(self.items)
+
+            @size.setter
+            def size(self, v):
+                self.items = list(range(v + 7))
+    ''', "tests/test_box.py": '''
+        from pkg.box import Box
+
+
+        def test_box():
+            assert Box([1, 2, 3]).size == 30
+            assert Box([]).size == 0
+    '''})
+    r = char(cfg, "pkg/box.py")
+    text = characterize.render_report(r)
+    assert r.written, text
+    assert [f.qualname for f in r.functions] == ["Box.__init__", "Box.size"], text
+    assert "Box.size: property setter/deleter skipped; the getter is characterized" in r.notes, r.notes
+    fr = r.functions[1]
+    assert fr.cases, text
+    assert not any(w.startswith("raised before the function body ran") for w in r.dropped), r.dropped
+    out = out_file(cfg, "pkg/box.py").read_text()
+    assert "result = _finish(obj.size)" in out, out
+    for line in case_lines(out).values():
+        assert "}), (), {}), " in line, line   # (constructor), then no arguments: no `v` in any case
+    assert all("7" not in s for s in fr.survived), fr.survived              # planted bugs come from the getter
+
+
+# ---- Sprint 7.7 fixes, F2: whole-file runs reach 8 functions; the count cap is worded apart from time ----
+
+MANY = {"pkg/__init__.py": "", "pkg/many.py": "".join(f'''
+    def f{k}(x: int):
+        return x + {k * 11 + 20}
+
+''' for k in range(10)), "tests/test_many.py": "from pkg.many import " + ", ".join(f"f{k}" for k in range(10)) + "\n\n\n"
+    "def test_many():\n" + "".join(f"    assert f{k}({k + 30}) == {k + 30 + k * 11 + 20}\n" for k in range(10))}
+CAP_NOTE = "not run in this call (at most 8 functions per run); run again with ::qualname"
+
+
+def test_f2a_run_count_rule():
+    assert characterize.run_count(42, 2.0, 10) == 8
+    assert characterize.run_count(37, 2.0, 10) == 7
+    assert characterize.run_count(30, 2.0, 10) == 6
+    assert characterize.run_count(8, 2.0, 3) == 1
+    assert characterize.run_count(42, 2.0, 5) == 5
+
+
+@needs_pytest
+def test_f2b_whole_file_reaches_eight(tmp_path, make_cfg):
+    cfg = project(tmp_path, make_cfg, MANY)
+    r = characterize.run(cfg, "pkg/many.py", seeds=SEEDS, started=time.monotonic() + 20)
+    text = characterize.render_report(r)
+    assert r.written, text
+    rows = {f.qualname: f for f in r.functions}
+    assert sum(1 for f in r.functions if f.cases) == 8, text
+    assert rows["f8"].note == CAP_NOTE and rows["f9"].note == CAP_NOTE, text
+    assert "Time budget hit" not in text, text
+    # Without the injected start, only the count-cap wording is asserted: it is decided before any time check.
+    plain = characterize.run(cfg, "pkg/many.py", seeds=SEEDS)
+    rows = {f.qualname: f for f in plain.functions}
+    assert rows["f8"].note == CAP_NOTE and rows["f9"].note == CAP_NOTE, characterize.render_report(plain)
+
+
+def test_f2c_time_wording_kept(tmp_path, make_cfg, monkeypatch):
+    cfg = project(tmp_path, make_cfg, MANY)
+    monkeypatch.setattr(characterize, "SHARE_INPUTS_S", 0)
+    r = char(cfg, "pkg/many.py")
+    text = characterize.render_report(r)
+    assert not r.written and "inputs" in r.budget_hit, text
+    assert rows_note(r, "f0") == "not run in this call (time); run again with ::qualname", text
+    assert "Time budget hit in: inputs" in text, text
+    assert "at most 8 functions" not in text, text
+
+
+def rows_note(r, q: str) -> str:
+    return next(f.note for f in r.functions if f.qualname == q)
+
+
+@needs_pytest
+def test_f2d_deadline_bound(tmp_path, make_cfg, monkeypatch):
+    cfg = project(tmp_path, make_cfg, {"pkg/__init__.py": "", "pkg/sleepy.py": "import time\n\n" + "".join(f'''
+        def s{k}(x: int):
+            time.sleep(3)
+            return x + {k}
+
+    ''' for k in range(8)), "tests/test_sleepy.py": "from pkg.sleepy import " + ", ".join(f"s{k}" for k in range(8))
+        + "\n\n\ndef test_sleepy():\n" + "".join(f"    s{k}(1)\n" for k in range(8))})
+    for name, value in (("CHARACTERIZE_DEADLINE_S", 20), ("SHARE_INPUTS_S", 4), ("SHARE_MATRIX_S", 3), ("SHARE_PYTEST_S", 8),
+                        ("MARGIN_S", 2), ("MIN_RUNS_S", 3), ("MIN_MATRIX_S", 2), ("MIN_ROUND_S", 3)):
+        monkeypatch.setattr(characterize, name, value)
+    began = time.monotonic()
+    r = char(cfg, "pkg/sleepy.py")
+    total = time.monotonic() - began
+    assert total < 20 + 5, (total, r.timings, characterize.render_report(r))
+    out = out_file(cfg, "pkg/sleepy.py")
+    if r.written:
+        now = junit(Path(cfg.root), out, tmp_path)
+        assert now and all(v == "passed" for v in now.values()), now
+    else:
+        assert not out.exists()
+
+
+# ---- Sprint 7.7 fixes, F3 (D7 (a)): a whole-file run names the earlier blocks it removed ----
+
+def test_f3a_whole_file_names_removed_blocks(tmp_path, make_cfg):
+    cfg = project(tmp_path, make_cfg, MANY)
+    one = char(cfg, "pkg/many.py::f9")
+    assert one.written, characterize.render_report(one)
+    r = characterize.run(cfg, "pkg/many.py", seeds=SEEDS, started=time.monotonic() + 20)
+    text = characterize.render_report(r)
+    assert r.written, text
+    assert (f"removed the earlier tests for f9 (this run did not characterize it: {CAP_NOTE}); run again with ::f9 to "
+            "get them back") in r.notes, text
+    assert "f9" not in {q for q, _ in characterize.parse_blocks(out_file(cfg, "pkg/many.py").read_text())[0]}

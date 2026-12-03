@@ -35,7 +35,6 @@ from runner import diff
 
 CHARACTERIZE_DEADLINE_S = 90
 SHARE_INPUTS_S = 15
-SHARE_RUNS_S = 30
 SHARE_MATRIX_S = 15
 SHARE_PYTEST_S = 25
 MARGIN_S = 5
@@ -62,6 +61,8 @@ MARK = "# legacyguard-characterize: qualname="
 HEADER_LINE = re.compile(r"^legacyguard-characterize: target=(?P<target>.+?) digest=sha256:(?P<digest>[0-9a-f]{64})$", re.M)
 SOURCE_RANK = {"tests": 0, "examples": 1, "carved": 1}
 NO_SELF = "no writable self (constructor needs values the guard could not write)"
+TIME_NOTE = "not run in this call (time); run again with ::qualname"
+COUNT_CAP_NOTE = f"not run in this call (at most {MAX_FUNCTIONS} functions per run); run again with ::qualname"
 LOW_ENTROPY = "reads randomness or the clock; its result could match by chance"
 DUNDER = re.compile(r"^__\w+__$")
 SANDBOX_ERRNOS = {1, 13, 30}  # EPERM, EACCES, EROFS
@@ -180,24 +181,79 @@ def split_target(target: str) -> tuple[str, str | None]:
     return target, None
 
 
-def _functions(text: str) -> tuple[list, list]:
-    """(symbols to characterize, [(qualname, why skipped)]). Module functions and methods of classes (top-level or
-    nested); nested functions, classes and dunder methods are skipped (D6)."""
+def _is_overload_stub(sym) -> bool:
+    """A typing `@overload` stub: a bare decorator whose last dotted part is `overload` (`overload`, `typing.overload`,
+    `typing_extensions.overload`, `t.overload`); a call such as `@overload_handler(...)` or `@overload()` is not one."""
+    for dec in getattr(sym, "decorators", None) or []:
+        dec = dec.strip()
+        if "(" in dec:
+            continue
+        if dec.rsplit(".", 1)[-1] == "overload":
+            return True
+    return False
+
+
+def _is_accessor(sym) -> bool:
+    """A property's `@<name>.setter`, `.deleter` or `.getter` definition; it shares the getter's qualname."""
+    name = sym.qualname.rsplit(".", 1)[-1]
+    return any(dec.strip() in (f"{name}.setter", f"{name}.deleter", f"{name}.getter") for dec in sym.decorators or [])
+
+
+def _functions(text: str) -> tuple[list, list, list]:
+    """(symbols to characterize, [(qualname, why skipped)], notes). Module functions and methods of classes (top-level
+    or nested); nested functions, classes and dunder methods are skipped (D6). One symbol per qualname: `@overload`
+    stubs and property setters/deleters/getters are dropped, and of the definitions left the last one in source order
+    is kept (the binding a top-to-bottom import leaves)."""
     syms = symbols.extract(text)[0]
     kinds = {s.qualname: s.kind for s in syms}
-    keep, skipped = [], []
+    stubs: dict = {}
+    accessors: dict = {}
+    rest = []
     for s in syms:
         if s.kind == "class":
             continue
-        parent = s.qualname.rsplit(".", 1)[0] if "." in s.qualname else ""
+        if _is_overload_stub(s):
+            stubs[s.qualname] = stubs.get(s.qualname, 0) + 1
+            continue
+        if s.kind == "method" and _is_accessor(s):
+            accessors[s.qualname] = accessors.get(s.qualname, 0) + 1
+            continue
+        rest.append(s)
+    last: dict = {}
+    count: dict = {}
+    for s in rest:
+        last[s.qualname] = s
+        count[s.qualname] = count.get(s.qualname, 0) + 1
+    keep, skipped, notes = [], [], []
+    seen: set = set()
+    for s in syms:  # source order of first appearance, so a qualname keeps its place
+        q = s.qualname
+        if s.kind == "class" or q in seen:
+            continue
+        seen.add(q)
+        if q not in last:
+            if q in stubs:
+                skipped.append((q, "only `@overload` stubs (no implementation in this file)"))
+            elif q in accessors:
+                skipped.append((q, "a property accessor without its @property definition"))
+            continue
+        k = last[q]
+        parent = q.rsplit(".", 1)[0] if "." in q else ""
         if parent and kinds.get(parent) != "class":
-            skipped.append((s.qualname, "a nested function"))
+            skipped.append((q, "a nested function"))
             continue
-        if DUNDER.match(s.name):
-            skipped.append((s.qualname, "a dunder method (D6)"))
+        if DUNDER.match(k.name):
+            skipped.append((q, "a dunder method (D6)"))
             continue
-        keep.append(s)
-    return keep, skipped
+        if q in stubs:
+            notes.append(f"{q}: {stubs[q]} `@overload` stubs skipped; the implementation is characterized")
+        if q in accessors:
+            notes.append(f"{q}: property setter/deleter skipped; the getter is characterized")
+        if count[q] > 1:
+            notes.append(f"{q}: defined {count[q]} times in the file; the last definition (line {k.line_start}) is "
+                         "characterized")
+        keep.append(k)
+    return keep, skipped, notes
 
 
 def digest_of(text: str) -> str:
@@ -736,7 +792,7 @@ def run(cfg, rel: str, qualname: str | None = None, force: bool = False, seeds=N
     clock = _Clock(started)
     rel = _check_target(cfg, rel)
     text = (Path(cfg.root) / rel).read_text(encoding="utf-8", errors="replace")
-    keep, skipped = _functions(text)
+    keep, skipped, fn_notes = _functions(text)
     if qualname:
         names = [s.qualname for s in keep]
         if qualname not in names:
@@ -746,12 +802,14 @@ def run(cfg, rel: str, qualname: str | None = None, force: bool = False, seeds=N
             raise Refused(f"{rel} has no function {qualname}. Its functions: {', '.join(known) or 'none'}.")
         keep = [s for s in keep if s.qualname == qualname]
         skipped = []
+        fn_notes = [n for n in fn_notes if n.startswith(qualname + ": ")]
     out_dir = Path(cfg.root).joinpath(*OUT_DIR)
     final = out_dir / output_name(rel)
     final_rel = final.relative_to(cfg.root).as_posix()
     candidate = out_dir / (CANDIDATE + final.name)
     report = Report(rel, out=final_rel, force=bool(force))
     report.functions = [FnReport(q, note=f"skipped: {why}") for q, why in skipped]
+    report.notes.extend(fn_notes)
     with _lock(cfg):
         out_dir.mkdir(parents=True, exist_ok=True)
         for stale in out_dir.glob(CANDIDATE + "*.py"):
@@ -768,7 +826,8 @@ def run(cfg, rel: str, qualname: str | None = None, force: bool = False, seeds=N
         saved = list(examples.EXCLUDED_PREFIXES)
         examples.EXCLUDED_PREFIXES[:] = saved + [own + PREFIX, own + CANDIDATE]  # our own files are not examples
         try:
-            _work(cfg, rel, text, keep, qualname, report, clock, _seeds(seeds), candidate, final, final_rel, old_text, no_xdist)
+            _work(cfg, rel, text, keep, qualname, report, clock, _seeds(seeds), candidate, final, final_rel, old_text, no_xdist,
+                  probe)
         finally:
             examples.EXCLUDED_PREFIXES[:] = saved
             examples._TEST_FILES.clear()
@@ -790,7 +849,7 @@ def _check_final(cfg, rel: str, final_rel: str, old_text: str | None, force: boo
 
 
 def _work(cfg, rel, text, keep, qualname, report: Report, clock: _Clock, seeds, candidate: Path, final: Path,
-          final_rel: str, old_text: str | None, no_xdist: bool) -> None:
+          final_rel: str, old_text: str | None, no_xdist: bool, probe=None) -> None:
     report.seeds = seeds
     seed_b, seed_c, seed_p = seeds
     py = cfgmod.target_python(cfg)
@@ -811,9 +870,13 @@ def _work(cfg, rel, text, keep, qualname, report: Report, clock: _Clock, seeds, 
     # ---- inputs ----
     inputs_until = time.monotonic() + max(0.0, clock.avail(SHARE_INPUTS_S))
     for s in keep:
-        if len(fns) >= MAX_FUNCTIONS or time.monotonic() > inputs_until:
-            fn_report(s.qualname).note = "not run in this call (time); run again with ::qualname"
-            if time.monotonic() > inputs_until and "inputs" not in report.budget_hit:
+        # The count cap is decided before the clock, so its wording never depends on speed.
+        if len(fns) >= MAX_FUNCTIONS:
+            fn_report(s.qualname).note = COUNT_CAP_NOTE
+            continue
+        if time.monotonic() > inputs_until:
+            fn_report(s.qualname).note = TIME_NOTE
+            if "inputs" not in report.budget_hit:
                 report.budget_hit.append("inputs")
             continue
         t = diff.Target(rel, s.qualname, s.kind, s.params, s.body_hash, source=s.node_text, source_start=s.line_start)
@@ -847,6 +910,10 @@ def _work(cfg, rel, text, keep, qualname, report: Report, clock: _Clock, seeds, 
         fns.append({"sym": s, "target": t, "spec": spec, "sys_rel": sys_rel, "key": f"{spec['module']}:{s.qualname}"})
         fn_report(s.qualname)
     report.timings["inputs_s"] = round(time.monotonic() - t0, 2)
+    keys = [f["key"] for f in fns]
+    if len(keys) != len(set(keys)):
+        dup = next(k for k in keys if keys.count(k) > 1)
+        raise Refused(f"internal: two functions share key {dup}; nothing was written")
     if conn is not None:
         with contextlib.suppress(Exception):
             conn.close()
@@ -861,7 +928,11 @@ def _work(cfg, rel, text, keep, qualname, report: Report, clock: _Clock, seeds, 
     det = bool(cfg.behavioral_diff.get("deterministic", True))
 
     # ---- probe and three runs ----
-    runs_avail = clock.avail(SHARE_RUNS_S, calls_after=4)  # matrix and up to three pytest rounds still to come
+    # The run phase may use what the later phases do not need (D3 (a)): the matrix and pytest shares and four folder
+    # prepares (matrix and up to three pytest rounds). clock.left() <= 90, so this is at most 45 s; it is a timeout,
+    # not time spent.
+    reserve_after = SHARE_MATRIX_S + SHARE_PYTEST_S + clock.prep_s * 4
+    runs_avail = clock.left() - MARGIN_S - reserve_after
     if runs_avail < MIN_RUNS_S:
         report.stop = "no time to run the functions"
         report.budget_hit.append("runs")
@@ -877,16 +948,14 @@ def _work(cfg, rel, text, keep, qualname, report: Report, clock: _Clock, seeds, 
         import_s = max(0.0, probe_s - prep)
         report.timings["probe_s"] = round(probe_s, 2)
     left = runs_avail - probe_s
-    n = min(MAX_FUNCTIONS, len(fns))
-    while n > 1 and (left - import_s) / n < 3 * CALL_LIMIT_S:
-        n -= 1
+    n = run_count(left, import_s, len(fns))
     per_fn = (left - import_s) / n - 2 * CALL_LIMIT_S
     if per_fn < CALL_LIMIT_S:
         report.stop = "no time to run the functions"
         report.budget_hit.append("runs")
         return
     for f in fns[n:]:
-        fn_report(f["sym"].qualname).note = "not run in this call (time); run again with ::qualname"
+        fn_report(f["sym"].qualname).note = TIME_NOTE
     if n < len(fns):
         report.budget_hit.append("runs")
     fns = fns[:n]
@@ -1057,7 +1126,16 @@ def _work(cfg, rel, text, keep, qualname, report: Report, clock: _Clock, seeds, 
 
     # ---- write, run under pytest, remove, replace ----
     _finish_file(cfg, rel, module, sys_rel, roots, chosen, bindings, kills, report, clock, seed_p, candidate, final,
-                 final_rel, old_text, qualname, no_xdist, [s.qualname for s in keep])
+                 final_rel, old_text, qualname, no_xdist, list(dict.fromkeys(s.qualname for s in keep)), probe)
+
+
+def run_count(left: float, import_s: float, n_fns: int) -> int:
+    """How many functions the three runs take: at most MAX_FUNCTIONS, each needing 3 * CALL_LIMIT_S of the run timeout
+    left after the import (left = the run phase's time minus the probe run). At least 1 when there is a function."""
+    n = min(MAX_FUNCTIONS, n_fns)
+    while n > 1 and (left - import_s) / n < 3 * CALL_LIMIT_S:
+        n -= 1
+    return n
 
 
 def greedy(first: list, mine: list, credit: dict, cap: int = MAX_CASES) -> list:
@@ -1100,23 +1178,30 @@ def _blocks_for(chosen: dict, bindings: dict, order: list[str]) -> tuple[list[tu
 
 
 def _finish_file(cfg, rel, module, sys_rel, roots, chosen, bindings, kills, report: Report, clock: _Clock, seed_p,
-                 candidate: Path, final: Path, final_rel: str, old_text, qualname, no_xdist, source_order) -> None:
-    order = [q for q in source_order if q in chosen]
+                 candidate: Path, final: Path, final_rel: str, old_text, qualname, no_xdist, source_order,
+                 probe=None) -> None:
+    order = list(dict.fromkeys(q for q in source_order if q in chosen))
     old_blocks, old_late, old_day = parse_blocks(old_text) if old_text else ([], set(), None)
     kept_old: list[tuple[str, str]] = []
     if qualname and old_text:
         current = set(source_order)
         names = {s.qualname for s in symbols.extract((Path(cfg.root) / rel).read_text(encoding="utf-8", errors="replace"))[0]}
+        seen_blocks: set = set()
+        duplicates: dict = {}
         for q, b in old_blocks:
-            if q == qualname or q in current:
-                if q != qualname:
-                    kept_old.append((q, b))
+            if q == qualname:
                 continue
-            if q in names:
+            if q in current or q in names:
+                if (q, b) in seen_blocks:  # an exact copy written by an older version (D8): keep one
+                    duplicates[q] = duplicates.get(q, 0) + 1
+                    continue
+                seen_blocks.add((q, b))
                 kept_old.append((q, b))
             else:
                 if f"dropped tests for {q} (no longer in {rel})" not in report.notes:
                     report.notes.append(f"dropped tests for {q} (no longer in {rel})")
+        for q, n in duplicates.items():
+            report.notes.append(f"removed {n} duplicate test blocks for {q} (written by an older version)")
     cand_rel = candidate.relative_to(cfg.root).as_posix()
     rounds = 0
     pytest_until = time.monotonic() + max(0.0, clock.avail(SHARE_PYTEST_S))
@@ -1143,7 +1228,8 @@ def _finish_file(cfg, rel, module, sys_rel, roots, chosen, bindings, kills, repo
             return
         candidate.write_text(text, encoding="utf-8")
         rounds += 1
-        res = affected_tests.run_cases(cfg, cfg.root, [cand_rel], avail, {"PYTHONHASHSEED": str(seed_p)}, no_xdist)
+        res = affected_tests.run_cases(cfg, cfg.root, [cand_rel], avail, {"PYTHONHASHSEED": str(seed_p)}, no_xdist,
+                                       probe=probe)
         if res is None:
             report.stop = "the tests did not finish under pytest (timeout, or no junit report)"
             return
@@ -1196,6 +1282,16 @@ def _finish_file(cfg, rel, module, sys_rel, roots, chosen, bindings, kills, repo
         _replace(candidate, final)
         _write_record(cfg, final_rel, hashlib.sha256(final.read_bytes()).hexdigest())
         report.written = True
+        if not qualname and old_text:
+            now = {q for q, _ in all_blocks}
+            for q in dict.fromkeys(q for q, _ in old_blocks):
+                if q in now:
+                    continue
+                row = next((f for f in report.functions if f.qualname == q), None)
+                if row is None:
+                    continue  # no longer in the file: not something a ::q run can bring back
+                report.notes.append(f"removed the earlier tests for {q} (this run did not characterize it: "
+                                    f"{row.note or 'no cases'}); run again with ::{q} to get them back")
         for q in order:
             fr = next(f for f in report.functions if f.qualname == q)
             mine = chosen.get(q) or []

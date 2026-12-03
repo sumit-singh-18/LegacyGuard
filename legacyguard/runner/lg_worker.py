@@ -3236,7 +3236,10 @@ def _compile_variant(fn, source: str, name: str):
     target = getattr(fn, "__func__", fn)
     namespace = dict(getattr(target, "__globals__", {}))
     exec(compile(source, getattr(target, "__code__", None) and target.__code__.co_filename or "<mutant>", "exec"), namespace)  # noqa: S102
-    return namespace[name]
+    new = namespace[name]
+    if inspect.ismethod(fn):  # a classmethod resolved as owner.name (bound to the class): keep that binding
+        return types.MethodType(new, fn.__self__)
+    return new
 
 
 def _run_mutants(fn, spec, make_self, owner, results) -> dict:

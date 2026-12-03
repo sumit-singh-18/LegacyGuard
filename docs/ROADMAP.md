@@ -400,6 +400,9 @@ written tests caught 2 of 8 planted bugs (arrow's own suite 6 of 8). Bugs to fix
 `@overload` stubs, F2 whole-file 6-function cap and "(time)" label, F5 `/legacyguard:index` under pytest-cov addopts
 (also F6: it rewrites tracked `junit.xml`), F7 classmethod mutants. Limits: F3 whole-file run drops per-method blocks,
 F4 harvested pickled `self` crowds out method inputs, F8-F11. D3 (the user's real `!` run, 2026-12-02) matched the driver's runs byte for byte; final integrity checks passed. Pending: D4 (later day).
+**Fixes after the arrow check (2026-12-03):** plan `docs/research/2026-12-sprint7-7-fixes-plan.md` (PASS round 2,
+D1-D10 (a)); F1, F2, F3 note, F5/F6, F7 built, build review PASS round 1; a fresh-clone re-check on arrow shows each
+failure gone. Optional follow-ups: timeout for the `cov_flag` probe, `tree_state` fail-open, `pytest.toml` addopts.
 
 **7.5b done (2026-11-30):** plan `docs/research/2026-11-sprint7-5b-plan.md` (reviewed in 4 rounds; user decisions
 D1-D14 and D9b as recommended). DRF 3.18.3 is pinned in `requirements-dev.txt`. ViewSet, `@api_view` and APIView routes

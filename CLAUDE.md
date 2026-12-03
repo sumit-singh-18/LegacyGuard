@@ -54,7 +54,7 @@ by a re-run under the full limit; never a detection, never fails CI, waivable). 
 
 ## Sprint 1 (branch sprint1-foundations, 2026-11-13)
 
-- **Tests:** `tests/` (pytest; 976 passed + 11 skipped locally after the 2026-12-01 pid fixes). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
+- **Tests:** `tests/` (pytest; 1005 passed + 11 skipped locally on 3.12 and 3.10 after the 2026-12-03 characterize fixes). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
   another interpreter: `LG_TEST_TARGET_PY=/path/to/python3.x`. CI: `.github/workflows/tests.yml`.
 - **Sandbox, 3 layers:** (1) OS sandbox around the worker (`runner/os_sandbox.py`: sandbox-exec on macOS,
   bubblewrap on Linux, probed once; config `behavioral_diff.os_sandbox: auto|off`). (2) PEP 578 audit hook in
@@ -799,6 +799,46 @@ choice; user decisions D1-D12 as recommended). Build review REVISE round 1 (C-le
   hour) almost always agrees in B and C, goes A-vs-B and still reads "unclassified values" (dropped correctly; only
   the reason is vague).
 - Tests: `tests/test_characterize.py` (62), `tests/test_pin.py` (8).
+- **Fixes after the arrow check (2026-12-03; plan `docs/research/2026-12-sprint7-7-fixes-plan.md`, plan review REVISE
+  round 1, PASS round 2; user decisions D1-D10 (a); build review PASS round 1):**
+  - F1: `characterize._functions` returns `(keep, skipped, notes)`: bare decorators whose last dotted part is
+    `overload` are stubs and are dropped ("N `@overload` stubs skipped"; a file with only stubs for a name: "only
+    `@overload` stubs"); `<name>.setter`/`.deleter`/`.getter` definitions are dropped so the `@property` getter (what the
+    worker resolves) is characterized; any other repeated qualname keeps the last definition with a note. Keys are
+    unique (a guard refuses otherwise) and the block order has no repeats; D8: exact duplicate blocks left in an older
+    file are collapsed on the next `::qualname` merge, with a note.
+  - F2: the run phase gets `clock.left() - MARGIN_S - (SHARE_MATRIX_S + SHARE_PYTEST_S + 4*prep)` (`SHARE_RUNS_S`
+    removed), so 8 functions fit when everything before the runs took under about 6-7 s; `run_count` is a pure helper;
+    the count cap is checked before the inputs deadline and reads "not run in this call (at most 8 functions per run)";
+    "(time)" and "Time budget hit" only when a clock limited the run. F3 (D7): a whole-file run names the earlier
+    blocks it removed.
+  - F5/F6: `affected_tests.pytest_available` probes three words (pytest, xdist, pytest-cov); `cov_flag` adds `--no-cov`
+    only when pytest-cov is installed and loaded (not with `PYTEST_DISABLE_PLUGIN_AUTOLOAD`, `--disable-plugin-autoload`
+    or `no:cov`/`no:pytest_cov` in `ini_addopts` (pytest.ini, .pytest.ini, pyproject.toml, tox.ini, setup.cfg) or
+    `PYTEST_ADDOPTS`, unless `-p pytest_cov`); `run_with_cov_retry` retries once without it on exit 4 with
+    "unrecognized arguments: --no-cov", within the same timeout. Used by the coverage map, `affected_tests.run` and
+    `run_cases` (D6). The coverage map also passes its own `--junitxml` into its temp folder, and compares the tree
+    before and after (`git status -z` plus `hash-object` fingerprints of already-dirty paths; `.legacyguard/` excluded;
+    untracked folders over 200 files by presence; fails open), and `/legacyguard:index` names files the suite changed.
+    D10: a run with harvest data but 0 pairs gets its own status text instead of "ok".
+  - F7: `lg_worker._compile_variant` rebinds a bound method (`types.MethodType(new, fn.__self__)`), so classmethods get
+    planted bugs in characterize and in the diff's confidence score.
+  - `requirements-dev.txt` adds `pytest-cov==7.1.0` (D5): it brings coverage >= 7.10.6, so the guard's `coverage>=7.4`
+    floor is no longer tested in dev or CI, and pytest-cov loads in the suite's own target subprocesses.
+  - Re-check on arrow in fresh clones (D9; the project the findings came from, not independent evidence): `api.get`
+    has no "did not run" and its counts agree; the parser file has no duplicate test names; classmethods are scored
+    (9/16, 3/7, 0/16); whole-file runs reach 8 functions with no false "(time)"; `/legacyguard:index` maps 3196 pairs
+    (was 0) and leaves every tracked file and the git status unchanged. Outputs in
+    `/private/tmp/claude-501/lg-validation/realcheck-7-7-fix/`.
+  - Limits: `--no-cov` verified on pytest-cov 7.1.0 only; `ini_addopts` does not read pytest 9's `pytest.toml` (a
+    `no:cov` there costs one retry); the `cov_flag` probe has a fixed 20 s timeout inside the timed window, so a
+    configured `timeout_s` under 20 can be overrun by a slow probe; `coverage_map.tree_state` can raise on a non-UTF-8
+    repository path (outside its try); the tree check is not run on non-git projects; an `@x.getter` redefinition
+    replaces the runtime getter while the `@property` body is kept (planted bugs then turn off); in the diff pipeline the
+    last definition of a qualname still wins (a getter edit followed by a setter is not seen; pre-existing); Linux
+    bubblewrap not run. Tests: f1a-f1h, f2a-f2d, f3a, f7a, f7c in `tests/test_characterize.py`; f7b, f7d in
+    `tests/test_mutants.py`; f5a-f5d, f6a, f6b, f6d and `test_f5d_cov_flag_rules` in the new `tests/test_coverage_map.py`
+    (skips without pytest-cov); f6c in `tests/test_affected_tests.py`.
 - **Real-project check (arrow 1.4.0, 2026-12-02, day 1; plan `docs/research/2026-12-sprint7-7-realcheck-plan.md`,
   plan review PASS round 3, results review PASS round 2; write-up `docs/validation/2026-12-sprint7-7-arrow.md`):** 26
   runs through the skill's command line, longest 4.66 s, no overrun, kill or stray write; every written file passes

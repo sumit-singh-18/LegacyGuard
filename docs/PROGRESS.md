@@ -357,3 +357,15 @@ until the reviewer passes it. Newest entries at the bottom.
   real `claude --plugin-dir` session (second attempt; the first was typed on a `!` shell line and never ran, and the
   model's own Skill call was refused). Output and file identical to the driver's runs; final integrity checks passed.
   D4 pending (at least one midnight later).
+
+## 2026-12-03
+
+- Fixes after the arrow check: plan `docs/research/2026-12-sprint7-7-fixes-plan.md` (plan review REVISE round 1: a
+  property setter shares its getter's qualname, `--no-cov` is a usage error when pytest-cov is installed but not loaded,
+  an already-dirty `junit.xml` was invisible to a status-only tree check, the run-budget numbers; PASS round 2; user
+  decisions D1-D10 (a)). Built F1 (overload stubs, accessors, duplicate keys), F2 (8 functions reachable, count-cap
+  wording), F3 note, F5/F6 (`--no-cov` with a retry, own junit path, tree check, zero-pairs status), F7 (classmethod
+  rebinding), D8. 29 tests; `pytest-cov==7.1.0` added to dev requirements. Build review PASS round 1. 1005 passed,
+  11 skipped on 3.12 and 3.10. Arrow re-check in fresh clones: every targeted failure gone; index 0 -> 3196 pairs with
+  the tree unchanged.
+

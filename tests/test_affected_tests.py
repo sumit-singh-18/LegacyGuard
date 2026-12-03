@@ -170,3 +170,43 @@ def test_launcher_drops_only_the_current_folder_markers(tmp_path):
     out = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True, check=True).stdout
     path = eval(out)  # noqa: S307 - our own repr of a list of strings
     assert "" not in path and "." not in path and str(tmp_path) in path
+
+
+# ---- Sprint 7.7 fixes, F6 (D6 (a)): the runners pass --no-cov when the project's addopts load pytest-cov ----
+
+def test_f6c_affected_tests_no_cov(tmp_path, make_cfg):
+    import subprocess
+    from pathlib import Path
+
+    import pytest
+    from conftest import TARGET_PY
+    if subprocess.run([TARGET_PY, "-c", "import pytest_cov"], capture_output=True).returncode != 0:
+        pytest.skip("pytest-cov is not installed in the target interpreter")
+    root = write_tree(tmp_path / "proj", {
+        "pytest.ini": "[pytest]\npythonpath = .\naddopts = --cov=bank --cov-report=xml --cov-fail-under=99\n",
+        "bank/__init__.py": "", "bank/core.py": BANK, "tests/__init__.py": "", "tests/test_core.py": '''
+            from bank.core import withdraw
+
+
+            def test_withdraw():
+                assert withdraw(100, 30) == 70
+
+
+            def test_overdraw():
+                import pytest
+                with pytest.raises(ValueError):
+                    withdraw(1, 2)
+        '''})
+    cfg = make_cfg(root)
+    probe = at.pytest_available(cfg)
+    assert probe is not None and probe[2], probe
+    assert at.cov_flag(cfg, {}) == ["--no-cov"]
+    got = at.run(cfg, str(root), ["tests/test_core.py::test_withdraw", "tests/test_core.py::test_overdraw"], 60)
+    assert got == {"tests/test_core.py::test_withdraw": {"outcome": "passed", "message": ""},
+                   "tests/test_core.py::test_overdraw": {"outcome": "passed", "message": ""}}, got
+    res = at.run_cases(cfg, str(root), ["tests/test_core.py"], 60)
+    assert res is not None and res["exit"] == 0 and res["no_cov_retry"] is False, res
+    assert {k: v["outcome"] for k, v in res["cases"].items()} == {"tests/test_core.py::test_withdraw": "passed",
+                                                                  "tests/test_core.py::test_overdraw": "passed"}
+    for name in (".coverage", "coverage.xml"):
+        assert not (Path(root) / name).exists(), name

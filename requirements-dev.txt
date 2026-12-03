@@ -11,3 +11,6 @@ django>=4.2
 squawk-cli==2.74.0
 # Only for testing Django REST framework routes (Sprint 7.5b); pinned: tests pin DRF's error texts and router shapes
 djangorestframework==3.18.3
+# Only for testing the coverage map and test runners under a project's pytest-cov addopts (Sprint 7.7 fixes, F5/F6);
+# pinned: --no-cov handling was read in 7.1.0's source. Raises dev coverage above the product's >=7.4 floor.
+pytest-cov==7.1.0

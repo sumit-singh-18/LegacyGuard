@@ -650,7 +650,9 @@ def _pick(sites: list[tuple], limit: int) -> list[tuple]:
 def generate(source: str, start_line: int, gate: list[list[int]], limit: int = MAX_MUTANTS,
              module_source: str | None = None) -> dict | None:
     """{"name", "identity": source, "mutants": [{"source", "change"}]} for the old function's text, or None when it
-    cannot be mutated (decorated, nested, unparseable, or no mutable spot on a changed line).
+    cannot be mutated (decorators inside the text, nested, unparseable, or no mutable spot on a changed line). The
+    tree-sitter text starts at the `def` line, so a function's decorators are not in it; the worker's identity check
+    catches a decorator that changes behaviour.
 
     start_line is the function's first line in the old file; gate holds the changed statements as absolute lines.
     module_source, when given, is the old module's text: its `import re as x` / `from re import sub` aliases mark

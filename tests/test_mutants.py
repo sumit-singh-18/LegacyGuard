@@ -404,3 +404,42 @@ def test_string_method_edit_gets_planted_bugs(tmp_path, make_cfg):
     new = JS_OLD.replace("return name.strip().lower()", "return str.lower(name.strip())")
     r = run_text(tmp_path, make_cfg, new)["slug"]
     assert r.status == diff.DONE and r.mutants_total > 0 and r.mutants_killed > 0
+
+
+# ---- Sprint 7.7 fixes, F7: a classmethod's recompiled variant keeps its class binding ----
+
+CLS_SRC = '''
+class Shape:
+    @classmethod
+    def from_sides(cls, a: int, b: int) -> str:
+        if a > b:
+            return cls.__name__ + str(a * b)
+        return cls.__name__ + str(a + b)
+'''
+
+
+def test_f7b_classmethod_diff_confidence(tmp_path, make_cfg):
+    new = CLS_SRC.replace("str(a + b)", "str(b + a)")
+    root = write_tree(tmp_path / "proj", {"pkg/__init__.py": "", "pkg/m.py": new, "tests/test_m.py": '''
+        from pkg.m import Shape
+
+
+        def test_from_sides():
+            assert Shape.from_sides(3, 2) == "Shape6"
+            assert Shape.from_sides(1, 4) == "Shape5"
+    '''})
+    base = write_tree(tmp_path / "base", {"pkg/__init__.py": "", "pkg/m.py": CLS_SRC})
+    targets = diff.changed_targets("pkg/m.py", (base / "pkg/m.py").read_text(), (root / "pkg/m.py").read_text())
+    r = {x.qualname: x for x in diff.run(make_cfg(root), str(base), str(root), targets, harvest={})}["Shape.from_sides"]
+    assert r.status == diff.DONE, r.reason
+    assert r.mutants_total > 0, (r.mutants_total, r.mutants_killed)
+
+
+def test_f7d_super_still_refused(tmp_path, run_worker):
+    src = ("class A:\n    def f(self, x: int):\n        return x\n\nclass B(A):\n    def f(self, x: int):\n"
+           "        return super().f(x) + 1\n")
+    root = write_tree(tmp_path / "w", {"m.py": src})
+    plan = mutants.generate("def f(self, x: int):\n    return super().f(x) + 1\n", 6, [[7, 7]])
+    out = run_worker(root, [{"module": "m", "qualname": "B.f", "inputs": [call(1), call(2)], "mutants": plan}])["m:B.f"]
+    assert out["mutation"]["applicable"] is False
+    assert out["mutation"]["reason"] == "the function behaves differently when recompiled on its own"
