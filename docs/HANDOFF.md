@@ -23,6 +23,7 @@ Static checks right (router and path deletions), 0 false alarms, but 0 of 15 beh
 findings, not fixed (each needs its own plan): **F1** a `LOGGING` FileHandler inside the tree is refused at
 `django.setup()` (empty index, every check untested); **F2** Celery's `DjangoFixup` puts the cwd (the throwaway clone)
 on `sys.path`, so every function target is "wrong tree". Also: 401 before every handler (default `IsAuthenticated`).
+Fix plan for F1 and F2: `docs/research/2026-12-03-f1-f2-django-setup-plan.md` (user decisions D1-D4 pending).
 
 ## Rules the user set (keep these)
 - **Authorship:** every commit is by the user only. No Claude co-author trailer and no PR attribution. Commit to `main` directly; no pull requests.
