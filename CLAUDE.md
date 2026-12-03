@@ -728,7 +728,10 @@ lose the class-attribute basis), PASS round 2. DRF 3.18.3 was read in source for
   `.urls` (e.g. `admin.site.urls`) makes rows under a hidden include ambiguous (note only); a new list-level `@action`
   reads "different", not "new in this edit" (the old detail route answers its path with 404); `@x.mapping.post`
   removals are left to the behavioural run; `ScopedRateThrottle` reads its rate per request (a class `rate` is ignored).
-  Unverified: a real DRF project (D14: the user picks one), `ci.run` end to end with DRF, Django 6.0, Linux bubblewrap,
+  Real project (D14, tacticalrmm, Django 4.2.30, DRF 3.15.2; `docs/validation/2026-12-03-drf-tacticalrmm.md`): router
+  and path deletion breaks right, no false alarm, 0 of 15 behaviour edits detected; open findings F1 (a `LOGGING`
+  FileHandler in the tree is refused at `django.setup()`, so the index is empty) and F2 (Celery's `DjangoFixup` puts the
+  throwaway cwd on `sys.path`: every function target is wrong-tree). Unverified: `ci.run` end to end with DRF, Django 6.0, Linux bubblewrap,
   the ambiguous path through an opaque list holding several routers' `.urls` (logic and a probe only).
 - Tests: `tests/test_drf_routes.py` (43; skipped without DRF in the target interpreter), `tests/test_django_routes.py`
   (79, test 7d rewritten).

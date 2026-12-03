@@ -17,8 +17,12 @@ carving captures 9 calls where run 4 had 14 (status unchanged, not investigated:
 
 **7.7 arrow check: D4 done (2026-12-03).** Integrity unchanged, S0-S4 395 of 395 passed one midnight after day 1
 (`docs/validation/2026-12-sprint7-7-arrow.md`, "D4: result"). The three fix follow-ups are done (probe timeout, fail-open
-`tree_state`, `pytest.toml`). Next after M1 prep: the 7.5b DRF check (D14), on a project Claude picks by a fixed rule
-(the user asked for no confirmation bias; see `docs/research/2026-12-03-drf-check-plan.md` once written).
+`tree_state`, `pytest.toml`). The 7.5b DRF check (D14) is done (2026-12-03): tacticalrmm, chosen by
+the fixed rule in `docs/research/2026-12-03-drf-check-plan.md`; results `docs/validation/2026-12-03-drf-tacticalrmm.md`.
+Static checks right (router and path deletions), 0 false alarms, but 0 of 15 behaviour-changing edits detected. Open
+findings, not fixed (each needs its own plan): **F1** a `LOGGING` FileHandler inside the tree is refused at
+`django.setup()` (empty index, every check untested); **F2** Celery's `DjangoFixup` puts the cwd (the throwaway clone)
+on `sys.path`, so every function target is "wrong tree". Also: 401 before every handler (default `IsAuthenticated`).
 
 ## Rules the user set (keep these)
 - **Authorship:** every commit is by the user only. No Claude co-author trailer and no PR attribution. Commit to `main` directly; no pull requests.
@@ -240,8 +244,7 @@ every caller does `str(...)` and gets "False", which `os_sandbox.active`/`wrap` 
 stays on (fails safe, but silently). `behavioral_diff.cwd_mode: off` has the same problem (`str(... or "auto")` turns
 False into "auto"). Fix in config loading (map False to "off") or quote the values in the README.
 
-**Next (start here):** D4 of the arrow check (see the top of this file), then the 7.5b DRF
-check (D14). Each needs its own plan and review. The 7.4 follow-ups (7.4b bwrap overlay, phase 2 imports, empty-mode rule, cwd masking) stay
+**Next (start here):** see the top of this file (D4 and the DRF check D14 are done). Each needs its own plan and review. The 7.4 follow-ups (7.4b bwrap overlay, phase 2 imports, empty-mode rule, cwd masking) stay
 queued. 7.6 Part A optional follow-ups: run the real oasdiff once (timing, JSON shape against `tests/oasdiff_fake.py`);
 Linux bwrap sibling-ref path; Django 6.0 and a real Django project; Stop end to end through `stop_audit.handle`;
 dedupe "not checked" notes at Stop.

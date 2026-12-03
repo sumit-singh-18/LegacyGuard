@@ -385,3 +385,8 @@ until the reviewer passes it. Newest entries at the bottom.
   model (access pending); name open (working CADS); co-author being sought.
 - 7.7 fix follow-ups: `pytest.toml`/`.pytest.toml` addopts read first; the pytest-cov probe stays within the caller's
   limit; `coverage_map.tree_state` fails open. 7 tests (`tests/test_cov_followups.py`). Suite 1014 passed, 11 skipped.
+- 7.5b DRF check (D14): project chosen by a fixed rule written before the clone (tacticalrmm, Django 4.2.30, DRF
+  3.15.2). 31 mechanical edits, 123 targets: router and path deletions give correct breaks, no noop edit read different,
+  0 of 15 raise edits detected (52 routes 401 before the handler, 34 functions wrong tree, 20 no inputs). Findings F1
+  (log FileHandler refused at setup; as shipped the index is empty) and F2 (Celery's cwd on `sys.path`), not fixed.
+  Write-up `docs/validation/2026-12-03-drf-tacticalrmm.md`.
