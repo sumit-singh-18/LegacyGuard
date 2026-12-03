@@ -63,7 +63,7 @@ def run_suite(cfg, timeout: int = 600, extra_args: list[str] | None = None,
         env["PYTHONPATH"] = str(shim_path) + os.pathsep + os.pathsep.join(str(Path(cfg.root) / r) for r in cfg.raw.get("source_roots") or [])
         env.update({"LG_HARVEST_OUT": str(harvest_out), "LG_HARVEST_ROOT": cfg.root})
         junit = shim_path / "junit.xml"
-        flag = affected_tests.cov_flag(cfg, env)
+        flag = affected_tests.cov_flag(cfg, env, probe_timeout=affected_tests.probe_budget(timeout, began))
 
         def build(cov: list[str]) -> list[str]:
             return [py, "-m", "coverage", "run", f"--rcfile={rc}", f"--data-file={data_file}", "-m", "pytest", "-q",
@@ -166,11 +166,19 @@ def _fingerprints(top: str, paths) -> tuple[dict, list]:
 
 
 def tree_state(cfg) -> dict | None:
-    """The tree's git status and the fingerprints of every path it lists, or None (no git, or an error: no check)."""
+    """The tree's git status and the fingerprints of every path it lists, or None (no git, or an error: no check).
+    Fails open: any error (a non-UTF-8 repository path, an unreadable file) gives None."""
+    try:
+        return _tree_state(cfg)
+    except Exception:  # noqa: BLE001 - the check fails open
+        return None
+
+
+def _tree_state(cfg) -> dict | None:
     done = _git(str(cfg.root), "rev-parse", "--show-toplevel")
     if done is None or done.returncode != 0:
         return None
-    top = done.stdout.decode().strip()
+    top = os.fsdecode(done.stdout).strip()
     try:
         own = Path(os.path.realpath(cfg.state_dir)).relative_to(os.path.realpath(top)).as_posix().rstrip("/") + "/"
     except ValueError:

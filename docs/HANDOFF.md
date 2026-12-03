@@ -4,8 +4,9 @@ Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read 
 
 **Next task: M1 of research plan v1** (language adapter seam, Python only; build order
 `docs/research/2026-12-03-build-order-v1.md`, full reasoning `docs/research/2026-12-03-research-plan-v1.md`, ROADMAP
-section 3e). Before M1 starts, the user answers the five "open before M1" questions (language order, API key or cluster
-model for CI and experiments, method name, hours per week, faculty co-author at M4). Write
+section 3e). The five "open before M1" questions are answered (2026-12-03, research plan section 13):
+TypeScript first; the CI/experiment harness author is likely a cluster model (access pending); name open (working:
+LegacyGuard tool, CADS method); hours not given; a faculty co-author is being sought. Write
 `docs/research/<date>-m1-plan.md` first. The user said to run milestones directly (not through `/sprint-loop`) unless
 they type it.
 
@@ -15,9 +16,9 @@ flips between unchecked and detected run to run, so M4 runs each held-out case a
 carving captures 9 calls where run 4 had 14 (status unchanged, not investigated: held-out set 1).
 
 **7.7 arrow check: D4 done (2026-12-03).** Integrity unchanged, S0-S4 395 of 395 passed one midnight after day 1
-(`docs/validation/2026-12-sprint7-7-arrow.md`, "D4: result"). Optional fix follow-ups still open: pass the timeout
-into the `cov_flag` probe, wrap `tree_state` in a try, read `pytest.toml`. Later: the 7.5b DRF check (D14: the user
-picks a public DRF project not on either held-out list).
+(`docs/validation/2026-12-sprint7-7-arrow.md`, "D4: result"). The three fix follow-ups are done (probe timeout, fail-open
+`tree_state`, `pytest.toml`). Next after M1 prep: the 7.5b DRF check (D14), on a project Claude picks by a fixed rule
+(the user asked for no confirmation bias; see `docs/research/2026-12-03-drf-check-plan.md` once written).
 
 ## Rules the user set (keep these)
 - **Authorship:** every commit is by the user only. No Claude co-author trailer and no PR attribution. Commit to `main` directly; no pull requests.
@@ -50,7 +51,7 @@ picks a public DRF project not on either held-out list).
   3.10, 3.12, 3.13; the `guard` job runs on PRs only). Working tree clean apart from the runtime folders
   `.legacyguard/` and `.claude/worktrees/` (never commit them). Recent commits: e839724 7.2b, ebd86f6 7.4 Part B,
   c3fe2f0 7.1, e90ff7f 7.6 Part A, fe0d0c5 7.6 Part B, ab1edb3 process-group fix, 6060062 7.6 Part C, then 7.6 Part D (see `git log`).
-- **1007 passed, 11 skipped locally on 3.12** after M0 (2026-12-03; 3.10 not rerun after M0, 1005 + 11 before it). Before M0: **1005 passed, 11 skipped locally on 3.12 and 3.10** (2026-12-03, after the characterize fixes; pytest-cov 7.1.0 now in both venvs) (DRF 3.18.3 installed in both venvs; the 3.10 venv was wiped by temp cleanup again and recreated on 2026-12-01, the broken copy kept at `/private/tmp/claude-501/venv310.broken-20261201`) (CI runs the buf tests too, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
+- **1014 passed, 11 skipped locally on 3.12** after the cov follow-ups (2026-12-03; 3.10 not rerun since, 1005 + 11 before M0). Before M0: **1005 passed, 11 skipped locally on 3.12 and 3.10** (2026-12-03, after the characterize fixes; pytest-cov 7.1.0 now in both venvs) (DRF 3.18.3 installed in both venvs; the 3.10 venv was wiped by temp cleanup again and recreated on 2026-12-01, the broken copy kept at `/private/tmp/claude-501/venv310.broken-20261201`) (CI runs the buf tests too, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
   real-binary tests run). The 9 real-buf tests need `LEGACYGUARD_TEST_BUF=<path to buf 1.75.0>` (or buf on `PATH`); without
   it they skip (expect 11 skipped). The verified binary was left at
   `/private/tmp/claude-501/-Users-sumit-Documents-LegacyGuard/51a1ac6f-efe0-499a-958b-a667b5aa61b9/scratchpad/buf-bin/buf`

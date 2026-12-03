@@ -564,6 +564,15 @@ and ORION on their own Python data. That is still a new contribution (assurance 
 4. **Time per week:** the timeline assumes steady work; tell me the real number and I'll rescale.
 5. **Co-author:** do you want to bring in a faculty advisor at M4?
 
+**Answers (the user, 2026-12-03):**
+1. Language order: TypeScript/JavaScript first, then Go (as planned).
+2. Harness author for CI and experiments: most likely a model on the cluster; cluster access is pending. Until then,
+   M2-M4 use the scripted author and the interactive session; the plugin itself stays without an API key.
+3. Name: open. Working proposal: keep **LegacyGuard** as the tool name and **CADS** (change-anchored differential
+   sampling) as the method name in the paper; to be settled before the M4 preprint.
+4. Hours per week: not given; the timeline is not rescaled.
+5. Faculty co-author: the user is looking for one and will say when there is one.
+
 ---
 
 ## 14. Sources

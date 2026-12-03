@@ -116,5 +116,7 @@ no difference: not G → UNREACHED; else run mutants →
 ## Open before M1 (Savi decides)
 1. Language order (TS before Go?). 2. API key or Magnolia model allowed for CI/experiments? 3. Method name. 4. Hours/week. 5. Faculty co-author at M4?
 
+Answered 2026-12-03: 1 TS first; 2 likely the cluster model (access pending); 3 open, working names LegacyGuard (tool) and CADS (method); 4 not given; 5 the user is looking for one.
+
 ## Verify before relying on
 RealDiff README/license · Chao–Jost formula (before M3) · Hypothesis reducer citation · Magnolia: Apptainer, unprivileged userns for bwrap, network, time limits · conference deadlines.

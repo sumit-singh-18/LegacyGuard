@@ -106,7 +106,7 @@ def run(cfg, tree_root: str, nodeids: list[str], timeout: float) -> dict[str, di
         # "tests." prefix and to_nodeid would drop the results. Results stay keyed by relative nodeids, which the
         # baseline cache compares across trees.
         args = [str(Path(tree_root) / n) for n in nodeids]
-        flag = cov_flag(cfg, env, root=tree_root)
+        flag = cov_flag(cfg, env, root=tree_root, probe_timeout=probe_budget(timeout, began))
 
         def build(cov: list[str]) -> list[str]:
             cmd = [py, "-B", "-c", LAUNCH, "-q", "-p", "no:cacheprovider", "--no-header", *cov, f"--junitxml={report}",
@@ -155,11 +155,13 @@ _COV_ON = {"pytest_cov", "pytest_cov.plugin"}
 
 
 def ini_addopts(root: str) -> str:
-    """The addopts text of the pytest ini file pytest would use in root (pytest.ini, .pytest.ini, pyproject.toml,
-    tox.ini, setup.cfg, first match), or "" when none is found or it cannot be read."""
+    """The addopts text of the config file pytest would use in root (pytest.toml, .pytest.toml, pytest.ini, .pytest.ini,
+    pyproject.toml, tox.ini, setup.cfg, first match, pytest 9's order), or "" when none is found or it cannot be read.
+    A pytest.toml or .pytest.toml is the config file even when empty or unreadable (as in pytest)."""
     base = Path(root)
-    for name, section in (("pytest.ini", "pytest"), (".pytest.ini", "pytest"), ("pyproject.toml", None),
-                          ("tox.ini", "pytest"), ("setup.cfg", "tool:pytest")):
+    for name, section in (("pytest.toml", "toml"), (".pytest.toml", "toml"), ("pytest.ini", "pytest"),
+                          (".pytest.ini", "pytest"), ("pyproject.toml", None), ("tox.ini", "pytest"),
+                          ("setup.cfg", "tool:pytest")):
         path = base / name
         if not path.is_file():
             continue
@@ -167,6 +169,8 @@ def ini_addopts(root: str) -> str:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+        if section == "toml":
+            return _toml_addopts(text, dedicated=True) or ""
         if section is None:
             found = _toml_addopts(text)
             if found is None:
@@ -186,8 +190,9 @@ def ini_addopts(root: str) -> str:
     return ""
 
 
-def _toml_addopts(text: str) -> str | None:
-    """addopts of [tool.pytest.ini_options] (or [tool.pytest]), None when the file has no pytest table."""
+def _toml_addopts(text: str, dedicated: bool = False) -> str | None:
+    """addopts of [tool.pytest.ini_options] (or [tool.pytest]), None when the file has no pytest table. dedicated: a
+    pytest.toml / .pytest.toml, whose table is [pytest]."""
     data = None
     try:
         import tomllib as toml  # Python 3.11+
@@ -202,13 +207,20 @@ def _toml_addopts(text: str) -> str | None:
         except Exception:  # noqa: BLE001 - an unreadable file: fall back to the text
             data = None
     if data is not None:
+        if dedicated:
+            table = data.get("pytest")
+            if not isinstance(table, dict):
+                return None
+            value = table.get("addopts", "")
+            return " ".join(str(v) for v in value) if isinstance(value, list) else str(value or "")
         tool = (data.get("tool") or {}).get("pytest")
         if not isinstance(tool, dict):
             return None
         table = tool.get("ini_options") if isinstance(tool.get("ini_options"), dict) else tool
         value = table.get("addopts", "")
         return " ".join(str(v) for v in value) if isinstance(value, list) else str(value or "")
-    m = re.search(r"^\[tool\.pytest(?:\.ini_options)?\]\s*$(.*?)(?=^\[|\Z)", text, re.M | re.S)
+    table_re = r"^\[pytest\]\s*$" if dedicated else r"^\[tool\.pytest(?:\.ini_options)?\]\s*$"
+    m = re.search(table_re + r"(.*?)(?=^\[|\Z)", text, re.M | re.S)
     if not m:
         return None
     a = re.search(r"^addopts\s*=\s*(.+?)$", m.group(1), re.M)
@@ -233,13 +245,17 @@ def _plugin_args(words: list[str]) -> list[str]:
     return out
 
 
-def cov_flag(cfg, env: dict, probe=None, root: str | None = None) -> list[str]:
+def cov_flag(cfg, env: dict, probe=None, root: str | None = None, probe_timeout: float = 20) -> list[str]:
     """["--no-cov"] when pytest-cov is installed in the target interpreter and will load, else []. Not loaded: the
     probe did not find it; plugin autoload is off (PYTEST_DISABLE_PLUGIN_AUTOLOAD set, or --disable-plugin-autoload in
     the ini addopts or PYTEST_ADDOPTS) and no `-p pytest_cov` brings it back; or `-p no:cov` / `-p no:pytest_cov` is in
-    the ini addopts or PYTEST_ADDOPTS. probe: pytest_available()'s answer, measured when not given."""
+    the ini addopts or PYTEST_ADDOPTS. probe: pytest_available()'s answer, measured when not given, within
+    probe_timeout seconds (callers pass what is left of their own limit, so the probe never overruns it; a probe that
+    times out gives no flag)."""
     if probe is None:
-        probe = pytest_available(cfg)
+        if probe_timeout <= 0:
+            return []
+        probe = pytest_available(cfg, timeout=probe_timeout)
     if not probe or len(probe) < 3 or not probe[2]:
         return []
     words = _words(ini_addopts(root or cfg.root)) + _words(str(env.get("PYTEST_ADDOPTS") or ""))
@@ -250,6 +266,11 @@ def cov_flag(cfg, env: dict, probe=None, root: str | None = None) -> list[str]:
     if autoload_off and not plugins & _COV_ON:
         return []
     return [NO_COV]
+
+
+def probe_budget(timeout: float, began: float) -> float:
+    """Seconds the cov_flag probe may use: at most 20, and at most what is left of the caller's own limit."""
+    return min(20.0, timeout - (time.monotonic() - began))
 
 
 def run_with_cov_retry(build, flag: list[str], runner, timeout: float, began: float):
@@ -318,7 +339,7 @@ def run_cases(cfg, tree_root: str, rel_paths: list[str], timeout: float, env_ext
         env.pop("PYTHONPATH", None)
         env.update({str(k): str(v) for k, v in (env_extra or {}).items()})
         args = [str(Path(tree_root) / r) for r in rel_paths]
-        flag = cov_flag(cfg, env, probe=probe, root=tree_root)
+        flag = cov_flag(cfg, env, probe=probe, root=tree_root, probe_timeout=probe_budget(timeout, began))
 
         def build(cov: list[str]) -> list[str]:
             cmd = [py, "-B", "-c", LAUNCH, "-q", "-p", "no:cacheprovider", *(["-p", "no:xdist"] if no_xdist else []),

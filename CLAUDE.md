@@ -54,7 +54,7 @@ by a re-run under the full limit; never a detection, never fails CI, waivable). 
 
 ## Sprint 1 (branch sprint1-foundations, 2026-11-13)
 
-- **Tests:** `tests/` (pytest; 1007 passed + 11 skipped locally on 3.12 after M0 (2026-12-03); 1005 + 11 on 3.10 before it). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
+- **Tests:** `tests/` (pytest; 1014 passed + 11 skipped locally on 3.12 after the 2026-12-03 cov follow-ups; 1005 + 11 on 3.10 before M0). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
   another interpreter: `LG_TEST_TARGET_PY=/path/to/python3.x`. CI: `.github/workflows/tests.yml`.
 - **Sandbox, 3 layers:** (1) OS sandbox around the worker (`runner/os_sandbox.py`: sandbox-exec on macOS,
   bubblewrap on Linux, probed once; config `behavioral_diff.os_sandbox: auto|off`). (2) PEP 578 audit hook in
@@ -830,10 +830,12 @@ choice; user decisions D1-D12 as recommended). Build review REVISE round 1 (C-le
     (9/16, 3/7, 0/16); whole-file runs reach 8 functions with no false "(time)"; `/legacyguard:index` maps 3196 pairs
     (was 0) and leaves every tracked file and the git status unchanged. Outputs in
     `/private/tmp/claude-501/lg-validation/realcheck-7-7-fix/`.
-  - Limits: `--no-cov` verified on pytest-cov 7.1.0 only; `ini_addopts` does not read pytest 9's `pytest.toml` (a
-    `no:cov` there costs one retry); the `cov_flag` probe has a fixed 20 s timeout inside the timed window, so a
-    configured `timeout_s` under 20 can be overrun by a slow probe; `coverage_map.tree_state` can raise on a non-UTF-8
-    repository path (outside its try); the tree check is not run on non-git projects; an `@x.getter` redefinition
+  - Follow-ups done (2026-12-03, `tests/test_cov_followups.py`): `ini_addopts` reads pytest 9's `pytest.toml` and
+    `.pytest.toml` first (their `[pytest]` table; such a file is the config even when empty); the `cov_flag` probe gets
+    `probe_budget(timeout, began)` = at most 20 s and never more than the caller's limit has left (none left: no probe,
+    no flag); `coverage_map.tree_state` fails open on any error and decodes the top path with `os.fsdecode`.
+  - Limits: `--no-cov` verified on pytest-cov 7.1.0 only; a probe now cut short by a small limit gives no `--no-cov`
+    (the project's pytest-cov then runs); the tree check is not run on non-git projects; an `@x.getter` redefinition
     replaces the runtime getter while the `@property` body is kept (planted bugs then turn off); in the diff pipeline the
     last definition of a qualname still wins (a getter edit followed by a setter is not seen; pre-existing); Linux
     bubblewrap not run. Tests: f1a-f1h, f2a-f2d, f3a, f7a, f7c in `tests/test_characterize.py`; f7b, f7d in

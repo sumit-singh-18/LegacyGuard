@@ -381,3 +381,7 @@ until the reviewer passes it. Newest entries at the bottom.
   `docs/validation/2026-12-03-m0-baseline.md`. Suite 1007 passed, 11 skipped (3.12).
 - 7.7 arrow check D4 (another day): clone, 5 written files, 89 snapshots and venv unchanged; S0-S4 395 of 395
   passed again on 2026-12-03 (day 1: 395 of 395). Recorded in `docs/validation/2026-12-sprint7-7-arrow.md` and JSON.
+- M1 questions answered by the user (research plan section 13): TypeScript first; CI/experiment author likely a cluster
+  model (access pending); name open (working CADS); co-author being sought.
+- 7.7 fix follow-ups: `pytest.toml`/`.pytest.toml` addopts read first; the pytest-cov probe stays within the caller's
+  limit; `coverage_map.tree_state` fails open. 7 tests (`tests/test_cov_followups.py`). Suite 1014 passed, 11 skipped.

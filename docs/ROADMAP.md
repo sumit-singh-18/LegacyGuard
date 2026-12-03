@@ -438,6 +438,8 @@ build order and fixed contracts: [build order v1](research/2026-12-03-build-orde
 
 Open before M1 (the user decides): language order, API key or cluster model for CI/experiments, method name, hours per
 week, faculty co-author at M4.
+Answered 2026-12-03: TypeScript first; CI/experiment author likely the cluster model (access pending); name open
+(working: LegacyGuard tool, CADS method); hours not given; co-author being sought.
 
 ## 4. Success metrics to publish
 
