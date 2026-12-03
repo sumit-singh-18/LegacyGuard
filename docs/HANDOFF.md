@@ -23,7 +23,9 @@ Static checks right (router and path deletions), 0 false alarms, but 0 of 15 beh
 findings, not fixed (each needs its own plan): **F1** a `LOGGING` FileHandler inside the tree is refused at
 `django.setup()` (empty index, every check untested); **F2** Celery's `DjangoFixup` puts the cwd (the throwaway clone)
 on `sys.path`, so every function target is "wrong tree". Also: 401 before every handler (default `IsAuthenticated`).
-Fix plan for F1 and F2: `docs/research/2026-12-03-f1-f2-django-setup-plan.md` (user decisions D1-D4 answered, all (a)); build next.
+F1 and F2 are **fixed** (2026-12-03, plan `docs/research/2026-12-03-f1-f2-django-setup-plan.md`, D1-D4 all (a));
+tacticalrmm rerun as shipped: index 342 rows, the 34 wrong-tree results run, 3 of 15 raise edits differ (weak inputs),
+no false alarm (validation doc §8). Next: M1.
 
 ## Rules the user set (keep these)
 - **Authorship:** every commit is by the user only. No Claude co-author trailer and no PR attribution. Commit to `main` directly; no pull requests.
@@ -56,7 +58,7 @@ Fix plan for F1 and F2: `docs/research/2026-12-03-f1-f2-django-setup-plan.md` (u
   3.10, 3.12, 3.13; the `guard` job runs on PRs only). Working tree clean apart from the runtime folders
   `.legacyguard/` and `.claude/worktrees/` (never commit them). Recent commits: e839724 7.2b, ebd86f6 7.4 Part B,
   c3fe2f0 7.1, e90ff7f 7.6 Part A, fe0d0c5 7.6 Part B, ab1edb3 process-group fix, 6060062 7.6 Part C, then 7.6 Part D (see `git log`).
-- **1014 passed, 11 skipped locally on 3.12** after the cov follow-ups (2026-12-03; 3.10 not rerun since, 1005 + 11 before M0). Before M0: **1005 passed, 11 skipped locally on 3.12 and 3.10** (2026-12-03, after the characterize fixes; pytest-cov 7.1.0 now in both venvs) (DRF 3.18.3 installed in both venvs; the 3.10 venv was wiped by temp cleanup again and recreated on 2026-12-01, the broken copy kept at `/private/tmp/claude-501/venv310.broken-20261201`) (CI runs the buf tests too, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
+- **1037 passed, 11 skipped locally on 3.10** after the F1/F2 fixes (2026-12-03); the 3.12 full run before the last SessionStart fail-open fix had 3 failures, which pass after it. Earlier: **1014 passed, 11 skipped on 3.12** after the cov follow-ups. Before M0: **1005 passed, 11 skipped locally on 3.12 and 3.10** (2026-12-03, after the characterize fixes; pytest-cov 7.1.0 now in both venvs) (DRF 3.18.3 installed in both venvs; the 3.10 venv was wiped by temp cleanup again and recreated on 2026-12-01, the broken copy kept at `/private/tmp/claude-501/venv310.broken-20261201`) (CI runs the buf tests too, see below) (2 skipped: the real-oasdiff tests, no binary here; squawk-cli 2.74.0 is installed in both venvs, so its
   real-binary tests run). The 9 real-buf tests need `LEGACYGUARD_TEST_BUF=<path to buf 1.75.0>` (or buf on `PATH`); without
   it they skip (expect 11 skipped). The verified binary was left at
   `/private/tmp/claude-501/-Users-sumit-Documents-LegacyGuard/51a1ac6f-efe0-499a-958b-a667b5aa61b9/scratchpad/buf-bin/buf`

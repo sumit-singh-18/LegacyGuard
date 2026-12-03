@@ -113,3 +113,27 @@ known limits that need a credentials and test-database mode.
 - Detection after F1 and F2 are fixed (unknown how many of the 34 wrong-tree targets would then run).
 - K1 (no matching definitions) and K7's class-attribute path on a real project.
 - Django 4.2 now ran for indexing and diffing; DRF 3.15.2 ran (tests pin 3.18.3). Django 6.0 still not run.
+
+## 8. Rerun after the F1 and F2 fixes (2026-12-03)
+
+Fixes: `docs/research/2026-12-03-f1-f2-django-setup-plan.md` (D1-D4 all (a)). Same pin, same 31 edits from
+`edits.json`, deviation D-2 (the `LOG_DIR` override) **dropped**; D-1, D-3, D-4 kept. Output `fix-index.json`,
+`fix-results.jsonl`, `fix-run_all.log` in the same folder.
+
+- **Index:** builds as shipped: 342 rows from the framework, `routes_introspect_error` empty, 2.77 s. Before the fix,
+  without the override, it was 0 rows from the decorators with no message. The project's own
+  `tacticalrmm/private/log/django_debug.log` is byte-identical after the run (the handler wrote to the shadow copy).
+- **Static checks:** every break identical to the first run (K5 3 per registration, K6 2 and 1).
+- **F2:** all 34 `wrong_tree` function results now run in the tree. They became: 22 untested "no input ran to
+  completion" (every input raised before the end; the guessed inputs pass strings where the view expects a request),
+  7 "needs a database", 2 "needs the network", and **3 different**.
+- **The 3 differences** are the K2 raise edits (`CheckCredsV2.post`, `LoginViewV2.post`,
+  `GetDeleteActiveLoginSessionsPerUser.get`), found by calling the method directly with inputs from literal calls in
+  the repo, e.g. `post(request='/reporting/assets/')`: old raises `AttributeError: 'str' object has no attribute
+  'data'`, new raises `ValueError: lg-probe`. The difference is real (the edit raises before the old failure), but the
+  input is not a request, so this is weak evidence: a bug placed later in those methods would not be seen.
+- **No false alarm:** no noop edit read different (29 function and 25 route results untested). Routes: 52 still
+  401-untested.
+- Timing: `diff.run` median 2.61 s per edit (1.73 to 7.75 s), up from 1.65 s, because functions now run.
+- Prediction (plan, written before the rerun): index builds without the override, the 34 become runnable and most then
+  read untested for other reasons, routes stay 401: **right**. Same project the findings came from: not independent.

@@ -390,3 +390,9 @@ until the reviewer passes it. Newest entries at the bottom.
   0 of 15 raise edits detected (52 routes 401 before the handler, 34 functions wrong tree, 20 no inputs). Findings F1
   (log FileHandler refused at setup; as shipped the index is empty) and F2 (Celery's cwd on `sys.path`), not fixed.
   Write-up `docs/validation/2026-12-03-drf-tacticalrmm.md`.
+- Fixes F1 and F2 from the DRF check (plan `docs/research/2026-12-03-f1-f2-django-setup-plan.md`, D1-D4 (a)): log-like
+  setup writes redirected; failed route introspection named in the index and at SessionStart; a `PathFinder` subclass
+  maps imports from the throwaway folder back to the tree. 23 tests (`tests/test_django_setup_fixes.py`, 16 fail without
+  the fix). 3.10: 1037 passed, 11 skipped; the 3.12 run found a SessionStart crash when `refresh` returns nothing, fixed.
+  tacticalrmm rerun without the log override: index 342 rows; the 34 wrong-tree results run (22 no input completed,
+  7 database, 2 network, 3 different on weak inputs); no false alarm.

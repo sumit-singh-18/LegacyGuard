@@ -143,8 +143,13 @@ def start_session(cfg, event):
         log_error(cfg.root, f"session_start: app openapi cache: {exc!r}")
     scratch.drop_session_cache(cfg)
     if fresh["baseline_ok"]:
-        refresh(cfg)
+        report = refresh(cfg)
         snapshot_baseline_routes(cfg)
+        # Fix F1b: a failed route introspection is said once at session start, not left silent.
+        routes_report = report.get("routes") if isinstance(report, dict) else None
+        failed = [n for n in ((routes_report or {}).get("notes") or []) if str(n).startswith("route introspection failed")]
+        if failed:
+            notice = (notice + " " if notice else "") + f"LegacyGuard: {failed[0]}."
     return notice
 
 

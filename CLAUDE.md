@@ -54,7 +54,7 @@ by a re-run under the full limit; never a detection, never fails CI, waivable). 
 
 ## Sprint 1 (branch sprint1-foundations, 2026-11-13)
 
-- **Tests:** `tests/` (pytest; 1014 passed + 11 skipped locally on 3.12 after the 2026-12-03 cov follow-ups; 1005 + 11 on 3.10 before M0). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
+- **Tests:** `tests/` (pytest; 1037 passed + 11 skipped locally on 3.10 after the F1/F2 fixes (2026-12-03); on 3.12 the full run before the last SessionStart fail-open fix had 3 failures, which pass after it (full 3.12 not rerun)). Run with `.venv-dev/bin/python -m pytest -q`. To run target code on
   another interpreter: `LG_TEST_TARGET_PY=/path/to/python3.x`. CI: `.github/workflows/tests.yml`.
 - **Sandbox, 3 layers:** (1) OS sandbox around the worker (`runner/os_sandbox.py`: sandbox-exec on macOS,
   bubblewrap on Linux, probed once; config `behavioral_diff.os_sandbox: auto|off`). (2) PEP 578 audit hook in
@@ -731,10 +731,25 @@ lose the class-attribute basis), PASS round 2. DRF 3.18.3 was read in source for
   Real project (D14, tacticalrmm, Django 4.2.30, DRF 3.15.2; `docs/validation/2026-12-03-drf-tacticalrmm.md`): router
   and path deletion breaks right, no false alarm, 0 of 15 behaviour edits detected; open findings F1 (a `LOGGING`
   FileHandler in the tree is refused at `django.setup()`, so the index is empty) and F2 (Celery's `DjangoFixup` puts the
-  throwaway cwd on `sys.path`: every function target is wrong-tree). Unverified: `ci.run` end to end with DRF, Django 6.0, Linux bubblewrap,
+  throwaway cwd on `sys.path`: every function target is wrong-tree), both fixed (see "Fixes F1 and F2" below; rerun: index
+  as shipped, the 34 wrong-tree results run, 3 of 15 raise edits differ on weak inputs, still no false alarm). Unverified: `ci.run` end to end with DRF, Django 6.0, Linux bubblewrap,
   the ambiguous path through an opaque list holding several routers' `.urls` (logic and a probe only).
 - Tests: `tests/test_drf_routes.py` (43; skipped without DRF in the target interpreter), `tests/test_django_routes.py`
   (79, test 7d rewritten).
+- **Fixes F1 and F2 (2026-12-03; plan `docs/research/2026-12-03-f1-f2-django-setup-plan.md`, user decisions D1-D4 (a),
+  run directly):** F1 `lg_worker._cache_like` also redirects log-like setup writes (name ending `.log`/`.log.<n>`, or a
+  folder part `log`/`logs`), so a `LOGGING` FileHandler in the tree no longer stops `django.setup()`; writes during a
+  call stay refused. F1b: a failed introspection stores meta `routes_introspect_error` (the `LGROUTESERR` line, else the
+  last stderr line, a timeout or an OS error) and a "route introspection failed (...); routes come from decorators
+  only" note, printed by `/legacyguard:index` and said once at SessionStart. F2: `lg_worker.use_cwd` calls `map_folder`,
+  which replaces `PathFinder` in `sys.meta_path` with `_TreeFinder` (a subclass, so `importlib.metadata` works): a
+  module found inside the throwaway folder (code put `os.getcwd()`, `''` or `.` on `sys.path`, as Celery's DjangoFixup
+  does) is looked up again with folder entries mapped to the tree (`cwd_root` -> root with a sub-folder); `sys.path` is
+  left alone; nothing mapped when the cwd is the tree. A module only in the folder stays `wrong_tree`, and the reason
+  now names the cause (F2b). Affected-tests pytest launcher unchanged (D3). Tests `tests/test_django_setup_fixes.py`
+  (23). Limits: the log rule also redirects writes to any `log`/`logs` folder outside the project at setup (never a real
+  write); a project building a different layout in its cwd at import is not mapped; the SessionStart note has no test of
+  its own (the index note does); Linux bubblewrap not run.
 
 ## Sprint 7.7 (on main, 2026-11-30), `/legacyguard:characterize`
 

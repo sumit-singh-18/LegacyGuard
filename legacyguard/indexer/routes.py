@@ -63,6 +63,7 @@ with lg_worker.setup_phase():
     elif DJANGO:
         # Sprint 7.5: Django mode (django_settings and no app, or an app that is a Django WSGI/ASGI handler).
         if django_error:
+            print("LGROUTESERR" + json.dumps(django_error))
             raise SystemExit(1)
         out, meta = lg_worker.django_routes(root_real)
 if meta is not None:
@@ -96,10 +97,19 @@ def introspect(cfg, timeout: int = 60, root: str | None = None, meta: dict | Non
             cmd = os_sandbox.wrap([py, "-B", "-c", script], py, writable=[tempfile.gettempdir(), tmp], readonly=[root],
                                   mode=str(bd.get("os_sandbox", "auto")))
             res = os_sandbox.run(cmd, timeout, cwd=root, env=clean_env(cfg), capture_output=True, text=True)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        _note_error(meta, f"timed out after {timeout} s")
+        return None
+    except (OSError, ValueError) as exc:
+        _note_error(meta, f"{type(exc).__name__}: {exc}")
         return None
     for line in res.stdout.splitlines():
-        if line.startswith("LGROUTESMETA"):
+        if line.startswith("LGROUTESERR"):
+            try:
+                _note_error(meta, str(json.loads(line[len("LGROUTESERR"):])))
+            except ValueError:
+                pass
+        elif line.startswith("LGROUTESMETA"):
             try:
                 if meta is not None:
                     meta.update(json.loads(line[len("LGROUTESMETA"):]))
@@ -110,7 +120,20 @@ def introspect(cfg, timeout: int = 60, root: str | None = None, meta: dict | Non
                 return json.loads(line[len("LGROUTES"):])
             except ValueError:
                 return None
+    if meta is not None and "introspect_error" not in meta:
+        tail = [ln.strip() for ln in (res.stderr or "").splitlines() if ln.strip()]
+        _note_error(meta, tail[-1] if tail else f"exit code {res.returncode}, no output")
     return None
+
+
+def _note_error(meta: dict | None, text: str) -> None:
+    """Fix F1b (2026-12-03): why introspection gave nothing, so the index can say so instead of silently using the
+    decorators (a Django setup refused by the guard gave 0 routes with no message)."""
+    if meta is not None:
+        meta["introspect_error"] = text[:300]
+
+
+INTROSPECT_NOTE = "route introspection failed ({error}); routes come from decorators only"
 
 
 def from_decorators(conn) -> list[tuple]:
@@ -186,6 +209,11 @@ def rebuild(conn, cfg) -> dict:
         rows = from_decorators(conn)
         source = "decorators"
     notes = _store_meta(conn, meta if live is not None else {})
+    error = meta.get("introspect_error") if live is None else None
+    db.set_meta(conn, "routes_introspect_error", error or "")
+    if error:
+        notes = notes + [INTROSPECT_NOTE.format(error=error)]
+        db.set_meta(conn, "route_notes", json.dumps(notes))
     conn.executemany(INSERT_ROUTES, rows)
     out = {"routes": len(rows), "source": source}
     if notes:

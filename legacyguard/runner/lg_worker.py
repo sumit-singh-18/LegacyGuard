@@ -13,6 +13,7 @@ import dis
 import enum
 import errno
 import importlib
+import importlib.machinery
 import inspect
 import io
 import ipaddress
@@ -21,6 +22,7 @@ import json
 import os
 import queue
 import random
+import re
 import select
 import shutil
 import signal
@@ -339,15 +341,23 @@ def _real_str(file):
     return os.fsdecode(real) if isinstance(real, bytes) else real
 
 
+LOG_FOLDERS = ("log", "logs")
+_LOG_NAME = re.compile(r"\.log(\.\d+)?$")
+
+
 def _cache_like(real: str) -> bool:
-    """A path that looks like a cache, judged below the project (or home) folder that holds it, so a project that
-    itself lives in a folder named "cache" does not make all its files cache-like."""
+    """A path that looks like a cache or a log file, judged below the project (or home) folder that holds it, so a
+    project that itself lives in a folder named "cache" or "logs" does not make all its files redirectable. Fix F1
+    (2026-12-03): a Django `LOGGING` FileHandler opened at setup was refused; log-like paths (a name ending `.log` or
+    `.log.<n>`, or a folder part named log/logs) are redirected too."""
     base = ""
     for p in SCRATCH["protect"] + [os.path.join(os.path.realpath(os.path.expanduser("~")), "")]:
         if (real + os.sep).startswith(p) and len(p) > len(base):
             base = p
     rel = real[len(base):].lower()
-    return any("cache" in part for part in rel.split(os.sep)) or rel.endswith(CACHE_SUFFIXES)
+    parts = rel.split(os.sep)
+    return (any("cache" in part for part in parts) or rel.endswith(CACHE_SUFFIXES)
+            or any(part in LOG_FOLDERS for part in parts[:-1]) or bool(_LOG_NAME.search(parts[-1])))
 
 
 def _shadow_of(file):
@@ -2823,7 +2833,7 @@ def run_function(spec, root_real):
         # A decorator from elsewhere is fine; the module's own file decides.
         modfile = os.path.realpath(getattr(sys.modules.get(module), "__file__", "") or "")
         if not modfile.startswith(root_real):
-            return {"status": "wrong_tree", "reason": f"{module} resolved to {modfile}"}
+            return {"status": "wrong_tree", "reason": f"{module} resolved to {modfile}{_path_entry_note(modfile)}"}
     results = []
     span = _span(fn)
     hits: set = set()
@@ -3399,6 +3409,71 @@ def use_cwd(path: str, folder_root: str | None = None) -> None:
         real = os.path.realpath(p) + os.sep
         if real not in SCRATCH["protect"]:
             SCRATCH["protect"].append(real)
+    map_folder(folder_root or path)
+
+
+# ---- Fix F2 (2026-12-03): imports never come from the throwaway working folder ----
+# The working folder (Sprint 7.4) is a clone or copy of the tree. Code that puts the cwd on sys.path at import
+# (Celery's DjangoFixup runs `sys.path.insert(0, os.getcwd())`; manage.py-style bootstraps add '' or '.') made every
+# project module imported after it load from the folder, so the tree check said "wrong tree" and line tracing, keyed
+# on tree paths, saw nothing. _TreeFinder replaces PathFinder in sys.meta_path: a module found inside the folder is
+# looked up again with every search entry inside the folder mapped to the same place in the tree. sys.path itself is
+# left as the project made it. A subclass, so importlib.metadata's find_distributions keeps working.
+FOLDER_MAP = {"folder": "", "tree": ""}
+
+
+def _in_folder(p) -> bool:
+    return bool(FOLDER_MAP["folder"]) and (os.path.realpath(p or os.getcwd()) + os.sep).startswith(FOLDER_MAP["folder"])
+
+
+def _to_tree(p):
+    """The tree path for a search entry inside the folder ('' and '.' are the cwd), else the entry unchanged."""
+    if not isinstance(p, str) or not _in_folder(p):
+        return p
+    real = os.path.realpath(p or os.getcwd()) + os.sep
+    return (FOLDER_MAP["tree"] + real[len(FOLDER_MAP["folder"]):]).rstrip(os.sep) or os.sep
+
+
+class _TreeFinder(importlib.machinery.PathFinder):
+    @classmethod
+    def find_spec(cls, fullname, path=None, target=None):
+        spec = importlib.machinery.PathFinder.find_spec(fullname, path, target)
+        if spec is None or not FOLDER_MAP["folder"]:
+            return spec
+        where = [spec.origin] if spec.origin and spec.has_location else list(spec.submodule_search_locations or [])
+        if not any(isinstance(w, str) and _in_folder(w) for w in where):
+            return spec
+        mapped = [_to_tree(p) for p in (sys.path if path is None else path)]
+        again = importlib.machinery.PathFinder.find_spec(fullname, mapped, target)
+        return again if again is not None else spec
+
+
+def _path_entry_note(modfile: str) -> str:
+    """Fix F2b: which sys.path entry a module outside the tree came from, for the wrong-tree reason."""
+    if _in_folder(modfile):
+        return " (inside the throwaway working folder, put on sys.path at import; the tree has no such file)"
+    best = ""
+    for p in sys.path:
+        real = os.path.realpath(p or os.getcwd()) + os.sep if isinstance(p, str) else ""
+        if real and modfile.startswith(real) and len(real) > len(best):
+            best = real
+    return f" through the sys.path entry {best.rstrip(os.sep)}" if best else ""
+
+
+def map_folder(folder) -> None:
+    """Map imports from `folder` (the throwaway working folder, or its root with a configured sub-folder) to the tree
+    in PROJECT["root"]. Nothing is mapped when the folder is the tree or inside it (cwd_mode off)."""
+    tree = PROJECT.get("root") or ""
+    real = os.path.realpath(folder) + os.sep if folder else ""
+    if not tree or not real or real.startswith(tree) or tree.startswith(real):
+        FOLDER_MAP.update(folder="", tree="")
+        return
+    FOLDER_MAP.update(folder=real, tree=tree)
+    for i, finder in enumerate(sys.meta_path):
+        if finder is importlib.machinery.PathFinder:
+            sys.meta_path[i] = _TreeFinder
+            importlib.invalidate_caches()
+            break
 
 
 def add_paths(request) -> None:

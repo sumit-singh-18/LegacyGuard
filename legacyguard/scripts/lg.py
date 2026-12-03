@@ -34,6 +34,8 @@ def cmd_index(args) -> int:
     print(f"Indexed: {r['names']['files']} files, {r['names']['parsed']} parsed, {r['names']['removed']} removed.")
     if "routes" in r:
         print(f"Routes: {r['routes']['routes']} from {r['routes']['source']}.")
+        for note in r["routes"].get("notes") or []:
+            print(f"Routes note: {note}.")
     print(f"Contract items: {r['contracts']}.")
     if "history" in r:
         print(f"Co-change pairs: {r['history']['pairs']}.")

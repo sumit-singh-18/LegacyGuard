@@ -411,7 +411,8 @@ verified; removed `router.register` calls and changed `@action`s are static brea
 a note only. Follow-ups: a real DRF project check (D14), a test-database mode (most DRF routes need a database).
 **D14 done (2026-12-03):** tacticalrmm (`docs/validation/2026-12-03-drf-tacticalrmm.md`): 336 of 342 rows in the project,
 K5/K6 breaks correct, no false alarm, 0 of 15 raise edits detected (401 before the handler, F1 log FileHandler refused at
-setup, F2 Celery's cwd on `sys.path`). F1 and F2 fixes need their own plan.
+setup, F2 Celery's cwd on `sys.path`). **F1 and F2 fixed** the same day (plan
+`docs/research/2026-12-03-f1-f2-django-setup-plan.md`); rerun: index as shipped, 3 of 15 raise edits differ on weak inputs.
 
 **Sprint 7, open roadmap items that need no new research:** C5 contract tools (oasdiff, squawk, `makemigrations
 --check`, buf when present); D3 `/legacyguard:characterize`; C3 Django route diffing; A2 layer 3 (throwaway copy-on-write working folder); route-diff

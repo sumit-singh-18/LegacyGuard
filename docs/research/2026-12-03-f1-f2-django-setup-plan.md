@@ -4,7 +4,9 @@ Source: `docs/validation/2026-12-03-drf-tacticalrmm.md` §4. Both findings stop 
 checked at all, so they come before M1's code. Run directly (no sprint loop). Decisions D1-D4 at the end are the
 user's; the build starts after they are answered.
 
-**Answered (the user, 2026-12-03): D1 (a), D2 (a), D3 (a), D4 (a), all as recommended.**
+**Answered (the user, 2026-12-03): D1 (a), D2 (a), D3 (a), D4 (a), all as recommended.** Built the same day; results in
+`docs/validation/2026-12-03-drf-tacticalrmm.md` §8. Build note: F1b's SessionStart note had to tolerate `refresh`
+returning nothing (hooks fail open; three existing tests caught it).
 
 ## F1: a log file inside the tree is refused at setup
 
