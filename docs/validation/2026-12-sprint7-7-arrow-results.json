@@ -3,7 +3,7 @@
   "plan": "docs/research/2026-12-sprint7-7-realcheck-plan.md (plan review PASS round 3; D1 (b), D2 (a), D3 (a), D4 (a), D5-D8 (a))",
   "guard_commit": "5aeb83f",
   "date": "2026-12-02",
-  "scope_of_this_file": "first day: preconditions, runs 1-25, pass modes 1-5, S0-S4, B1-B8, harvest arm. D3 and D4 pending.",
+  "scope_of_this_file": "first day: preconditions, runs 1-25, pass modes 1-5, S0-S4, B1-B8, harvest arm. D3 (2026-12-02) and D4 (2026-12-03) done.",
   "D3": {
     "status": "done",
     "date": "2026-12-02T21:30:57Z",
@@ -21,7 +21,337 @@
     "class": "OK (F16)",
     "wall_s_note": "unmeasured; at most about 5.7 s (turn_duration 5691 ms ending 21:31:00.032Z, includes the ! command and the reply); characterize had finished by 21:30:57.0Z"
   },
-  "D4": "pending (S0-S4 again at least one local midnight later)",
+  "D4": {
+    "status": "done",
+    "started": "2026-12-03T12:11:43-0600",
+    "finished": "2026-12-03T12:11:50-0600",
+    "driver": "realcheck-7-7/d4.py",
+    "integrity": {
+      "head": "2c1f5185ad66bf3b1cf8c0812f4b4fe65ac46656",
+      "git_status": "?? tests/legacyguard/ (ignored .legacyguard/)",
+      "live_files_match": "5 of 5 (locales against its post-D3 sha256, same bytes)",
+      "snapshots_match": "89 of 89",
+      "venv": "imports arrow 1.4.0 (clone) and pytest 9.2.0, Python 3.12.16",
+      "purged": []
+    },
+    "case_runs": 395,
+    "passed": 395,
+    "not_passed": [],
+    "runs": [
+      {
+        "tag": "D4_S0_util",
+        "run": "S0",
+        "hashseed": "random",
+        "tz": "unset",
+        "rc": 0,
+        "summary": "24 passed in 0.03s",
+        "cases": 24,
+        "passed": 24
+      },
+      {
+        "tag": "D4_S0_formatter",
+        "run": "S0",
+        "hashseed": "random",
+        "tz": "unset",
+        "rc": 0,
+        "summary": "6 passed in 0.02s",
+        "cases": 6,
+        "passed": 6
+      },
+      {
+        "tag": "D4_S0_arrow",
+        "run": "S0",
+        "hashseed": "random",
+        "tz": "unset",
+        "rc": 0,
+        "summary": "10 passed in 0.03s",
+        "cases": 10,
+        "passed": 10
+      },
+      {
+        "tag": "D4_S0_parser",
+        "run": "S0",
+        "hashseed": "random",
+        "tz": "unset",
+        "rc": 0,
+        "summary": "8 passed in 0.03s",
+        "cases": 8,
+        "passed": 8
+      },
+      {
+        "tag": "D4_S0_locales",
+        "run": "S0",
+        "hashseed": "random",
+        "tz": "unset",
+        "rc": 0,
+        "summary": "16 passed in 0.03s",
+        "cases": 16,
+        "passed": 16
+      },
+      {
+        "tag": "D4_S0_arrow__T15",
+        "run": "S0",
+        "hashseed": "random",
+        "tz": "unset",
+        "rc": 0,
+        "summary": "15 passed in 0.03s",
+        "cases": 15,
+        "passed": 15
+      },
+      {
+        "tag": "D4_S1_util",
+        "run": "S1",
+        "hashseed": "0",
+        "tz": "UTC",
+        "rc": 0,
+        "summary": "24 passed in 0.03s",
+        "cases": 24,
+        "passed": 24
+      },
+      {
+        "tag": "D4_S1_formatter",
+        "run": "S1",
+        "hashseed": "0",
+        "tz": "UTC",
+        "rc": 0,
+        "summary": "6 passed in 0.02s",
+        "cases": 6,
+        "passed": 6
+      },
+      {
+        "tag": "D4_S1_arrow",
+        "run": "S1",
+        "hashseed": "0",
+        "tz": "UTC",
+        "rc": 0,
+        "summary": "10 passed in 0.03s",
+        "cases": 10,
+        "passed": 10
+      },
+      {
+        "tag": "D4_S1_parser",
+        "run": "S1",
+        "hashseed": "0",
+        "tz": "UTC",
+        "rc": 0,
+        "summary": "8 passed in 0.03s",
+        "cases": 8,
+        "passed": 8
+      },
+      {
+        "tag": "D4_S1_locales",
+        "run": "S1",
+        "hashseed": "0",
+        "tz": "UTC",
+        "rc": 0,
+        "summary": "16 passed in 0.03s",
+        "cases": 16,
+        "passed": 16
+      },
+      {
+        "tag": "D4_S1_arrow__T15",
+        "run": "S1",
+        "hashseed": "0",
+        "tz": "UTC",
+        "rc": 0,
+        "summary": "15 passed in 0.03s",
+        "cases": 15,
+        "passed": 15
+      },
+      {
+        "tag": "D4_S2_util",
+        "run": "S2",
+        "hashseed": "1",
+        "tz": "America/Los_Angeles",
+        "rc": 0,
+        "summary": "24 passed in 0.04s",
+        "cases": 24,
+        "passed": 24
+      },
+      {
+        "tag": "D4_S2_formatter",
+        "run": "S2",
+        "hashseed": "1",
+        "tz": "America/Los_Angeles",
+        "rc": 0,
+        "summary": "6 passed in 0.02s",
+        "cases": 6,
+        "passed": 6
+      },
+      {
+        "tag": "D4_S2_arrow",
+        "run": "S2",
+        "hashseed": "1",
+        "tz": "America/Los_Angeles",
+        "rc": 0,
+        "summary": "10 passed in 0.03s",
+        "cases": 10,
+        "passed": 10
+      },
+      {
+        "tag": "D4_S2_parser",
+        "run": "S2",
+        "hashseed": "1",
+        "tz": "America/Los_Angeles",
+        "rc": 0,
+        "summary": "8 passed in 0.03s",
+        "cases": 8,
+        "passed": 8
+      },
+      {
+        "tag": "D4_S2_locales",
+        "run": "S2",
+        "hashseed": "1",
+        "tz": "America/Los_Angeles",
+        "rc": 0,
+        "summary": "16 passed in 0.03s",
+        "cases": 16,
+        "passed": 16
+      },
+      {
+        "tag": "D4_S2_arrow__T15",
+        "run": "S2",
+        "hashseed": "1",
+        "tz": "America/Los_Angeles",
+        "rc": 0,
+        "summary": "15 passed in 0.03s",
+        "cases": 15,
+        "passed": 15
+      },
+      {
+        "tag": "D4_S3_util",
+        "run": "S3",
+        "hashseed": "4294967295",
+        "tz": "Asia/Kolkata",
+        "rc": 0,
+        "summary": "24 passed in 0.03s",
+        "cases": 24,
+        "passed": 24
+      },
+      {
+        "tag": "D4_S3_formatter",
+        "run": "S3",
+        "hashseed": "4294967295",
+        "tz": "Asia/Kolkata",
+        "rc": 0,
+        "summary": "6 passed in 0.02s",
+        "cases": 6,
+        "passed": 6
+      },
+      {
+        "tag": "D4_S3_arrow",
+        "run": "S3",
+        "hashseed": "4294967295",
+        "tz": "Asia/Kolkata",
+        "rc": 0,
+        "summary": "10 passed in 0.03s",
+        "cases": 10,
+        "passed": 10
+      },
+      {
+        "tag": "D4_S3_parser",
+        "run": "S3",
+        "hashseed": "4294967295",
+        "tz": "Asia/Kolkata",
+        "rc": 0,
+        "summary": "8 passed in 0.03s",
+        "cases": 8,
+        "passed": 8
+      },
+      {
+        "tag": "D4_S3_locales",
+        "run": "S3",
+        "hashseed": "4294967295",
+        "tz": "Asia/Kolkata",
+        "rc": 0,
+        "summary": "16 passed in 0.03s",
+        "cases": 16,
+        "passed": 16
+      },
+      {
+        "tag": "D4_S3_arrow__T15",
+        "run": "S3",
+        "hashseed": "4294967295",
+        "tz": "Asia/Kolkata",
+        "rc": 0,
+        "summary": "15 passed in 0.03s",
+        "cases": 15,
+        "passed": 15
+      },
+      {
+        "tag": "D4_S4_util",
+        "run": "S4",
+        "hashseed": "12345",
+        "tz": "Australia/Lord_Howe",
+        "rc": 0,
+        "summary": "24 passed in 0.03s",
+        "cases": 24,
+        "passed": 24
+      },
+      {
+        "tag": "D4_S4_formatter",
+        "run": "S4",
+        "hashseed": "12345",
+        "tz": "Australia/Lord_Howe",
+        "rc": 0,
+        "summary": "6 passed in 0.02s",
+        "cases": 6,
+        "passed": 6
+      },
+      {
+        "tag": "D4_S4_arrow",
+        "run": "S4",
+        "hashseed": "12345",
+        "tz": "Australia/Lord_Howe",
+        "rc": 0,
+        "summary": "10 passed in 0.03s",
+        "cases": 10,
+        "passed": 10
+      },
+      {
+        "tag": "D4_S4_parser",
+        "run": "S4",
+        "hashseed": "12345",
+        "tz": "Australia/Lord_Howe",
+        "rc": 0,
+        "summary": "8 passed in 0.03s",
+        "cases": 8,
+        "passed": 8
+      },
+      {
+        "tag": "D4_S4_locales",
+        "run": "S4",
+        "hashseed": "12345",
+        "tz": "Australia/Lord_Howe",
+        "rc": 0,
+        "summary": "16 passed in 0.03s",
+        "cases": 16,
+        "passed": 16
+      },
+      {
+        "tag": "D4_S4_arrow__T15",
+        "run": "S4",
+        "hashseed": "12345",
+        "tz": "Australia/Lord_Howe",
+        "rc": 0,
+        "summary": "15 passed in 0.03s",
+        "cases": 15,
+        "passed": 15
+      }
+    ],
+    "status_after": "?? tests/legacyguard/\n!! .legacyguard/\n",
+    "placed_removed": [
+      "test_characterize_arrow__arrow.py",
+      "test_characterize_arrow__formatter.py",
+      "test_characterize_arrow__locales.py",
+      "test_characterize_arrow__parser.py",
+      "test_characterize_arrow__util.py"
+    ],
+    "not_reached": [
+      "year boundary 2027-01-01",
+      "local DST change 2027-03-14"
+    ]
+  },
   "final_integrity_checks_section6_items_6_7": {
     "status": "passed",
     "when": "after D3, 2026-12-02",
@@ -3563,7 +3893,7 @@
       }
     ],
     "unstable_cases": [],
-    "another_day_D4": "pending"
+    "another_day_D4": "done 2026-12-03: 395 of 395 passed, no unstable case"
   },
   "hand_bugs": [
     {
@@ -4941,19 +5271,19 @@
       },
       {
         "fn": "CzechLocale._format_timeframe",
-        "case": "('now', 0) -> 'Teď'",
+        "case": "('now', 0) -> 'Te\u010f'",
         "mark": "behaviour",
         "why": "table entry"
       },
       {
         "fn": "CzechLocale._format_timeframe",
-        "case": "('days', 6) -> '6 dnů'",
+        "case": "('days', 6) -> '6 dn\u016f'",
         "mark": "behaviour",
         "why": "plural form"
       },
       {
         "fn": "CzechLocale._format_timeframe",
-        "case": "('weeks', 2) -> '2 týdny'",
+        "case": "('weeks', 2) -> '2 t\u00fddny'",
         "mark": "behaviour",
         "why": "2-4 plural form (B3 boundary not reached)"
       },
@@ -5084,7 +5414,6 @@
     "note": "No case was wrong-target. The five shadowed duplicate _parse_token blocks (F1) are not cases pytest runs."
   },
   "unchecked": [
-    "D4: S0-S4 again at least one local midnight later (pending)",
     "Static binding: T22 got 'no inputs could be built for its signature', so the worker's static binding was not exercised",
     "Linux bubblewrap (macOS sandbox-exec only)",
     "pytest-django projects; python_files = *.py projects; pytest-xdist (-p no:xdist branch) and pytest-randomly (not installed)",

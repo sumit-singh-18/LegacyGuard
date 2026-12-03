@@ -8,7 +8,7 @@ fixed. Raw data: `docs/validation/2026-12-sprint7-7-arrow-results.json`; stdout,
 
 **Status of the plan:** preconditions, runs 1 to 25, pass modes 1 to 5, S0 to S4, B1 to B8 and the D1 (b) harvest arm are
 done. **D3 (the real `!` invocation) is done** (2026-12-02 15:30, see "D3: result" below) and matched T19/R1/R2b.
-**The final integrity checks (§6 items 6 and 7) passed after D3.** **D4 (another day) is pending.**
+**The final integrity checks (§6 items 6 and 7) passed after D3.** **D4 (another day) is done** (2026-12-03 12:11, see "D4: result" below): no case failed.
 
 ## Headline
 
@@ -112,7 +112,23 @@ installed).
 
 S0 (random seed, TZ unset), S1 (0, UTC), S2 (1, America/Los_Angeles), S3 (4294967295, Asia/Kolkata), S4 (12345,
 Australia/Lord_Howe): all 6 files pass in all 5 runs (395 case runs, 0 failures). No case is unstable. The T03 `X`/`x`
-risk did not arise (no such case was kept). **D4 (at least one midnight later): pending.**
+risk did not arise (no such case was kept). **D4 (at least one midnight later): done, 395 of 395 again** (see "D4: result").
+
+## D4: result (another day, 2026-12-03)
+
+Run 2026-12-03 12:11:43 to 12:11:50 CST, one local midnight after the day-1 stability runs (2026-12-02), with
+`realcheck-7-7/d4.py` (the §5.3 loop of `passmodes.py`, junit files `junit/D4_*`, output `d4.json`).
+
+- **Integrity first:** clone HEAD still `2c1f5185...`; `git status --porcelain` shows only `?? tests/legacyguard/`
+  (plus the ignored `.legacyguard/`), as after day 1; all 5 live written files match
+  `pre/live_files_after_day1.sha256` (the locales file against its post-D3 value, which is the same bytes); all 89
+  snapshots match `pre/snapshots_day1.sha256`; the venv imports arrow 1.4.0 from the clone and pytest 9.2.0 on Python
+  3.12.16. Nothing was purged and nothing rebuilt.
+- **Runs:** S0 to S4 on the same 6 files (5 live plus the T15 snapshot placed as in §5.1), mode 2, one pytest at a
+  time: **395 case runs, 395 passed, 0 failed** (day 1: 395 of 395). No case is unstable across the two days.
+- **After:** the placed T15 file removed, `git status` unchanged, the 5 live files still match their hashes.
+- **Still not reached** (§7): the year boundary (2027-01-01, "N years ago" texts) and the local DST change
+  (2027-03-14). A one-day rerun cannot reach either.
 
 ## Hand-planted bugs (§4.4)
 
@@ -194,7 +210,7 @@ No target, prediction or bug was changed after a result was seen.
 
 ## Unchecked
 
-D4 (pending); which guard venv the real `!` run used (D3: no new venv, mtimes unchanged; access times inconclusive); the static binding (T22 had
+which guard venv the real `!` run used (D3: no new venv, mtimes unchanged; access times inconclusive); the static binding (T22 had
 no inputs); Linux bubblewrap; pytest-django, `python_files = *.py`, xdist and randomly; characterize inside an
 importlib-mode project; the R4-1 header during verification without an editable install; Pythons other than 3.12.16;
 fresh clones and CI without `characterize.json`; lock contention; the 2027-01-01 year boundary and the 2027-03-14 DST

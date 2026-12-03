@@ -379,3 +379,5 @@ until the reviewer passes it. Newest entries at the bottom.
   (8 of 9 unchecked without fix tests, 1 of 9 found). Changes since run 4: thefuck-1 (pid fix) and luigi-33 (F7) as
   expected; luigi-20 flips run to run; black-19 carving 14 -> 9 calls unexplained. Write-up
   `docs/validation/2026-12-03-m0-baseline.md`. Suite 1007 passed, 11 skipped (3.12).
+- 7.7 arrow check D4 (another day): clone, 5 written files, 89 snapshots and venv unchanged; S0-S4 395 of 395
+  passed again on 2026-12-03 (day 1: 395 of 395). Recorded in `docs/validation/2026-12-sprint7-7-arrow.md` and JSON.

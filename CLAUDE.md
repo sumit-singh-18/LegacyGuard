@@ -853,7 +853,8 @@ choice; user decisions D1-D12 as recommended). Build review REVISE round 1 (C-le
   drops `@classmethod`). Confirmed limits F8-F11 (instant equality hides time zones, no boundary inputs, vague clock
   label, few inputs). D3: the user's real `/legacyguard:characterize` run gave the same output and a byte-identical
   file as the driver's `lg.py --skill` line, and a model-side Skill call was refused (`disable-model-invocation`).
-  Pending: D4 (stability again on a later day).
+  D4 (2026-12-03, one midnight later): integrity unchanged, S0-S4 395 of 395 passed again; the year boundary and the
+  2027-03-14 DST change are still not reached.
 
 ## M0 of research plan v1 (on main, 2026-12-03), baseline freeze
 

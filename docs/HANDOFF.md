@@ -14,13 +14,10 @@ is identical to run 4: 8 of 9 unchecked without fix tests, 1 of 9 found (the num
 flips between unchecked and detected run to run, so M4 runs each held-out case at least 3 times. Open: black-19's
 carving captures 9 calls where run 4 had 14 (status unchanged, not investigated: held-out set 1).
 
-**Still open from the 7.7 arrow check:** D4 (rerun S0-S4 of the written tests in
-`/private/tmp/claude-501/lg-validation/repos/arrow-076fd55e` on a later day, per
-`docs/research/2026-12-sprint7-7-realcheck-plan.md` §5.3: integrity first against
-`realcheck-7-7/pre/live_files_after_day1.sha256` and `snapshots_day1.sha256`, then record in
-`docs/validation/2026-12-sprint7-7-arrow.md` and the JSON). Optional fix follow-ups: pass the timeout into the
-`cov_flag` probe, wrap `tree_state` in a try, read `pytest.toml`. Later: the 7.5b DRF check (D14: the user picks a public
-DRF project not on either held-out list).
+**7.7 arrow check: D4 done (2026-12-03).** Integrity unchanged, S0-S4 395 of 395 passed one midnight after day 1
+(`docs/validation/2026-12-sprint7-7-arrow.md`, "D4: result"). Optional fix follow-ups still open: pass the timeout
+into the `cov_flag` probe, wrap `tree_state` in a try, read `pytest.toml`. Later: the 7.5b DRF check (D14: the user
+picks a public DRF project not on either held-out list).
 
 ## Rules the user set (keep these)
 - **Authorship:** every commit is by the user only. No Claude co-author trailer and no PR attribution. Commit to `main` directly; no pull requests.
