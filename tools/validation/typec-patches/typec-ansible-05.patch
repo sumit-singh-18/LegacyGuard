@@ -1,0 +1,36 @@
+diff --git a/lib/ansible/module_utils/common/validation.py b/lib/ansible/module_utils/common/validation.py
+index fc13f4d0aa..9be2eb5b26 100644
+--- a/lib/ansible/module_utils/common/validation.py
++++ b/lib/ansible/module_utils/common/validation.py
+@@ -405,23 +405,23 @@ def check_type_dict(value):
+             field_buffer = []
+             in_quote = False
+             in_escape = False
+-            for c in value.strip():
++            for lg_renamed in value.strip():
+                 if in_escape:
+-                    field_buffer.append(c)
++                    field_buffer.append(lg_renamed)
+                     in_escape = False
+-                elif c == '\\':
++                elif lg_renamed == '\\':
+                     in_escape = True
+-                elif not in_quote and c in ('\'', '"'):
+-                    in_quote = c
+-                elif in_quote and in_quote == c:
++                elif not in_quote and lg_renamed in ('\'', '"'):
++                    in_quote = lg_renamed
++                elif in_quote and in_quote == lg_renamed:
+                     in_quote = False
+-                elif not in_quote and c in (',', ' '):
++                elif not in_quote and lg_renamed in (',', ' '):
+                     field = ''.join(field_buffer)
+                     if field:
+                         fields.append(field)
+                     field_buffer = []
+                 else:
+-                    field_buffer.append(c)
++                    field_buffer.append(lg_renamed)
+ 
+             field = ''.join(field_buffer)
+             if field:

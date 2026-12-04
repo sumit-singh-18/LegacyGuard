@@ -1,0 +1,21 @@
+diff --git a/tqdm/_tqdm.py b/tqdm/_tqdm.py
+index ea58409..35f3078 100755
+--- a/tqdm/_tqdm.py
++++ b/tqdm/_tqdm.py
+@@ -156,13 +156,13 @@ class tqdm(Comparable):
+         out  : str
+             Number with Order of Magnitude SI unit postfix.
+         """
+-        for unit in ['', 'k', 'M', 'G', 'T', 'P', 'E', 'Z']:
++        for lg_renamed in ['', 'k', 'M', 'G', 'T', 'P', 'E', 'Z']:
+             if abs(num) < 999.5:
+                 if abs(num) < 99.95:
+                     if abs(num) < 9.995:
+-                        return '{0:1.2f}'.format(num) + unit + suffix
+-                    return '{0:2.1f}'.format(num) + unit + suffix
+-                return '{0:3.0f}'.format(num) + unit + suffix
++                        return '{0:1.2f}'.format(num) + lg_renamed + suffix
++                    return '{0:2.1f}'.format(num) + lg_renamed + suffix
++                return '{0:3.0f}'.format(num) + lg_renamed + suffix
+             num /= divisor
+         return '{0:3.1f}Y'.format(num) + suffix

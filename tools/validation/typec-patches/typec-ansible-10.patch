@@ -1,0 +1,14 @@
+diff --git a/lib/ansible/module_utils/facts/system/distribution.py b/lib/ansible/module_utils/facts/system/distribution.py
+index 3d8c35582b..abb891674e 100644
+--- a/lib/ansible/module_utils/facts/system/distribution.py
++++ b/lib/ansible/module_utils/facts/system/distribution.py
+@@ -130,7 +130,8 @@ class DistributionFiles:
+         # TODO: replace with a map or a class
+         try:
+             # FIXME: most of these dont actually look at the dist file contents, but random other stuff
+-            distfunc_name = 'parse_distribution_file_' + name
++            lg_extracted = 'parse_distribution_file_' + name
++            distfunc_name = lg_extracted
+             distfunc = getattr(self, distfunc_name)
+             parsed, dist_file_dict = distfunc(name, dist_file_content, path, collected_facts)
+             return parsed, dist_file_dict

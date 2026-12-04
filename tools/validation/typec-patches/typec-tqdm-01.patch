@@ -1,0 +1,14 @@
+diff --git a/tqdm/_tqdm.py b/tqdm/_tqdm.py
+index ea58409..a8edf8d 100755
+--- a/tqdm/_tqdm.py
++++ b/tqdm/_tqdm.py
+@@ -1088,7 +1088,8 @@ class tqdm(Comparable):
+ 
+         # check counter first to reduce calls to time()
+         if self.n - self.last_print_n >= self.miniters:
+-            delta_t = self._time() - self.last_print_t
++            lg_extracted = self._time() - self.last_print_t
++            delta_t = lg_extracted
+             if delta_t >= self.mininterval:
+                 cur_t = self._time()
+                 delta_it = self.n - self.last_print_n  # >= n

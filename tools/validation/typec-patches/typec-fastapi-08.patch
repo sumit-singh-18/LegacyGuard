@@ -1,0 +1,20 @@
+diff --git a/fastapi/routing.py b/fastapi/routing.py
+index 1ec0b693c..2ccd930c1 100644
+--- a/fastapi/routing.py
++++ b/fastapi/routing.py
+@@ -135,13 +135,13 @@ def get_request_handler(
+ ) -> Callable:
+     assert dependant.call is not None, "dependant.call must be a function"
+     is_coroutine = asyncio.iscoroutinefunction(dependant.call)
+-    is_body_form = body_field and isinstance(get_field_info(body_field), params.Form)
++    lg_renamed = body_field and isinstance(get_field_info(body_field), params.Form)
+ 
+     async def app(request: Request) -> Response:
+         try:
+             body = None
+             if body_field:
+-                if is_body_form:
++                if lg_renamed:
+                     body = await request.form()
+                 else:
+                     body_bytes = await request.body()

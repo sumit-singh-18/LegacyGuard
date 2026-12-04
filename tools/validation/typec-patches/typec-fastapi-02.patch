@@ -1,0 +1,29 @@
+diff --git a/fastapi/routing.py b/fastapi/routing.py
+index 1ec0b693c..3a3159942 100644
+--- a/fastapi/routing.py
++++ b/fastapi/routing.py
+@@ -81,7 +81,7 @@ async def serialize_response(
+     is_coroutine: bool = True,
+ ) -> Any:
+     if field:
+-        errors = []
++        lg_renamed = []
+         response_content = _prepare_response_content(
+             response_content, by_alias=by_alias, exclude_unset=exclude_unset
+         )
+@@ -92,11 +92,11 @@ async def serialize_response(
+                 field.validate, response_content, {}, loc=("response",)
+             )
+         if isinstance(errors_, ErrorWrapper):
+-            errors.append(errors_)
++            lg_renamed.append(errors_)
+         elif isinstance(errors_, list):
+-            errors.extend(errors_)
+-        if errors:
+-            raise ValidationError(errors, field.type_)
++            lg_renamed.extend(errors_)
++        if lg_renamed:
++            raise ValidationError(lg_renamed, field.type_)
+         return jsonable_encoder(
+             value,
+             include=include,

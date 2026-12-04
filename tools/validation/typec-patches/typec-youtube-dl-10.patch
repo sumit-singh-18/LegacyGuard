@@ -1,0 +1,22 @@
+diff --git a/youtube_dl/utils.py b/youtube_dl/utils.py
+index 574284e94..927a01c8a 100644
+--- a/youtube_dl/utils.py
++++ b/youtube_dl/utils.py
+@@ -2373,14 +2373,14 @@ def mimetype2ext(mt):
+     if mt is None:
+         return None
+ 
+-    ext = {
++    lg_renamed = {
+         'audio/mp4': 'm4a',
+         # Per RFC 3003, audio/mpeg can be .mp1, .mp2 or .mp3. Here use .mp3 as
+         # it's the most popular one
+         'audio/mpeg': 'mp3',
+     }.get(mt)
+-    if ext is not None:
+-        return ext
++    if lg_renamed is not None:
++        return lg_renamed
+ 
+     _, _, res = mt.rpartition('/')
+     res = res.split(';')[0].strip().lower()

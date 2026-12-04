@@ -1,0 +1,15 @@
+diff --git a/lib/ansible/module_utils/facts/system/distribution.py b/lib/ansible/module_utils/facts/system/distribution.py
+index 3d8c35582b..7eef5514f1 100644
+--- a/lib/ansible/module_utils/facts/system/distribution.py
++++ b/lib/ansible/module_utils/facts/system/distribution.py
+@@ -277,8 +277,8 @@ class DistributionFiles:
+         elif path == '/etc/SuSE-release':
+             if 'open' in data.lower():
+                 data = data.splitlines()
+-                distdata = get_file_content(path).splitlines()[0]
+-                suse_facts['distribution'] = distdata.split()[0]
++                lg_renamed = get_file_content(path).splitlines()[0]
++                suse_facts['distribution'] = lg_renamed.split()[0]
+                 for line in data:
+                     release = re.search('CODENAME *= *([^\n]+)', line)
+                     if release:

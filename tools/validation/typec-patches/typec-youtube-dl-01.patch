@@ -1,0 +1,14 @@
+diff --git a/youtube_dl/utils.py b/youtube_dl/utils.py
+index 574284e94..c1655f8df 100644
+--- a/youtube_dl/utils.py
++++ b/youtube_dl/utils.py
+@@ -2775,7 +2775,8 @@ def dfxp2srt(dfxp_data):
+         if not end_time:
+             if not dur:
+                 continue
+-            end_time = begin_time + dur
++            lg_extracted = begin_time + dur
++            end_time = lg_extracted
+         out.append('%d\n%s --> %s\n%s\n\n' % (
+             index,
+             srt_subtitles_timecode(begin_time),

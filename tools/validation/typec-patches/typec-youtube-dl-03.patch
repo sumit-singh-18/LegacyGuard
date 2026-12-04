@@ -1,0 +1,16 @@
+diff --git a/youtube_dl/utils.py b/youtube_dl/utils.py
+index 574284e94..70b8e9e70 100644
+--- a/youtube_dl/utils.py
++++ b/youtube_dl/utils.py
+@@ -1178,9 +1178,9 @@ def unified_strdate(date_str, day_first=True):
+     date_str = re.sub(r'(?i)\s*(?:AM|PM)(?:\s+[A-Z]+)?', '', date_str)
+     _, date_str = extract_timezone(date_str)
+ 
+-    for expression in date_formats(day_first):
++    for lg_renamed in date_formats(day_first):
+         try:
+-            upload_date = datetime.datetime.strptime(date_str, expression).strftime('%Y%m%d')
++            upload_date = datetime.datetime.strptime(date_str, lg_renamed).strftime('%Y%m%d')
+         except ValueError:
+             pass
+     if upload_date is None:

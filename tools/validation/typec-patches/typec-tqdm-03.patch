@@ -1,0 +1,19 @@
+diff --git a/tqdm/_tqdm.py b/tqdm/_tqdm.py
+index ea58409..604d545 100755
+--- a/tqdm/_tqdm.py
++++ b/tqdm/_tqdm.py
+@@ -515,11 +515,11 @@ class tqdm(Comparable):
+         """
+         Print a message via tqdm (without overlap with bars)
+         """
+-        fp = file if file is not None else sys.stdout
++        lg_renamed = file if file is not None else sys.stdout
+         with cls.external_write_mode(file=file, nolock=nolock):
+             # Write the message
+-            fp.write(s)
+-            fp.write(end)
++            lg_renamed.write(s)
++            lg_renamed.write(end)
+ 
+     @classmethod
+     @contextmanager

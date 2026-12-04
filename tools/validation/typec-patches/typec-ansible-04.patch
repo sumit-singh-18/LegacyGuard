@@ -1,0 +1,14 @@
+diff --git a/lib/ansible/module_utils/common/validation.py b/lib/ansible/module_utils/common/validation.py
+index fc13f4d0aa..ce9507ee3a 100644
+--- a/lib/ansible/module_utils/common/validation.py
++++ b/lib/ansible/module_utils/common/validation.py
+@@ -86,8 +86,7 @@ def check_required_one_of(terms, module_parameters):
+         return results
+ 
+     for term in terms:
+-        count = count_terms(term, module_parameters)
+-        if count == 0:
++        if count_terms(term, module_parameters) == 0:
+             results.append(term)
+ 
+     if results:

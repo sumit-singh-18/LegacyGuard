@@ -1,0 +1,18 @@
+diff --git a/tqdm/_tqdm.py b/tqdm/_tqdm.py
+index ea58409..5442307 100755
+--- a/tqdm/_tqdm.py
++++ b/tqdm/_tqdm.py
+@@ -233,11 +233,10 @@ class tqdm(Comparable):
+         Note that if the string is longer than a line, then in-place
+         updating may not work (it will print a new line at each refresh).
+         """
+-        fp = file
+-        fp_flush = getattr(fp, 'flush', lambda: None)  # pragma: no cover
++        fp_flush = getattr(file, 'flush', lambda: None)  # pragma: no cover
+ 
+         def fp_write(s):
+-            fp.write(_unicode(s))
++            file.write(_unicode(s))
+             fp_flush()
+ 
+         last_len = [0]

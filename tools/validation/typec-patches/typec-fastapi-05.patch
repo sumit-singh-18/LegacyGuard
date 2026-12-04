@@ -1,0 +1,29 @@
+diff --git a/fastapi/openapi/utils.py b/fastapi/openapi/utils.py
+index 91f90ec58..7ca25eb54 100644
+--- a/fastapi/openapi/utils.py
++++ b/fastapi/openapi/utils.py
+@@ -94,18 +94,18 @@ def get_openapi_operation_parameters(
+ ) -> List[Dict[str, Any]]:
+     parameters = []
+     for param in all_route_params:
+-        field_info = get_field_info(param)
+-        field_info = cast(Param, field_info)
++        lg_renamed = get_field_info(param)
++        lg_renamed = cast(Param, lg_renamed)
+         parameter = {
+             "name": param.alias,
+-            "in": field_info.in_.value,
++            "in": lg_renamed.in_.value,
+             "required": param.required,
+             "schema": field_schema(param, model_name_map={})[0],
+         }
+-        if field_info.description:
+-            parameter["description"] = field_info.description
+-        if field_info.deprecated:
+-            parameter["deprecated"] = field_info.deprecated
++        if lg_renamed.description:
++            parameter["description"] = lg_renamed.description
++        if lg_renamed.deprecated:
++            parameter["deprecated"] = lg_renamed.deprecated
+         parameters.append(parameter)
+     return parameters

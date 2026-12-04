@@ -1,0 +1,24 @@
+diff --git a/lib/ansible/module_utils/facts/system/distribution.py b/lib/ansible/module_utils/facts/system/distribution.py
+index 3d8c35582b..900e7c34ea 100644
+--- a/lib/ansible/module_utils/facts/system/distribution.py
++++ b/lib/ansible/module_utils/facts/system/distribution.py
+@@ -216,14 +216,14 @@ class DistributionFiles:
+         return True, slackware_facts
+ 
+     def parse_distribution_file_Amazon(self, name, data, path, collected_facts):
+-        amazon_facts = {}
++        lg_renamed = {}
+         if 'Amazon' not in data:
+-            return False, amazon_facts
+-        amazon_facts['distribution'] = 'Amazon'
++            return False, lg_renamed
++        lg_renamed['distribution'] = 'Amazon'
+         version = [n for n in data.split() if n.isdigit()]
+         version = version[0] if version else 'NA'
+-        amazon_facts['distribution_version'] = version
+-        return True, amazon_facts
++        lg_renamed['distribution_version'] = version
++        return True, lg_renamed
+ 
+     def parse_distribution_file_OpenWrt(self, name, data, path, collected_facts):
+         openwrt_facts = {}

@@ -1,0 +1,522 @@
+# Type-C (behaviour-preserving) cases built by tools/typec.py (rule in its docstring; plan docs/research/2026-12-04-m4-plan.md §4).
+# Every case expects quiet: a DIFFERENT is a false alarm. Heads are local commits (refs/lg-typec/<name>) in the validation clones; patches in typec-patches/.
+cases:
+- repo: https://github.com/ytdl-org/youtube-dl
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-youtube-dl-01
+  kind: change
+  base: 1cc47c667419e0eadc0a6989256ab7b276852adf
+  head: 256e348a6a7f2b7e0d0fee6ec1333bef2e085903
+  expect: quiet
+  set: typec-tuning
+  note: extract-variable on youtube_dl/utils.py::dfxp2srt (rope)
+  function: youtube_dl/utils.py::dfxp2srt
+  op: extract-variable
+- repo: https://github.com/ytdl-org/youtube-dl
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-youtube-dl-02
+  kind: change
+  base: 1cc47c667419e0eadc0a6989256ab7b276852adf
+  head: c9d928b339e19c29ca5ddc5304c5f047989d511d
+  expect: quiet
+  set: typec-tuning
+  note: rename-local on youtube_dl/utils.py::lookup_unit_table (rope)
+  function: youtube_dl/utils.py::lookup_unit_table
+  op: rename-local
+- repo: https://github.com/ytdl-org/youtube-dl
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-youtube-dl-03
+  kind: change
+  base: 1cc47c667419e0eadc0a6989256ab7b276852adf
+  head: b71feaaaff9e01cce49dc2a71b4212604ec9186c
+  expect: quiet
+  set: typec-tuning
+  note: rename-local on youtube_dl/utils.py::unified_strdate (rope)
+  function: youtube_dl/utils.py::unified_strdate
+  op: rename-local
+- repo: https://github.com/ytdl-org/youtube-dl
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-youtube-dl-04
+  kind: change
+  base: 1cc47c667419e0eadc0a6989256ab7b276852adf
+  head: c8d7a09414333bdff31842aae536adb74246272a
+  expect: quiet
+  set: typec-tuning
+  note: extract-variable on youtube_dl/utils.py::multipart_encode (rope)
+  function: youtube_dl/utils.py::multipart_encode
+  op: extract-variable
+- repo: https://github.com/ytdl-org/youtube-dl
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-youtube-dl-05
+  kind: change
+  base: 1cc47c667419e0eadc0a6989256ab7b276852adf
+  head: 064c497ebfc0d160bdb21485308334178087919c
+  expect: quiet
+  set: typec-tuning
+  note: extract-variable on youtube_dl/utils.py::render_table (rope)
+  function: youtube_dl/utils.py::render_table
+  op: extract-variable
+- repo: https://github.com/ytdl-org/youtube-dl
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-youtube-dl-06
+  kind: change
+  base: 1cc47c667419e0eadc0a6989256ab7b276852adf
+  head: d0edbd19bbe55feed11fae4575c144430f39750e
+  expect: quiet
+  set: typec-tuning
+  note: rename-local on youtube_dl/utils.py::parse_resolution (rope)
+  function: youtube_dl/utils.py::parse_resolution
+  op: rename-local
+- repo: https://github.com/ytdl-org/youtube-dl
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-youtube-dl-07
+  kind: change
+  base: 1cc47c667419e0eadc0a6989256ab7b276852adf
+  head: 6d2de3dd59d33b747241a9ee8e20bb7d322f85d5
+  expect: quiet
+  set: typec-tuning
+  note: inline-local on youtube_dl/utils.py::PerRequestProxyHandler.proxy_open (rope)
+  function: youtube_dl/utils.py::PerRequestProxyHandler.proxy_open
+  op: inline-local
+- repo: https://github.com/ytdl-org/youtube-dl
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-youtube-dl-08
+  kind: change
+  base: 1cc47c667419e0eadc0a6989256ab7b276852adf
+  head: 9837fe1236e20ade224a0ddc61aec6b66c30f687
+  expect: quiet
+  set: typec-tuning
+  note: inline-local on youtube_dl/utils.py::YoutubeDLHandler.http_response (rope)
+  function: youtube_dl/utils.py::YoutubeDLHandler.http_response
+  op: inline-local
+- repo: https://github.com/ytdl-org/youtube-dl
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-youtube-dl-09
+  kind: change
+  base: 1cc47c667419e0eadc0a6989256ab7b276852adf
+  head: 3da348e5bae0ef4ea96492c4e7dd5776924777ac
+  expect: quiet
+  set: typec-tuning
+  note: rename-local on youtube_dl/utils.py::shell_quote (rope)
+  function: youtube_dl/utils.py::shell_quote
+  op: rename-local
+- repo: https://github.com/ytdl-org/youtube-dl
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-youtube-dl-10
+  kind: change
+  base: 1cc47c667419e0eadc0a6989256ab7b276852adf
+  head: 931c2e9b169c01e4395d9534b47b26fe373bce02
+  expect: quiet
+  set: typec-tuning
+  note: rename-local on youtube_dl/utils.py::mimetype2ext (rope)
+  function: youtube_dl/utils.py::mimetype2ext
+  op: rename-local
+- repo: https://github.com/tqdm/tqdm
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-tqdm-01
+  kind: change
+  base: 964dee631d0ed30e2f799b42fc58ba5e73795a08
+  head: 219765fe40bff79acecd0089cd053fd06a333db3
+  expect: quiet
+  set: typec-tuning
+  note: extract-variable on tqdm/_tqdm.py::tqdm.update (rope)
+  function: tqdm/_tqdm.py::tqdm.update
+  op: extract-variable
+- repo: https://github.com/tqdm/tqdm
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-tqdm-02
+  kind: change
+  base: 964dee631d0ed30e2f799b42fc58ba5e73795a08
+  head: dd03457d08d787809521957277ab8ac92e2a0016
+  expect: quiet
+  set: typec-tuning
+  note: rename-local on tqdm/_tqdm.py::tqdm.format_meter (rope)
+  function: tqdm/_tqdm.py::tqdm.format_meter
+  op: rename-local
+- repo: https://github.com/tqdm/tqdm
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-tqdm-03
+  kind: change
+  base: 964dee631d0ed30e2f799b42fc58ba5e73795a08
+  head: fe85384cfc5d53af501fb9b5312416a23b90b1f7
+  expect: quiet
+  set: typec-tuning
+  note: rename-local on tqdm/_tqdm.py::tqdm.write (rope)
+  function: tqdm/_tqdm.py::tqdm.write
+  op: rename-local
+- repo: https://github.com/tqdm/tqdm
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-tqdm-04
+  kind: change
+  base: 964dee631d0ed30e2f799b42fc58ba5e73795a08
+  head: b47a39d152becb7791aafe57bb46c952df9816c1
+  expect: quiet
+  set: typec-tuning
+  note: rename-local on tqdm/_tqdm.py::tqdm.format_interval (rope)
+  function: tqdm/_tqdm.py::tqdm.format_interval
+  op: rename-local
+- repo: https://github.com/tqdm/tqdm
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-tqdm-05
+  kind: change
+  base: 964dee631d0ed30e2f799b42fc58ba5e73795a08
+  head: 7c1eb9bd3f17c8dbc7bd2b58880c33067844f599
+  expect: quiet
+  set: typec-tuning
+  note: rename-local on tqdm/_tqdm.py::tqdm.set_postfix (rope)
+  function: tqdm/_tqdm.py::tqdm.set_postfix
+  op: rename-local
+- repo: https://github.com/tqdm/tqdm
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-tqdm-06
+  kind: change
+  base: 964dee631d0ed30e2f799b42fc58ba5e73795a08
+  head: b196538409f62f2220a34812ff722433d26dd38e
+  expect: quiet
+  set: typec-tuning
+  note: rename-local on tqdm/_tqdm.py::tqdm.close (rope)
+  function: tqdm/_tqdm.py::tqdm.close
+  op: rename-local
+- repo: https://github.com/tqdm/tqdm
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-tqdm-07
+  kind: change
+  base: 964dee631d0ed30e2f799b42fc58ba5e73795a08
+  head: 3c31c10160fbb872fa2a7275863420397c8540bd
+  expect: quiet
+  set: typec-tuning
+  note: rename-local on tqdm/_tqdm.py::tqdm._decr_instances (rope)
+  function: tqdm/_tqdm.py::tqdm._decr_instances
+  op: rename-local
+- repo: https://github.com/tqdm/tqdm
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-tqdm-08
+  kind: change
+  base: 964dee631d0ed30e2f799b42fc58ba5e73795a08
+  head: f3b11e7a7074ad78e4f115cec009fd2771460c45
+  expect: quiet
+  set: typec-tuning
+  note: extract-variable on tqdm/_tqdm.py::tqdm.pandas (rope)
+  function: tqdm/_tqdm.py::tqdm.pandas
+  op: extract-variable
+- repo: https://github.com/tqdm/tqdm
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-tqdm-09
+  kind: change
+  base: 964dee631d0ed30e2f799b42fc58ba5e73795a08
+  head: 27093835fadf8f19b39101874980afc98ae53e28
+  expect: quiet
+  set: typec-tuning
+  note: inline-local on tqdm/_tqdm.py::tqdm.status_printer (rope)
+  function: tqdm/_tqdm.py::tqdm.status_printer
+  op: inline-local
+- repo: https://github.com/tqdm/tqdm
+  python: /private/tmp/claude-501/venv310/bin/python
+  name: typec-tqdm-10
+  kind: change
+  base: 964dee631d0ed30e2f799b42fc58ba5e73795a08
+  head: c4c9d592e91b7e8492296a600689419bb0150c6e
+  expect: quiet
+  set: typec-tuning
+  note: rename-local on tqdm/_tqdm.py::tqdm.format_sizeof (rope)
+  function: tqdm/_tqdm.py::tqdm.format_sizeof
+  op: rename-local
+- repo: https://github.com/ansible/ansible
+  setup: &id001
+  - /opt/homebrew/bin/python3.10 -m venv "$LG_VENV"
+  - '"$LG_VENV/bin/pip" install -q --only-binary=:all: "Jinja2==3.0.3" "MarkupSafe==2.0.1" "PyYAML==6.0"'
+  source_roots: &id002
+  - lib
+  name: typec-ansible-01
+  kind: change
+  base: 5b9418c06ca6d51507468124250bb58046886be6
+  head: a1cdd7c8d719d467e28d95e1635aed4506688ad6
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on lib/ansible/module_utils/facts/system/distribution.py::DistributionFiles.parse_distribution_file_SUSE
+    (rope)
+  function: lib/ansible/module_utils/facts/system/distribution.py::DistributionFiles.parse_distribution_file_SUSE
+  op: rename-local
+- repo: https://github.com/ansible/ansible
+  setup: *id001
+  source_roots: *id002
+  name: typec-ansible-02
+  kind: change
+  base: 5b9418c06ca6d51507468124250bb58046886be6
+  head: 241cf44595ac5a7c4da22ee040b49dcded6d05e2
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on lib/ansible/module_utils/common/validation.py::check_required_together (rope)
+  function: lib/ansible/module_utils/common/validation.py::check_required_together
+  op: rename-local
+- repo: https://github.com/ansible/ansible
+  setup: *id001
+  source_roots: *id002
+  name: typec-ansible-03
+  kind: change
+  base: 5b9418c06ca6d51507468124250bb58046886be6
+  head: 98d229108e2137fd003762edae8e2b16dd286a0b
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on lib/ansible/module_utils/facts/system/distribution.py::DistributionFiles.parse_distribution_file_Amazon
+    (rope)
+  function: lib/ansible/module_utils/facts/system/distribution.py::DistributionFiles.parse_distribution_file_Amazon
+  op: rename-local
+- repo: https://github.com/ansible/ansible
+  setup: *id001
+  source_roots: *id002
+  name: typec-ansible-04
+  kind: change
+  base: 5b9418c06ca6d51507468124250bb58046886be6
+  head: b7cbf293fcd1e0e8112fd2f4bcce977de2f4c5a8
+  expect: quiet
+  set: typec-holdout
+  note: inline-local on lib/ansible/module_utils/common/validation.py::check_required_one_of (rope)
+  function: lib/ansible/module_utils/common/validation.py::check_required_one_of
+  op: inline-local
+- repo: https://github.com/ansible/ansible
+  setup: *id001
+  source_roots: *id002
+  name: typec-ansible-05
+  kind: change
+  base: 5b9418c06ca6d51507468124250bb58046886be6
+  head: 6602caae29deaaed05056f688c6c50faa6175eb8
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on lib/ansible/module_utils/common/validation.py::check_type_dict (rope)
+  function: lib/ansible/module_utils/common/validation.py::check_type_dict
+  op: rename-local
+- repo: https://github.com/ansible/ansible
+  setup: *id001
+  source_roots: *id002
+  name: typec-ansible-06
+  kind: change
+  base: 5b9418c06ca6d51507468124250bb58046886be6
+  head: ef40938815056103202175d3a970181032f00dbf
+  expect: quiet
+  set: typec-holdout
+  note: inline-local on lib/ansible/module_utils/facts/system/distribution.py::DistributionFiles.parse_distribution_file_OpenWrt
+    (rope)
+  function: lib/ansible/module_utils/facts/system/distribution.py::DistributionFiles.parse_distribution_file_OpenWrt
+  op: inline-local
+- repo: https://github.com/ansible/ansible
+  setup: *id001
+  source_roots: *id002
+  name: typec-ansible-07
+  kind: change
+  base: 5b9418c06ca6d51507468124250bb58046886be6
+  head: 9ad7090e424965b71612d5e43250c37eb88da272
+  expect: quiet
+  set: typec-holdout
+  note: inline-local on lib/ansible/module_utils/common/validation.py::check_mutually_exclusive (rope)
+  function: lib/ansible/module_utils/common/validation.py::check_mutually_exclusive
+  op: inline-local
+- repo: https://github.com/ansible/ansible
+  setup: *id001
+  source_roots: *id002
+  name: typec-ansible-08
+  kind: change
+  base: 5b9418c06ca6d51507468124250bb58046886be6
+  head: 0ec816226e558487ed4afc295d2b2529b133e0bb
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on lib/ansible/module_utils/facts/system/distribution.py::DistributionFiles.parse_distribution_file_NA
+    (rope)
+  function: lib/ansible/module_utils/facts/system/distribution.py::DistributionFiles.parse_distribution_file_NA
+  op: rename-local
+- repo: https://github.com/ansible/ansible
+  setup: *id001
+  source_roots: *id002
+  name: typec-ansible-09
+  kind: change
+  base: 5b9418c06ca6d51507468124250bb58046886be6
+  head: 380052361db4a70bcad780562bc825e3cf442833
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on lib/ansible/module_utils/common/validation.py::check_type_str (rope)
+  function: lib/ansible/module_utils/common/validation.py::check_type_str
+  op: rename-local
+- repo: https://github.com/ansible/ansible
+  setup: *id001
+  source_roots: *id002
+  name: typec-ansible-10
+  kind: change
+  base: 5b9418c06ca6d51507468124250bb58046886be6
+  head: 5dbd3316e8b06a5b0081399a7dfe44d89340739b
+  expect: quiet
+  set: typec-holdout
+  note: extract-variable on lib/ansible/module_utils/facts/system/distribution.py::DistributionFiles._parse_dist_file (rope)
+  function: lib/ansible/module_utils/facts/system/distribution.py::DistributionFiles._parse_dist_file
+  op: extract-variable
+- repo: https://github.com/tiangolo/fastapi
+  setup: &id003
+  - /opt/homebrew/bin/python3.10 -m venv "$LG_VENV"
+  - '"$LG_VENV/bin/pip" install -q --only-binary=:all: "starlette==0.13.2" "pydantic==1.9.0" "typing_extensions==4.16.0"'
+  name: typec-fastapi-01
+  kind: change
+  base: 02441ff0313d5b471b662293244c53e712f1243f
+  head: de843fefbd2c4cec46ca195f3e2f4c8dca33ebea
+  expect: quiet
+  set: typec-holdout
+  note: inline-local on fastapi/openapi/utils.py::get_openapi (rope)
+  function: fastapi/openapi/utils.py::get_openapi
+  op: inline-local
+- repo: https://github.com/tiangolo/fastapi
+  setup: *id003
+  name: typec-fastapi-02
+  kind: change
+  base: 02441ff0313d5b471b662293244c53e712f1243f
+  head: 32a72c0b3eeb2991efab5385b5bccd2040f03305
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on fastapi/routing.py::serialize_response (rope)
+  function: fastapi/routing.py::serialize_response
+  op: rename-local
+- repo: https://github.com/tiangolo/fastapi
+  setup: *id003
+  name: typec-fastapi-03
+  kind: change
+  base: 02441ff0313d5b471b662293244c53e712f1243f
+  head: f0b4467b794a394fb75a40d0d719ac78d92dad0a
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on fastapi/openapi/utils.py::get_openapi_path (rope)
+  function: fastapi/openapi/utils.py::get_openapi_path
+  op: rename-local
+- repo: https://github.com/tiangolo/fastapi
+  setup: *id003
+  name: typec-fastapi-04
+  kind: change
+  base: 02441ff0313d5b471b662293244c53e712f1243f
+  head: ecfcc434930e8050ed56f2116a726036c6a4ba31
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on fastapi/openapi/utils.py::get_openapi_security_definitions (rope)
+  function: fastapi/openapi/utils.py::get_openapi_security_definitions
+  op: rename-local
+- repo: https://github.com/tiangolo/fastapi
+  setup: *id003
+  name: typec-fastapi-05
+  kind: change
+  base: 02441ff0313d5b471b662293244c53e712f1243f
+  head: 19d0df33fdbf794e66bb147e92ac4516d26f1cc9
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on fastapi/openapi/utils.py::get_openapi_operation_parameters (rope)
+  function: fastapi/openapi/utils.py::get_openapi_operation_parameters
+  op: rename-local
+- repo: https://github.com/tiangolo/fastapi
+  setup: *id003
+  name: typec-fastapi-06
+  kind: change
+  base: 02441ff0313d5b471b662293244c53e712f1243f
+  head: 867fea737bbbfca8127fbd4ffc99831c51af5ee2
+  expect: quiet
+  set: typec-holdout
+  note: inline-local on fastapi/routing.py::APIRouter.add_api_route (rope)
+  function: fastapi/routing.py::APIRouter.add_api_route
+  op: inline-local
+- repo: https://github.com/tiangolo/fastapi
+  setup: *id003
+  name: typec-fastapi-07
+  kind: change
+  base: 02441ff0313d5b471b662293244c53e712f1243f
+  head: 3ddfa75e0c723de2614b69fc9dc20caaba733fee
+  expect: quiet
+  set: typec-holdout
+  note: inline-local on fastapi/routing.py::APIRouter.include_router (rope)
+  function: fastapi/routing.py::APIRouter.include_router
+  op: inline-local
+- repo: https://github.com/tiangolo/fastapi
+  setup: *id003
+  name: typec-fastapi-08
+  kind: change
+  base: 02441ff0313d5b471b662293244c53e712f1243f
+  head: da2e2871a2c6baa32bb75f42ac9b0ffb0ebbb31e
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on fastapi/routing.py::get_request_handler (rope)
+  function: fastapi/routing.py::get_request_handler
+  op: rename-local
+- repo: https://github.com/tiangolo/fastapi
+  setup: *id003
+  name: typec-fastapi-09
+  kind: change
+  base: 02441ff0313d5b471b662293244c53e712f1243f
+  head: aa6020ebdec23eb3deff574fa8a69a7fc515cda6
+  expect: quiet
+  set: typec-holdout
+  note: inline-local on fastapi/openapi/utils.py::get_openapi_operation_request_body (rope)
+  function: fastapi/openapi/utils.py::get_openapi_operation_request_body
+  op: inline-local
+- repo: https://github.com/tiangolo/fastapi
+  setup: *id003
+  name: typec-fastapi-10
+  kind: change
+  base: 02441ff0313d5b471b662293244c53e712f1243f
+  head: dfc118b1b801cc62b7225312463239500a444d1c
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on fastapi/openapi/utils.py::get_openapi_operation_metadata (rope)
+  function: fastapi/openapi/utils.py::get_openapi_operation_metadata
+  op: rename-local
+- repo: https://github.com/scrapy/scrapy
+  setup: &id004
+  - /opt/homebrew/bin/python3.10 -m venv "$LG_VENV"
+  - '"$LG_VENV/bin/pip" install -q --only-binary=:all: "Twisted==22.1.0" "lxml==5.1.0" "parsel==1.6.0" "w3lib==1.22.0" "cssselect==1.1.0"
+    "queuelib==1.5.0" "PyDispatcher==2.0.7" "Protego==0.2.1" "zope.interface==5.5.2" "six==1.15.0" "service-identity==18.1.0"
+    "Automat==25.4.16" "Incremental==24.11.0" "attrs==26.1.0" "cffi==2.1.1" "constantly==23.10.4" "cryptography==50.0.2" "hyperlink==21.0.0"
+    "idna==3.20" "packaging==26.3" "pyasn1==0.6.5" "pyasn1_modules==0.4.2" "pycparser==3.11" "tomli==2.5.0" "typing_extensions==4.16.0"'
+  name: typec-scrapy-01
+  kind: change
+  base: 9d9dea0d69709ef0f7aef67ddba1bd7bda25d273
+  head: f755616d4be1b345e1720a92cbdad09660abd674
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on scrapy/downloadermiddlewares/redirect.py::MetaRefreshMiddleware.process_response (rope)
+  function: scrapy/downloadermiddlewares/redirect.py::MetaRefreshMiddleware.process_response
+  op: rename-local
+- repo: https://github.com/scrapy/scrapy
+  setup: *id004
+  name: typec-scrapy-02
+  kind: change
+  base: 9d9dea0d69709ef0f7aef67ddba1bd7bda25d273
+  head: 6163abddb53e074141f163b309911aa20e84ec6d
+  expect: quiet
+  set: typec-holdout
+  note: extract-variable on scrapy/downloadermiddlewares/redirect.py::BaseRedirectMiddleware._redirect (rope)
+  function: scrapy/downloadermiddlewares/redirect.py::BaseRedirectMiddleware._redirect
+  op: extract-variable
+- repo: https://github.com/scrapy/scrapy
+  setup: *id004
+  name: typec-scrapy-03
+  kind: change
+  base: 9d9dea0d69709ef0f7aef67ddba1bd7bda25d273
+  head: 00c58c85b910e2a3c4c7da791218a222f24b14f1
+  expect: quiet
+  set: typec-holdout
+  note: inline-local on scrapy/spidermiddlewares/offsite.py::OffsiteMiddleware.process_spider_output (rope)
+  function: scrapy/spidermiddlewares/offsite.py::OffsiteMiddleware.process_spider_output
+  op: inline-local
+- repo: https://github.com/scrapy/scrapy
+  setup: *id004
+  name: typec-scrapy-04
+  kind: change
+  base: 9d9dea0d69709ef0f7aef67ddba1bd7bda25d273
+  head: f57ff4d7fa750362c7240ef9c04ab76f1df0280c
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on scrapy/spidermiddlewares/offsite.py::OffsiteMiddleware.get_host_regex (rope)
+  function: scrapy/spidermiddlewares/offsite.py::OffsiteMiddleware.get_host_regex
+  op: rename-local
+- repo: https://github.com/scrapy/scrapy
+  setup: *id004
+  name: typec-scrapy-05
+  kind: change
+  base: 9d9dea0d69709ef0f7aef67ddba1bd7bda25d273
+  head: 82aab07c634d0f746990592ec651b437934ae99b
+  expect: quiet
+  set: typec-holdout
+  note: rename-local on scrapy/downloadermiddlewares/redirect.py::RedirectMiddleware.process_response (rope)
+  function: scrapy/downloadermiddlewares/redirect.py::RedirectMiddleware.process_response
+  op: rename-local

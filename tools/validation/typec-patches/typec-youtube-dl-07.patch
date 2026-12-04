@@ -1,0 +1,16 @@
+diff --git a/youtube_dl/utils.py b/youtube_dl/utils.py
+index 574284e94..c94e01d8b 100644
+--- a/youtube_dl/utils.py
++++ b/youtube_dl/utils.py
+@@ -3541,9 +3541,8 @@ class PerRequestProxyHandler(compat_urllib_request.ProxyHandler):
+         return compat_urllib_request.ProxyHandler.__init__(self, proxies)
+ 
+     def proxy_open(self, req, proxy, type):
+-        req_proxy = req.headers.get('Ytdl-request-proxy')
+-        if req_proxy is not None:
+-            proxy = req_proxy
++        if req.headers.get('Ytdl-request-proxy') is not None:
++            proxy = req.headers.get('Ytdl-request-proxy')
+             del req.headers['Ytdl-request-proxy']
+ 
+         if proxy == '__noproxy__':

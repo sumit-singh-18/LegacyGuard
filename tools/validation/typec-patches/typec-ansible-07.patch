@@ -1,0 +1,14 @@
+diff --git a/lib/ansible/module_utils/common/validation.py b/lib/ansible/module_utils/common/validation.py
+index fc13f4d0aa..14a6903f39 100644
+--- a/lib/ansible/module_utils/common/validation.py
++++ b/lib/ansible/module_utils/common/validation.py
+@@ -56,8 +56,7 @@ def check_mutually_exclusive(terms, module_parameters):
+         return results
+ 
+     for check in terms:
+-        count = count_terms(check, module_parameters)
+-        if count > 1:
++        if count_terms(check, module_parameters) > 1:
+             results.append(check)
+ 
+     if results:

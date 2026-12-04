@@ -86,8 +86,10 @@ SETUP_TIMEOUT = 1800
 # Case sets. "tuning": the bugs the guard was developed against. "holdout": never used to tune it; its rate is the one to
 # publish. "control": a case with a known expected verdict that is reported on its own line and never counted in any rate.
 TUNING, HOLDOUT, HOLDOUT2, CONTROL = "tuning", "holdout", "holdout2", "control"
-SETS = (TUNING, HOLDOUT, HOLDOUT2, CONTROL)
-SET_LABEL = {TUNING: "Tuning set", HOLDOUT: "Held-out set", HOLDOUT2: "Held-out set 2", CONTROL: "Control"}
+TYPEC_TUNING, TYPEC_HOLDOUT = "typec-tuning", "typec-holdout"  # M4: behaviour-preserving cases (tools/typec.py)
+SETS = (TUNING, HOLDOUT, HOLDOUT2, CONTROL, TYPEC_TUNING, TYPEC_HOLDOUT)
+SET_LABEL = {TUNING: "Tuning set", HOLDOUT: "Held-out set", HOLDOUT2: "Held-out set 2", CONTROL: "Control",
+             TYPEC_TUNING: "Type C, tuning projects", TYPEC_HOLDOUT: "Type C, held-out projects"}
 HELD_OUT = (HOLDOUT, HOLDOUT2)  # each reported apart; neither is ever tuned on
 OUTCOME_TYPE = "outcome_type"   # case `score:` value: credit only differences where one side raises and the other returns
 
@@ -510,9 +512,67 @@ def classify(kind: str, functions: list[dict], bug_files: list[str], score: str 
             "feedback_only_detection": feedback_only}
 
 
-def run_case(case: dict, workdir: Path, manifest_dir: Path, fix_tests: str = WITH) -> dict:
+def author_round(cfg, out, author: str, case_name: str, mode: str | None) -> dict:
+    """M4: ask the author for a harness for every edited function the guard would ask about (untested for no inputs or
+    unreached changed statements, not a decorator-only edit), and submit it. author is "scripted" (no model),
+    "dump:<dir>" (write the redacted request texts for a Claude author; submit nothing) or "dir:<dir>" (submit the
+    harnesses a Claude author wrote there, mapped back from the redacted names). Every request and harness is logged."""
+    tools = str(Path(__file__).resolve().parent)
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    import harness_author
+    from guardlib import harness
+    kind, _, folder = author.partition(":")
+    sub = f"{case_name}__{mode or 'change'}"
+    log: dict = {"author": kind, "asked": [], "stored": 0}
+    for r in out.results:
+        if r.via or r.status != diff.UNTESTED or getattr(r, "route", False):
+            continue
+        try:
+            t = harness.find_target(cfg, f"{r.file}::{r.qualname}")
+        except harness.HarnessError:
+            continue
+        if not harness._wants(t, r):
+            continue
+        module, _ = diff.module_for(t.file, str(baseline.baseline_dir(cfg)))
+        names = harness_author.names_to_hide(t, module)
+        key = harness.key(t.file, t.qualname)
+        entry = {"target": f"{t.file}::{t.qualname}", "reason": r.reason[:300], "key": key}
+        if kind == "scripted":
+            code = harness_author.scripted(t)
+        elif kind == "dump":
+            d = Path(folder) / sub
+            d.mkdir(parents=True, exist_ok=True)
+            (d / f"{key}.txt").write_text(harness_author.redact(harness.request_text(cfg, t), names))
+            (d / f"{key}.names.json").write_text(json.dumps(names))
+            entry["dumped"] = str(d / f"{key}.txt")
+            log["asked"].append(entry)
+            continue
+        elif kind == "dir":
+            src = Path(folder) / sub / f"{key}.py"
+            if not src.is_file():
+                entry["missing"] = str(src)
+                log["asked"].append(entry)
+                continue
+            code = harness_author.unredact(src.read_text(), names)
+        else:
+            raise ValueError(f"unknown author {author!r}")
+        entry["code"] = code
+        try:
+            entry["report"] = harness.submit(cfg, entry["target"], code)[:3000]
+        except Exception as exc:  # noqa: BLE001 - one bad harness never stops the case
+            entry["report"] = f"{type(exc).__name__}: {exc}"
+        entry["valid"] = entry["report"].startswith("Valid")
+        log["stored"] += entry["valid"]
+        log["asked"].append(entry)
+    return log
+
+
+def run_case(case: dict, workdir: Path, manifest_dir: Path, fix_tests: str = WITH, author: str | None = None) -> dict:
     """One case. For a bug case fix_tests is "with" (the fixed commit is the base) or "without" (synthetic_base);
-    a change case ignores it and records fix_tests None."""
+    a change case ignores it and records fix_tests None. With an author (M4), the check runs once, the author writes
+    harnesses for the functions the guard asks about, and the check runs again; the first run's functions are kept
+    under "first_functions" and the round's log under "harness"."""
     if fix_tests not in (WITH, WITHOUT):
         raise ValueError(f"fix_tests must be {WITH} or {WITHOUT}")
     rec = {"name": case.get("name") or "?", "kind": case.get("kind"), "repo": case.get("repo"), "expect": None,
@@ -574,6 +634,11 @@ def run_case(case: dict, workdir: Path, manifest_dir: Path, fix_tests: str = WIT
         cfg = None
         try:
             cfg, out = ci.run(str(clone), base, rec["python"], overrides=overrides_for(case))
+            if author:
+                rec["first_functions"] = [_function(r) for r in out.results]
+                rec["harness"] = author_round(cfg, out, author, rec["name"], rec["fix_tests"])
+                if rec["harness"]["stored"]:
+                    cfg, out = ci.run(str(clone), base, rec["python"], overrides=overrides_for(case))
         finally:
             rec["seconds"] = round(time.monotonic() - t0, 3)
             if cfg is not None:
@@ -1027,7 +1092,7 @@ def load_cases(manifests, only: list[str] | None = None) -> list[tuple[dict, Pat
 
 
 def run(manifest, workdir: Path, out_dir: Path, only: list[str] | None = None, echo=print,
-        fix_tests: str = BOTH) -> dict:
+        fix_tests: str = BOTH, author: str | None = None) -> dict:
     """Run the cases of one manifest or a list of them (for example the tuning and the held-out set). results.json:
     "metrics" is the headline mode's (without fix tests when it ran), "metrics_by_mode" has each mode's (with
     "by_set" and "controls"), and "cases" one record per case and mode (fields fix_tests and set)."""
@@ -1040,7 +1105,7 @@ def run(manifest, workdir: Path, out_dir: Path, only: list[str] | None = None, e
             tag = f" [{MODE_LABEL[mode]}]" if case.get("kind") == "bug" else ""
             group = f" ({case['set']})" if case.get("set", TUNING) != TUNING else ""
             echo(f"[{i}/{len(cases)}] {case.get('name')}{group}{tag} ...")
-            rec = run_case(case, workdir, case_dir, mode)
+            rec = run_case(case, workdir, case_dir, mode, author=author)
             srcs = (rec.get("deciding_input") or {}).get("sources")
             echo(f"    {rec['verdict']}" + (f" (expected {rec['expect']})" if rec["expect"] else "")
                  + (f": {rec['error']}" if rec["error"] else f" in {rec['seconds']} s")
@@ -1052,7 +1117,7 @@ def run(manifest, workdir: Path, out_dir: Path, only: list[str] | None = None, e
     out_dir.mkdir(parents=True, exist_ok=True)
     shown = [str(p) for p in ([manifest] if isinstance(manifest, (str, Path)) else manifest)]
     result = {"schema_version": SCHEMA_VERSION, "guard_commit": guard_commit(), "manifest": shown[0] if len(shown) == 1 else shown, "workdir": str(workdir), "generated": time.strftime("%Y-%m-%dT%H:%M:%S"),
-              "fix_tests": fix_tests, "headline_mode": modes[0], "metrics": by_mode[modes[0]],
+              "fix_tests": fix_tests, "author": author, "headline_mode": modes[0], "metrics": by_mode[modes[0]],
               "metrics_by_mode": by_mode, "cases": records}
     (out_dir / "results.json").write_text(json.dumps(result, indent=2, default=str))
     (out_dir / "results.md").write_text(markdown(records, by_mode, ", ".join(shown)))
@@ -1075,13 +1140,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--check-setup", action="store_true",
                    help="only get the cases ready (clone, check out, venv, import the bug's modules in the OS sandbox); "
                         "runs no guard; writes setup-check.json to --out")
+    p.add_argument("--author", default=None,
+                   help="M4: write harnesses for the functions the guard asks about, then check again: 'scripted' (no "
+                        "model), 'dump:<dir>' (write redacted requests for a Claude author) or 'dir:<dir>' (submit the "
+                        "harnesses written there)")
     a = p.parse_args(argv)
     manifests = [m.resolve() for m in a.manifest]
     try:
         if a.check_setup:
             records = check_setup(manifests, a.workdir.resolve(), a.out.resolve(), a.only)
             return 0 if all(r["ready"] for r in records) else 1
-        run(manifests if len(manifests) > 1 else manifests[0], a.workdir.resolve(), a.out.resolve(), a.only, fix_tests=a.fix_tests)
+        run(manifests if len(manifests) > 1 else manifests[0], a.workdir.resolve(), a.out.resolve(), a.only, fix_tests=a.fix_tests,
+            author=a.author)
     except (OSError, ValueError) as exc:
         print(f"validate: {exc}", file=sys.stderr)
         return 2

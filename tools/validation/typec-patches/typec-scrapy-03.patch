@@ -1,0 +1,20 @@
+diff --git a/scrapy/spidermiddlewares/offsite.py b/scrapy/spidermiddlewares/offsite.py
+index 36f809699..1e5d290e7 100644
+--- a/scrapy/spidermiddlewares/offsite.py
++++ b/scrapy/spidermiddlewares/offsite.py
+@@ -31,12 +31,11 @@ class OffsiteMiddleware(object):
+                 if x.dont_filter or self.should_follow(x, spider):
+                     yield x
+                 else:
+-                    domain = urlparse_cached(x).hostname
+-                    if domain and domain not in self.domains_seen:
+-                        self.domains_seen.add(domain)
++                    if urlparse_cached(x).hostname and urlparse_cached(x).hostname not in self.domains_seen:
++                        self.domains_seen.add(urlparse_cached(x).hostname)
+                         logger.debug(
+                             "Filtered offsite request to %(domain)r: %(request)s",
+-                            {'domain': domain, 'request': x}, extra={'spider': spider})
++                            {'domain': urlparse_cached(x).hostname, 'request': x}, extra={'spider': spider})
+                         self.stats.inc_value('offsite/domains', spider=spider)
+                     self.stats.inc_value('offsite/filtered', spider=spider)
+             else:

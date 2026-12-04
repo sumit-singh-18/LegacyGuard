@@ -1,0 +1,20 @@
+diff --git a/scrapy/spidermiddlewares/offsite.py b/scrapy/spidermiddlewares/offsite.py
+index 36f809699..9d9e056da 100644
+--- a/scrapy/spidermiddlewares/offsite.py
++++ b/scrapy/spidermiddlewares/offsite.py
+@@ -50,12 +50,12 @@ class OffsiteMiddleware(object):
+ 
+     def get_host_regex(self, spider):
+         """Override this method to implement a different offsite policy"""
+-        allowed_domains = getattr(spider, 'allowed_domains', None)
+-        if not allowed_domains:
++        lg_renamed = getattr(spider, 'allowed_domains', None)
++        if not lg_renamed:
+             return re.compile('')  # allow all by default
+         url_pattern = re.compile("^https?://.*$")
+         domains = []
+-        for domain in allowed_domains:
++        for domain in lg_renamed:
+             if domain is None:
+                 continue
+             elif url_pattern.match(domain):

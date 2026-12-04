@@ -1,0 +1,18 @@
+diff --git a/tqdm/_tqdm.py b/tqdm/_tqdm.py
+index ea58409..099cc14 100755
+--- a/tqdm/_tqdm.py
++++ b/tqdm/_tqdm.py
+@@ -495,10 +495,10 @@ class tqdm(Comparable):
+                 pass  # py2: maybe magically removed already
+             # else:
+             if not instance.gui:
+-                for inst in cls._instances:
++                for lg_renamed in cls._instances:
+                     # negative `pos` means fixed
+-                    if hasattr(inst, "pos") and inst.pos > abs(instance.pos):
+-                        inst.pos -= 1
++                    if hasattr(lg_renamed, "pos") and lg_renamed.pos > abs(instance.pos):
++                        lg_renamed.pos -= 1
+                         # TODO: check this doesn't overwrite another fixed bar
+         # Kill monitor if no instances are left
+         if not cls._instances and cls.monitor:

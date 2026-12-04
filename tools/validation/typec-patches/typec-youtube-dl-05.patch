@@ -1,0 +1,14 @@
+diff --git a/youtube_dl/utils.py b/youtube_dl/utils.py
+index 574284e94..8e7c56f64 100644
+--- a/youtube_dl/utils.py
++++ b/youtube_dl/utils.py
+@@ -2514,7 +2514,8 @@ def determine_protocol(info_dict):
+ 
+ def render_table(header_row, data):
+     """ Render a list of rows, each as a list of values """
+-    table = [header_row] + data
++    lg_extracted = [header_row] + data
++    table = lg_extracted
+     max_lens = [max(len(compat_str(v)) for v in col) for col in zip(*table)]
+     format_str = ' '.join('%-' + compat_str(ml + 1) + 's' for ml in max_lens[:-1]) + '%s'
+     return '\n'.join(format_str % tuple(row) for row in table)

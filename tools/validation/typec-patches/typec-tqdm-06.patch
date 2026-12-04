@@ -1,0 +1,15 @@
+diff --git a/tqdm/_tqdm.py b/tqdm/_tqdm.py
+index ea58409..0dfc98f 100755
+--- a/tqdm/_tqdm.py
++++ b/tqdm/_tqdm.py
+@@ -1169,8 +1169,8 @@ class tqdm(Comparable):
+                     # stats for overall rate (no weighted average)
+                     self.avg_time = None
+                     self.display(pos=pos)
+-                if not max([abs(getattr(i, "pos", 0))
+-                            for i in self._instances] + [pos]):
++                if not max([abs(getattr(lg_renamed, "pos", 0))
++                            for lg_renamed in self._instances] + [pos]):
+                     # only if not nested (#477)
+                     fp_write('\n')
+             else:

@@ -1,0 +1,32 @@
+diff --git a/tqdm/_tqdm.py b/tqdm/_tqdm.py
+index ea58409..1aecbeb 100755
+--- a/tqdm/_tqdm.py
++++ b/tqdm/_tqdm.py
+@@ -1222,19 +1222,19 @@ class tqdm(Comparable):
+         """
+         # Sort in alphabetical order to be more deterministic
+         postfix = _OrderedDict([] if ordered_dict is None else ordered_dict)
+-        for key in sorted(kwargs.keys()):
+-            postfix[key] = kwargs[key]
++        for lg_renamed in sorted(kwargs.keys()):
++            postfix[lg_renamed] = kwargs[lg_renamed]
+         # Preprocess stats according to datatype
+-        for key in postfix.keys():
++        for lg_renamed in postfix.keys():
+             # Number: limit the length of the string
+-            if isinstance(postfix[key], Number):
+-                postfix[key] = self.format_num(postfix[key])
++            if isinstance(postfix[lg_renamed], Number):
++                postfix[lg_renamed] = self.format_num(postfix[lg_renamed])
+             # Else for any other type, try to get the string conversion
+-            elif not isinstance(postfix[key], _basestring):
+-                postfix[key] = str(postfix[key])
++            elif not isinstance(postfix[lg_renamed], _basestring):
++                postfix[lg_renamed] = str(postfix[lg_renamed])
+             # Else if it's a string, don't need to preprocess anything
+         # Stitch together to get the final postfix
+-        self.postfix = ', '.join(key + '=' + postfix[key].strip()
++        self.postfix = ', '.join(lg_renamed + '=' + postfix[key].strip()
+                                  for key in postfix.keys())
+         if refresh:
+             self.refresh()

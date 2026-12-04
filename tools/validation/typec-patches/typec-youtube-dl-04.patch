@@ -1,0 +1,14 @@
+diff --git a/youtube_dl/utils.py b/youtube_dl/utils.py
+index 574284e94..79bdc9bb7 100644
+--- a/youtube_dl/utils.py
++++ b/youtube_dl/utils.py
+@@ -2189,7 +2189,8 @@ def multipart_encode(data, boundary=None):
+ 
+     while True:
+         if boundary is None:
+-            boundary = '---------------' + str(random.randrange(0x0fffffff, 0xffffffff))
++            lg_extracted = '---------------' + str(random.randrange(0x0fffffff, 0xffffffff))
++            boundary = lg_extracted
+ 
+         try:
+             out, content_type = _multipart_encode_impl(data, boundary)

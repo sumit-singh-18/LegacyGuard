@@ -1,0 +1,34 @@
+diff --git a/youtube_dl/utils.py b/youtube_dl/utils.py
+index 574284e94..4311598b2 100644
+--- a/youtube_dl/utils.py
++++ b/youtube_dl/utils.py
+@@ -1698,20 +1698,20 @@ def parse_resolution(s):
+     if s is None:
+         return {}
+ 
+-    mobj = re.search(r'\b(?P<w>\d+)\s*[xX×]\s*(?P<h>\d+)\b', s)
+-    if mobj:
++    lg_renamed = re.search(r'\b(?P<w>\d+)\s*[xX×]\s*(?P<h>\d+)\b', s)
++    if lg_renamed:
+         return {
+-            'width': int(mobj.group('w')),
+-            'height': int(mobj.group('h')),
++            'width': int(lg_renamed.group('w')),
++            'height': int(lg_renamed.group('h')),
+         }
+ 
+-    mobj = re.search(r'\b(\d+)[pPiI]\b', s)
+-    if mobj:
+-        return {'height': int(mobj.group(1))}
++    lg_renamed = re.search(r'\b(\d+)[pPiI]\b', s)
++    if lg_renamed:
++        return {'height': int(lg_renamed.group(1))}
+ 
+-    mobj = re.search(r'\b([48])[kK]\b', s)
+-    if mobj:
+-        return {'height': int(mobj.group(1)) * 540}
++    lg_renamed = re.search(r'\b([48])[kK]\b', s)
++    if lg_renamed:
++        return {'height': int(lg_renamed.group(1)) * 540}
+ 
+     return {}

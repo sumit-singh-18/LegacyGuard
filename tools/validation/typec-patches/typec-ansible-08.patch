@@ -1,0 +1,17 @@
+diff --git a/lib/ansible/module_utils/facts/system/distribution.py b/lib/ansible/module_utils/facts/system/distribution.py
+index 3d8c35582b..05ff3092d9 100644
+--- a/lib/ansible/module_utils/facts/system/distribution.py
++++ b/lib/ansible/module_utils/facts/system/distribution.py
+@@ -376,9 +376,9 @@ class DistributionFiles:
+     def parse_distribution_file_NA(self, name, data, path, collected_facts):
+         na_facts = {}
+         for line in data.splitlines():
+-            distribution = re.search("^NAME=(.*)", line)
+-            if distribution and name == 'NA':
+-                na_facts['distribution'] = distribution.group(1).strip('"')
++            lg_renamed = re.search("^NAME=(.*)", line)
++            if lg_renamed and name == 'NA':
++                na_facts['distribution'] = lg_renamed.group(1).strip('"')
+             version = re.search("^VERSION=(.*)", line)
+             if version and collected_facts['distribution_version'] == 'NA':
+                 na_facts['distribution_version'] = version.group(1).strip('"')

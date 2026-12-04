@@ -1,0 +1,16 @@
+diff --git a/fastapi/routing.py b/fastapi/routing.py
+index 1ec0b693c..9dd1ed9eb 100644
+--- a/fastapi/routing.py
++++ b/fastapi/routing.py
+@@ -531,10 +531,9 @@ class APIRouter(routing.Router):
+         else:
+             for r in router.routes:
+                 path = getattr(r, "path")
+-                name = getattr(r, "name", "unknown")
+                 if path is not None and not path:
+                     raise Exception(
+-                        f"Prefix and path cannot be both empty (path operation: {name})"
++                        f"Prefix and path cannot be both empty (path operation: {getattr(r, "name", "unknown")})"
+                     )
+         if responses is None:
+             responses = {}

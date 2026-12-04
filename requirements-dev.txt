@@ -14,3 +14,4 @@ djangorestframework==3.18.3
 # Only for testing the coverage map and test runners under a project's pytest-cov addopts (Sprint 7.7 fixes, F5/F6);
 # pinned: --no-cov handling was read in 7.1.0's source. Raises dev coverage above the product's >=7.4 floor.
 pytest-cov==7.1.0
+rope==1.16.0  # M4 type-C cases (tools/typec.py)

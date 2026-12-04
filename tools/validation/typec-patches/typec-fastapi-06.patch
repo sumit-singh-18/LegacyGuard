@@ -1,0 +1,23 @@
+diff --git a/fastapi/routing.py b/fastapi/routing.py
+index 1ec0b693c..91b84eb5a 100644
+--- a/fastapi/routing.py
++++ b/fastapi/routing.py
+@@ -409,7 +409,7 @@ class APIRouter(routing.Router):
+         if response_model_skip_defaults is not None:
+             warning_response_model_skip_defaults_deprecated()  # pragma: nocover
+         route_class = route_class_override or self.route_class
+-        route = route_class(
++        self.routes.append(route_class(
+             path,
+             endpoint=endpoint,
+             response_model=response_model,
+@@ -434,8 +434,7 @@ class APIRouter(routing.Router):
+             name=name,
+             dependency_overrides_provider=self.dependency_overrides_provider,
+             callbacks=callbacks,
+-        )
+-        self.routes.append(route)
++        ))
+ 
+     def api_route(
+         self,

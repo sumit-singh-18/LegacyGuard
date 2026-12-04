@@ -1,0 +1,14 @@
+diff --git a/tqdm/_tqdm.py b/tqdm/_tqdm.py
+index ea58409..759af00 100755
+--- a/tqdm/_tqdm.py
++++ b/tqdm/_tqdm.py
+@@ -642,7 +642,8 @@ class tqdm(Comparable):
+                         elif axis == 'columns':
+                             axis = 1
+                         # when axis=0, total is shape[axis1]
+-                        total = df.size // df.shape[axis]
++                        lg_extracted = df.size // df.shape[axis]
++                        total = lg_extracted
+ 
+                 # Init bar
+                 if deprecated_t[0] is not None:

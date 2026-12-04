@@ -1,0 +1,15 @@
+diff --git a/lib/ansible/module_utils/common/validation.py b/lib/ansible/module_utils/common/validation.py
+index fc13f4d0aa..2810e60c5e 100644
+--- a/lib/ansible/module_utils/common/validation.py
++++ b/lib/ansible/module_utils/common/validation.py
+@@ -352,8 +352,8 @@ def check_type_str(value, allow_conversion=True):
+     if allow_conversion:
+         return to_native(value, errors='surrogate_or_strict')
+ 
+-    msg = "'{0!r}' is not a string and conversion is not allowed".format(value)
+-    raise TypeError(to_native(msg))
++    lg_renamed = "'{0!r}' is not a string and conversion is not allowed".format(value)
++    raise TypeError(to_native(lg_renamed))
+ 
+ 
+ def check_type_list(value):

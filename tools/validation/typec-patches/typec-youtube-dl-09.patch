@@ -1,0 +1,18 @@
+diff --git a/youtube_dl/utils.py b/youtube_dl/utils.py
+index 574284e94..a4d2ebd86 100644
+--- a/youtube_dl/utils.py
++++ b/youtube_dl/utils.py
+@@ -1550,11 +1550,11 @@ def get_filesystem_encoding():
+ def shell_quote(args):
+     quoted_args = []
+     encoding = get_filesystem_encoding()
+-    for a in args:
+-        if isinstance(a, bytes):
++    for lg_renamed in args:
++        if isinstance(lg_renamed, bytes):
+             # We may get a filename encoded with 'encodeFilename'
+-            a = a.decode(encoding)
+-        quoted_args.append(compat_shlex_quote(a))
++            lg_renamed = lg_renamed.decode(encoding)
++        quoted_args.append(compat_shlex_quote(lg_renamed))
+     return ' '.join(quoted_args)

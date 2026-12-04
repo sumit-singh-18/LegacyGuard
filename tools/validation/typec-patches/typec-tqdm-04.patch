@@ -1,0 +1,16 @@
+diff --git a/tqdm/_tqdm.py b/tqdm/_tqdm.py
+index ea58409..6edd181 100755
+--- a/tqdm/_tqdm.py
++++ b/tqdm/_tqdm.py
+@@ -182,9 +182,9 @@ class tqdm(Comparable):
+             [H:]MM:SS
+         """
+         mins, s = divmod(int(t), 60)
+-        h, m = divmod(mins, 60)
+-        if h:
+-            return '{0:d}:{1:02d}:{2:02d}'.format(h, m, s)
++        lg_renamed, m = divmod(mins, 60)
++        if lg_renamed:
++            return '{0:d}:{1:02d}:{2:02d}'.format(lg_renamed, m, s)
+         else:
+             return '{0:02d}:{1:02d}'.format(m, s)
