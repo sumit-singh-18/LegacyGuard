@@ -138,5 +138,7 @@ def test_top_up_runs_only_when_the_stopping_rule_does_not_hold(tmp_path, monkeyp
     cfg = project(tmp_path, FEE_OLD, FEE_NOOP)
     assert harness.submit(cfg, "pkg/r.py::fee", FEE_HARNESS).startswith("Valid")
     _, r = check(cfg, "fee")
-    assert r.status == diff.DONE and r.topup_tried == diff.TOPUP_SAMPLES
+    shown = [(d.get("call"), d.get("before"), d.get("after"), d.get("source")) for d in r.differences][:3]
+    assert r.status == diff.DONE, (r.reason, r.topup_tried, r.inputs_compared, shown)
+    assert r.topup_tried == diff.TOPUP_SAMPLES
     assert r.assurance["n"] >= harness.SAMPLES + diff.TOPUP_SAMPLES - 5 and r.strength != "strong"
