@@ -42,3 +42,11 @@ The first tuning run found rope renaming a local into part of a generator expres
 scope mentions, and every case was rebuilt: **43 cases** (youtube-dl 10, tqdm 9 in `typec-tuning`; ansible 10, fastapi
 9, scrapy 5 in `typec-holdout`). The hashes above are of the rebuilt rule and cases; the first build (45 cases, commit
 3228cc8) is superseded. No held-out type-C case had been run.
+
+## Safeguard 6 met (2026-12-04, before any held-out run)
+
+The M3 top-up false alarm was explained: a harness-drawn int equal to a process id was masked on one side only (the
+collision set did not see harness-built arguments). Fixed in c9f4506 with a test that fails without the fix. A separate
+CI break the same day (every FastAPI test request answered 500) came from opentelemetry-api 1.46.0 under FastAPI's
+telemetry, not from the guard; dev requirements cap it (035d89f), and CI on 035d89f was green on all six jobs. The
+held-out runs use guard commit 035d89f; neither change touches a frozen value, the gate, the case lists or the author.
