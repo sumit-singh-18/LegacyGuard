@@ -19,7 +19,7 @@ from guardlib import baseline, symbols, virtual
 from guardlib import config as cfgmod
 from guardlib.symbols import sha
 
-SAMPLES = 50              # (guess) recipes per target in a check, and in validation
+SAMPLES = 60              # (guess) recipes per target in a check, and in validation (= assurance.N_MIN, M3)
 DETERMINISM_SEEDS = 5     # (guess) seeds run twice when validating
 MIN_VALID = 0.7           # (guess) share of samples that must get past the harness's own code
 MAX_SUBMISSIONS = 3       # (guess) per target per edit

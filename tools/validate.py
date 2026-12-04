@@ -379,8 +379,9 @@ def overrides_for(case: dict) -> dict:
 def _function(r) -> dict:
     out = {"file": r.file, "qualname": r.qualname, "status": r.status, "reason": r.reason,
            "inputs_compared": r.inputs_compared, "mutants_killed": r.mutants_killed, "mutants_total": r.mutants_total,
-           # M0: filled by M3 (reach gate G, planted-bug score M, unseen-behaviour estimate, 3/n bound); empty until then.
-           "assurance": {}}
+           # M3: reach gate G, planted-bug score M, unseen-behaviour estimate, 3/n bound, strength and verdict.
+           "assurance": {**(getattr(r, "assurance", None) or {}), "verdict": getattr(r, "verdict", ""),
+                         "strength": getattr(r, "strength", "") or None}}
     if r.via:
         out["via"], out["via_file"] = r.via, r.via_file
     if getattr(r, "slowdowns", None):

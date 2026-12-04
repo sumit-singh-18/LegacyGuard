@@ -1,4 +1,4 @@
-"""M0: the results.json format of tools/validate.py (schema version, guard commit, empty assurance record)."""
+"""M0: the results.json format of tools/validate.py (schema version, guard commit, assurance record)."""
 import importlib.util
 import json
 import re
@@ -12,12 +12,16 @@ validate = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(validate)
 
 
-def test_function_record_has_an_empty_assurance_record():
+def test_function_record_carries_the_assurance_record():
+    # M0 left the record empty; M3 fills it from the result (signals, strength, verdict).
     r = diff.Result("m.py", "f", diff.DONE, "h1", inputs_compared=3)
     rec = validate._function(r)
-    assert rec["assurance"] == {}
+    assert rec["assurance"] == {"verdict": "", "strength": None}
     # each record gets its own dict, so filling one later never changes another
     assert validate._function(r)["assurance"] is not rec["assurance"]
+    r.assurance, r.strength, r.verdict = {"n": 60, "u_hat": 0.0}, "moderate", "verified(moderate)"
+    assert validate._function(r)["assurance"] == {"n": 60, "u_hat": 0.0, "verdict": "verified(moderate)",
+                                                  "strength": "moderate"}
 
 
 def test_results_json_carries_schema_version_and_guard_commit(tmp_path):

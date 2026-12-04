@@ -407,4 +407,8 @@ until the reviewer passes it. Newest entries at the bottom.
   "no inputs" fixture DIFFERENT (real change) and VERIFIED (noop), reaches a "reached 0 of 1" guard, and the
   counterexample shrinks to `Book([1001])`. 3.12: 1076 passed after two fixes; 3.10: 10 local-only coverage-map
   failures that predate M2.
+- M3 (assurance signals and verdicts, plan `docs/research/2026-12-04-m3-plan.md`): `guardlib/assurance.py`
+  (change-region behaviour species, Good-Turing Û, Chao-Jost refinement only when f2 > 0, rule-of-three bound,
+  strength strong/moderate/weak, verdict names, stopping rule), one top-up round of harness samples, strength shown in
+  the pass note, ledger, Stop report, session map, CI comment and validate.py. Statuses unchanged. 3.12: 1087 passed.
 

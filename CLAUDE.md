@@ -941,6 +941,32 @@ notes at its end). The agent supplies a generator; the guard alone decides the v
   through the real worker, reuse and hash invalidation, the request once per edit, off/verified/capped, fresh text,
   MCP tools).
 
+## M3 of research plan v1 (on main, 2026-12-04), assurance signals and verdicts
+
+Plan: docs/research/2026-12-04-m3-plan.md (run directly; user decisions D2-D6 (a), D1 delegated, Claude chose (a)).
+- **`guardlib/assurance.py`** (pure): a compared generator sample's **species** is (OLD signature, NEW signature), a
+  signature being the changed-statement lines it ran in that tree × outcome kind (`raise:<type>` apart) × a value-free
+  **shape** of the result (tags to depth 2, lengths bucketed 0/1/2-3/4-7/8+, numbers zero/pos/neg/nan/inf). n, f1, f2;
+  `good_turing` Û = f1/n; `chao_jost` only when f2 > 0 (the f2 = 0 variant is never used); `rule_of_three` 3/n and
+  `exact_p95`; `strength` (G required; strong: M ≥ 0.75, Û ≤ 0.05, n ≥ 60; moderate: M ≥ 0.5 or Û ≤ 0.10; else weak;
+  all *(guess)*); `verdict` (verified(strength), different/intended, slowdown, broken, unreached for a reach reason,
+  untestable otherwise); `should_stop`; `record`; `text`.
+- **Samples (D1):** only seeded harness recipes count (not `examples()`, tests, literals, grids or Hypothesis). Without a
+  harness Û is None and strength comes from M alone, never strong (D4).
+- **Check (`runner/diff.py`):** `topup_harness` (D3) runs one round of `TOPUP_SAMPLES`=60 more seeds for a verified
+  edited function with a harness whose stopping rule does not hold, within the check's and the function's time, and
+  compares the joined inputs again (a top-up sample can find a difference); `set_verdicts` fills `Result.assurance`,
+  `strength`, `verdict` (and `topup_tried`). Statuses are unchanged (D2). Harness `samples` default is now 60.
+- **Shown (D5):** pass note ("Strength moderate: 60 generator samples, 2 behaviours, 0 seen once (...)"; always says the
+  signals are relative to the generator), ledger evidence plus `strength`/`verdict`/`assurance` on the verified
+  finding (so the Stop report and session map show it; map nodes read "verified (moderate)"), CI comment,
+  `tools/validate.py` per-function `assurance` (with `verdict`, `strength`).
+- Limits: callers and routes get no species; the thresholds are guesses until tuned on the tuning split; species
+  ignore values on purpose, so a generator that only varies values inside one shape gives Û near 0.
+- Tests: `tests/test_assurance.py` (11: hand-computed estimators incl. f1 = 1, f2 = 0 → 1/n, thresholds, no verified
+  without G, shape, species, Hypothesis properties, end to end with and without a harness, unreached, the top-up rule);
+  `tests/test_validate_schema.py` now checks the filled record.
+
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 
 Spec: docs/research/2026-11-sprint7.md row 7.1.

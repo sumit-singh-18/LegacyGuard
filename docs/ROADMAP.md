@@ -435,7 +435,7 @@ build order and fixed contracts: [build order v1](research/2026-12-03-build-orde
 | M0 | Baseline freeze: re-run tuning set and held-out set 2 on main; results schema version, empty per-function `assurance` field in `tools/validate.py` | verdicts match run 4 plus later fixes, or each change explained  **Done 2026-12-03:** [baseline](validation/2026-12-03-m0-baseline.md); held-out set 2 unchanged (8 of 9 unchecked) |
 | M1 | `legacyguard/lang/` adapter seam, Python only | suite unchanged; a second fake adapter registers  **Done 2026-12-03:** [plan](research/2026-12-03-m1-plan.md); `tests/test_lang_adapters.py` |
 | M2 | Recipes (SplitMix64, replay, shrink), harness contract, `harness_request`/`submit_harness` | scripted author turns "no inputs" fixtures into DIFFERENT/VERIFIED  **Done 2026-12-03:** [plan](research/2026-12-03-m2-plan.md); `tests/test_recipes.py`, `tests/test_harness.py` |
-| M3 | `guardlib/assurance.py`: G, M, Good-Turing U, 3/n, verdict lattice | hand-computed estimator tests; no VERIFIED without G |
+| M3 | `guardlib/assurance.py`: G, M, Good-Turing U, 3/n, verdict lattice | hand-computed estimator tests; no VERIFIED without G **Done 2026-12-04:** [plan](research/2026-12-04-m3-plan.md); `tests/test_assurance.py` |
 | M4 | Python validation, **decision gate** | unchecked share on held-out set 2 clearly below run 4's 8/9, no new type-C false alarms |
 | M5-M6 | TypeScript/JavaScript runner, then Go | same verdict kinds as the Python fixtures |
 | M7-M9 | RegBench-X, experiments and preprint, in-the-loop study | see the build order |

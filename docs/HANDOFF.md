@@ -1,14 +1,22 @@
-# Handoff (2026-12-03, after M2)
+# Handoff (2026-12-04, after M3)
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
-**Next task: M3 of research plan v1** (`guardlib/assurance.py`: G, M, Good-Turing U, 3/n, the verdict lattice; ROADMAP
-section 3e, build order `docs/research/2026-12-03-build-order-v1.md` "M3"). Write `docs/research/<date>-m3-plan.md`
-first. Before M3 the build order lists the Chao-Jost formula as a source to read. Full reasoning
-`docs/research/2026-12-03-research-plan-v1.md`. M1 questions answered (research plan section 13): TypeScript first;
-CI/experiment harness author likely a cluster model (access pending); name open (working: LegacyGuard tool, CADS
-method); hours not given; a faculty co-author is being sought. Milestones run directly (not `/sprint-loop`) unless the
-user types it.
+**Next task: M4 of research plan v1, the DECISION GATE** (build order "M4"): run held-out set 2 plus new Python type-A
+(regression) and type-C (behaviour-preserving) cases, with harness authors scripted, then Claude, then an open model.
+Gate to M5: unchecked share on held-out set 2 clearly below run 4's 8 of 9, and no new false alarms on type C. Output
+`docs/validation/<date>-m4.md`. Write `docs/research/<date>-m4-plan.md` first; it needs user decisions (which new
+cases, which models, cloning third-party repos). Run each held-out case at least 3 times (luigi-20 flips). Freeze the
+M2/M3 guesses (SEED_P, shrink budget, samples, delta, N_MIN, M cut-offs) on the tuning split before any held-out run.
+Full reasoning `docs/research/2026-12-03-research-plan-v1.md`. M1 answers (research plan section 13): TypeScript first;
+CI/experiment harness author likely a cluster model (access pending); name open; a faculty co-author is being sought.
+Milestones run directly (not `/sprint-loop`) unless the user types it.
+
+**M3 is done (2026-12-04):** assurance signals and verdicts (plan `docs/research/2026-12-04-m3-plan.md`; CLAUDE.md
+"M3"). `guardlib/assurance.py` (species, Good-Turing Û, Chao-Jost when f2 > 0, 3/n, strength, verdict, stopping rule),
+a top-up round of 60 harness samples in `runner/diff.py`, strength in the pass note, ledger, Stop report, session map,
+CI comment and `tools/validate.py`. Tests `tests/test_assurance.py` (11). 3.12: 1087 passed, 11 skipped. 3.10 (local
+venv310): 1077 passed and the same 10 local-only `tests/test_coverage_map.py` failures as before M2 (pass in CI).
 
 **M2 is done (2026-12-03):** recipes and generator harnesses for Python (plan `docs/research/2026-12-03-m2-plan.md`,
 build notes at its end; CLAUDE.md "M2"). `runner/lgrand.py`, `guardlib/recipes.py`, `guardlib/harness.py`, the worker's

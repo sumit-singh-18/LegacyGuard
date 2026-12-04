@@ -368,7 +368,9 @@ def report(cfg, out: Outcome) -> str:
         for r in verified:
             conf = diff.confidence_text(r)
             ph = diff.placeholder_text(r)
-            lines.append(f"- `{r.file}::{r.qualname}`: {r.inputs_compared} inputs" + (f"; {conf}" if conf else "") + (f"; {ph}" if ph else ""))
+            strength = diff.assurance_text(r)
+            lines.append(f"- `{r.file}::{r.qualname}`: {r.inputs_compared} inputs" + (f"; {conf}" if conf else "")
+                         + (f"; {strength}" if strength else "") + (f"; {ph}" if ph else ""))
         lines += ["", "</details>", ""]
     if slower:
         lines += ["<details><summary>Slower in the new code (not counted as a difference)</summary>", ""]

@@ -984,12 +984,16 @@ def record(cfg, data: dict, results: list[differ.Result]) -> list[tuple[dict, di
                                                  (f" ({r.feedback_reached} of them only by {r.feedback_tried} second-pass inputs aimed at "
                                                   "the conditions around them)" if getattr(r, "feedback_reached", 0) else "") +
                                                  (f"; {differ.confidence_text(r)}" if r.mutants_total else "") +
+                                                 (f"; {differ.assurance_text(r)}" if differ.assurance_text(r) else "") +
                                                  (f"; {differ.carved_text(r)}" if differ.carved_text(r) else "") +
                                                  (f"; {differ.placeholder_text(r)}" if r.placeholder_inputs else "") +
                                                  (f"; {r.reason}" if getattr(r, "route", False) and r.reason else ""),
                                         code_hash=r.code_hash, state="recorded",
                                         extra={"inputs_compared": r.inputs_compared, "mutants": [r.mutants_killed, r.mutants_total],
-                                               "statements": [r.statements_reached, r.statements_total], **via})
+                                               "statements": [r.statements_reached, r.statements_total],
+                                               "strength": getattr(r, "strength", "") or "weak",
+                                               "verdict": getattr(r, "verdict", "") or "verified(weak)",
+                                               "assurance": getattr(r, "assurance", None) or {}, **via})
             if not new:
                 f["state"] = "recorded"
         else:

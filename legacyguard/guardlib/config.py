@@ -26,7 +26,7 @@ DEFAULTS = {
                        "buf": "auto", "pre_edit_timeout_s": 0.8, "timeout_s": 20},
     # M2 (research plan v1): generator harnesses. request: wake | note | off (how the agent is asked for one);
     # author: session | fresh (fresh asks the agent to hand the job to a subagent that sees only the old code).
-    "harness": {"enabled": True, "request": "wake", "author": "session", "samples": 50, "max_submissions": 3},
+    "harness": {"enabled": True, "request": "wake", "author": "session", "samples": 60, "max_submissions": 3},
     "alarm_budget": {"max_prompts_per_session": 3, "may_interrupt": ["frozen", "contract_break", "behavior_difference"],
                      "context_only": ["many_callers", "history_coupling", "untested"]},
 }

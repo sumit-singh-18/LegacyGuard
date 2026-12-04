@@ -146,6 +146,12 @@ class Result:
     requests_entered: int = 0
     status_counts: dict = field(default_factory=dict)
     route_deleted: bool = False     # Sprint 7.2b: the route's handler was deleted; the gate is the old handler's body
+    # M3 (research plan v1 §4.8-4.9): assurance signals over compared harness samples (guardlib.assurance.record), the
+    # strength of a verified result (strong|moderate|weak) and the research plan's verdict name. Statuses are unchanged.
+    assurance: dict = field(default_factory=dict)
+    strength: str = ""
+    verdict: str = ""
+    topup_tried: int = 0            # harness samples added by the top-up round (D3)
 
     @property
     def subject(self) -> str:
@@ -1058,6 +1064,12 @@ def placeholder_text(r: Result) -> str:
         return ""
     return (f"{r.placeholder_inputs} of the {r.inputs_compared} inputs ran on a placeholder instance ({r.self_placeholder}), not one "
             "built by the project's own code, so agreement on them is weaker evidence")
+
+
+def assurance_text(r: Result) -> str:
+    """M3: the strength clause of a verified result ("" otherwise)."""
+    from guardlib import assurance
+    return assurance.text(r.assurance) if r.status == DONE and r.assurance else ""
 
 
 def confidence_text(r: Result) -> str:
@@ -1994,12 +2006,22 @@ def _run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest
                             runnable, syms, results, a, b, n, use_self, left, warm_names, parse_cache)
             except Exception:  # noqa: BLE001 - a second pass that cannot run leaves the first results as they were
                 pass
+            try:  # M3 (D3): one top-up round of harness samples where the stopping rule does not hold yet
+                left = float(bd["timeout_s"]) - (time.monotonic() - check_started)
+                topup_harness(cfg, py, baseline_root, work_root, paths_for(baseline_root), paths_for(work_root),
+                              specs_old, specs_n, runnable, results, a, b, n, use_self, left, warm_names)
+            except Exception:  # noqa: BLE001 - without a top-up the first results stand
+                pass
             confirm_slowdowns(cfg, py, baseline_root, work_root, paths_for(baseline_root), paths_for(work_root), specs_old, specs_n, runnable, results)
             try:
                 shrink_harness_differences(cfg, py, baseline_root, work_root, paths_for(baseline_root), paths_for(work_root),
                                            specs_old, specs_n, runnable, results, use_self)
             except Exception:  # noqa: BLE001 - an unshrunk counterexample is still a counterexample
                 pass
+    try:
+        set_verdicts(targets, runnable if specs else {}, results, a if specs else None, n if specs else None)
+    except Exception:  # noqa: BLE001 - verdict names are extra; the status stands
+        pass
     for t in targets:
         results[t.qualname].via, results[t.qualname].via_file = t.via, t.via_file
         results[t.qualname].callees = list(t.callees)
@@ -2050,6 +2072,131 @@ def slowdown_candidates(items: list[dict], a: dict, b: dict | None, n: dict, use
             continue
         out.append({"index": i, "reduced": limits[i] < CALL_TIMEOUT_S, "old_seconds": max(old), "old_runs": len(old), "source": item.get("source") or ""})
     return out
+
+
+# ---- M3: assurance signals, the top-up round, verdicts ----
+TOPUP_SAMPLES = 60  # (guess) harness samples one top-up round adds (plan D3)
+
+
+def _in_gate(lines, gate) -> list:
+    return sorted(x for x in (lines or []) if any(a <= x <= b for a, b in (gate or [])))
+
+
+def harness_species(t: Target, items: list, a_run: dict | None, n_run: dict | None, r: Result) -> list:
+    """The behaviour species of each compared generator sample (seeded harness recipes; examples() and every other
+    input source are left out, D1): changed-statement lines run in each tree, outcome kind and result shape (D6)."""
+    from guardlib import assurance
+    if not a_run or not n_run or a_run.get("status") != "ran" or n_run.get("status") != "ran":
+        return []
+    oa, on = a_run.get("results") or [], n_run.get("results") or []
+    la, ln = a_run.get("input_lines") or [], n_run.get("input_lines") or []
+    out = []
+    for i in r.compared:
+        item = items[i] if i < len(items) else {}
+        if not item.get("harness") or "seed" not in (item.get("recipe") or {}) or i >= len(oa) or i >= len(on):
+            continue
+        old_lines = _in_gate(la[i] if i < len(la) else None, t.old_gate)
+        new_lines = _in_gate(ln[i] if i < len(ln) else None, t.new_gate)
+        out.append(assurance.species(oa[i], old_lines, on[i], new_lines))
+    return out
+
+
+def assurance_for(t: Target, items: list, a_run: dict | None, n_run: dict | None, r: Result) -> dict:
+    from guardlib import assurance
+    gate = r.status == DONE and (not r.statements_total or r.statements_reached == r.statements_total)
+    return assurance.record(harness_species(t, items, a_run, n_run, r), gate, r.mutants_killed, r.mutants_total)
+
+
+def topup_harness(cfg, py: str, baseline_root: str, work_root: str, paths_old: list[str], paths_new: list[str],
+                  specs_old: list[dict], specs_n: list[dict], runnable: dict, results: dict, a: dict, b: dict | None,
+                  n: dict, use_self: bool, left_s: float, warm_names: list[str]) -> None:
+    """M3 (plan D3): one top-up round. For each verified edited function with a stored harness whose stopping rule
+    does not hold yet (Û above delta or fewer than N_MIN samples), run TOPUP_SAMPLES more seeded recipes (the seeds after
+    the first batch) in all three runs, within what the check's limit and the function's time left, and compare the
+    joined inputs again (a top-up sample can find a difference)."""
+    started = time.monotonic()
+    planned: dict = {}
+    for key, (t, items) in runnable.items():
+        r = results.get(t.qualname)
+        if r is None or t.via or t.kind == "route" or r.status != DONE:
+            continue
+        seeds = [i["recipe"]["seed"] for i in items if i.get("harness") and "seed" in (i.get("recipe") or {})]
+        if not seeds or assurance_for(t, items, a.get(key), n.get(key), r).get("stop"):
+            continue
+        template = next(i for i in items if i.get("harness") and "seed" in (i.get("recipe") or {}))
+        secs, outs = _spent([a, b, n], key)
+        if FUNCTION_BUDGET_S - secs < FEEDBACK_MIN_FN_S:
+            continue
+        start = max(seeds) + 1
+        planned[key] = ([{**template, "recipe": {"seed": s}} for s in range(start, start + TOPUP_SAMPLES)], secs, outs)
+    limit = left_s - (time.monotonic() - started)
+    if not planned or limit < FEEDBACK_RUN_MIN_S:
+        return
+
+    def more(specs: list[dict]) -> list[dict]:
+        out = []
+        for spec in specs:
+            key = f"{spec['module']}:{spec['qualname']}"
+            if key in planned:
+                extra, secs, outs = planned[key]
+                first = len(runnable[key][1])
+                out.append({**{k: v for k, v in spec.items() if k != "mutants"}, "inputs": extra,
+                            "indexes": list(range(first, first + len(extra))),
+                            "budget": max(FEEDBACK_MIN_FN_S, FUNCTION_BUDGET_S - secs), "timeouts_before": outs})
+        return out
+    s_old, s_new = more(specs_old), more(specs_n)
+    with cf.ThreadPoolExecutor(3) as pool:
+        fa = pool.submit(_run_worker, cfg, py, baseline_root, paths_old, s_old, limit, warm_names)
+        fn = pool.submit(_run_worker, cfg, py, work_root, paths_new, s_new, limit, warm_names)
+        fb = pool.submit(_run_worker, cfg, py, baseline_root, paths_old, s_old, limit, warm_names) if use_self else None
+        a2, n2 = fa.result(), fn.result()
+        b2 = fb.result() if fb else None
+    if not a2 or not n2 or any(x and FAILED in x for x in (a2, n2, b2)):
+        return
+    by_old = {f"{s['module']}:{s['qualname']}": s for s in specs_old}
+    by_new = {f"{s['module']}:{s['qualname']}": s for s in specs_n}
+    for key, (extra, _, _) in planned.items():
+        t, items = runnable[key]
+        r1 = results[t.qualname]
+        got = _second_compare(t, items, extra, (a.get(key), a2.get(key)), (b.get(key) if b else None, b2.get(key) if b2 else None),
+                              (n.get(key), n2.get(key)), use_self)
+        if got is None:
+            continue
+        r2, _, _, (ma, mb, mn) = got
+        for name in ("feedback_tried", "feedback_reached", "feedback_raised", "feedback_dropped", "feedback_note",
+                     "feedback_seconds", "feedback_only"):
+            setattr(r2, name, getattr(r1, name))
+        r2.topup_tried = len(extra)
+        results[t.qualname] = r2
+        joined = items + extra
+        runnable[key] = (t, joined)
+        by_old[key]["inputs"] = joined
+        by_new[key]["inputs"] = joined
+        a[key], n[key] = ma, mn
+        if mb is not None:
+            b[key] = mb
+
+
+def set_verdicts(targets: list, runnable: dict, results: dict, a: dict | None, n: dict | None) -> None:
+    """Fill Result.assurance (edited functions with runs), strength and verdict (every result)."""
+    from guardlib import assurance
+    by_name = {t.qualname: (key, items) for key, (t, items) in runnable.items()}
+    for t in targets:
+        r = results.get(t.qualname)
+        if r is None:
+            continue
+        if not t.via and t.kind != "route" and t.qualname in by_name and a is not None and n is not None:
+            key, items = by_name[t.qualname]
+            try:
+                r.assurance = assurance_for(t, items, a.get(key), n.get(key), r)
+            except Exception:  # noqa: BLE001 - signals are extra; the status stands without them
+                r.assurance = {}
+        if r.status == DONE:
+            rec = r.assurance or assurance.record([], True, r.mutants_killed, r.mutants_total)
+            r.strength = rec.get("strength") or "weak"
+            if not r.assurance:
+                r.assurance = {**rec, "samples": "none"}
+        r.verdict = assurance.verdict(r.status, r.reason, strength_label=r.strength or None)
 
 
 SHRINK_ROUND_S = 15.0  # one OLD-A, OLD-B, NEW round on a single candidate recipe
@@ -2186,6 +2333,8 @@ def format_note(results: list[Result]) -> str:
     for r in own[:4]:
         if r.status == DONE:
             conf = confidence_text(r)
+            strength = assurance_text(r)
+            conf = f"{conf}. {strength[:1].upper()}{strength[1:]}" if conf and strength else (conf or (strength[:1].upper() + strength[1:]))
             io = (f"Database and HTTP calls were answered by stand-ins (no rows, HTTP 200 with an empty body), so for "
                   f"{r.inputs_with_io} inputs what agreed is the calls made, not their real results. ") if r.inputs_with_io else ""
             reach = (f"; {reached_text(r)}" if r.route_deleted else f"; the inputs {reached_text(r)}") if r.statements_total else ""

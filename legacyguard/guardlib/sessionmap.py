@@ -45,7 +45,7 @@ def _changed(data: dict) -> dict[tuple, dict]:
         fs.sort(key=lambda f: (_rank(f), -int(f["id"].split("-")[1])))
         top = fs[0]
         out[(file, item)] = {
-            "id": f"{file}::{item}", "name": item, "file": file, "kind": "changed", "layer": 0, "status": top["status"], "state": top["state"],
+            "id": f"{file}::{item}", "name": item, "file": file, "kind": "changed", "layer": 0, "status": top["status"], "state": top["state"], "strength": top.get("strength") or "",
             "outcome": report.outcome(top), "turned_back": top["status"] == ledger.VERIFIED and any(f["state"] == "resolved" for f in fs),
             "tests": None, "routes": [], "sources": [], "via": None,
             # a caller with a finding of its own: it was not edited, the function it calls was (FR-41)
@@ -196,7 +196,7 @@ const N=new Map(M.nodes.map(n=>[n.id,n])),W=224,H=46,GX=78,GY=12,PX=44,PY=34;
 const SC={'Verified pass':'ok','Confirmed failure':'fail','Behavior difference — intent unknown':'diff','Potential risk (static only)':'risk','Untested':'unt','Slowdown — not a proof of a wrong result':'slow'};
 let sel=null,fade=false;
 const cls=n=>n.kind==='changed'?'s-'+(SC[n.status]||'unt'):(n.ran&&n.ran.status==='agree'?'s-ok':(n.ran&&n.ran.status==='differ'?'s-diff':n.ran&&n.ran.status==='slow'?'s-slow':(n.tests===false?'c-notest':(n.tests===true?'c-test':'c-unknown'))));
-function sub(n){let t;if(n.kind==='changed')t=(n.affected?'not edited · ':'')+n.status+(n.turned_back?' · turned back':(n.state==='waived'?' · waived':''));
+function sub(n){let t;if(n.kind==='changed')t=(n.affected?'not edited · ':'')+n.status+(n.strength?' ('+n.strength+')':'')+(n.turned_back?' · turned back':(n.state==='waived'?' · waived':''));
  else if(n.skipped)t='not run: '+n.skipped.reason;
  else if(n.ran)t=n.ran.status==='agree'?'run too: old and new agree':(n.ran.status==='differ'?'run too: result changed':(n.ran.status==='slow'?'run too: slower in the new code':'tried, could not be run'));
  else t=n.tests===false?'no test reaches it':(n.tests===true?'tests reach it':'test reach unknown');
