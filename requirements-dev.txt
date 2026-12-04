@@ -15,3 +15,7 @@ djangorestframework==3.18.3
 # pinned: --no-cov handling was read in 7.1.0's source. Raises dev coverage above the product's >=7.4 floor.
 pytest-cov==7.1.0
 rope==1.16.0  # M4 type-C cases (tools/typec.py)
+# Test environment only: opentelemetry-api 1.46.0 (via mcp) removed `opentelemetry._logs._internal` and changed
+# `get_logger`, which FastAPI's built-in telemetry uses; with it every FastAPI test request answered 500 in CI
+# (2026-12-04). Lift the cap once FastAPI supports 1.46.
+opentelemetry-api<1.46
