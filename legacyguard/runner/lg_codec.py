@@ -139,6 +139,67 @@ def input_numbers(item: dict) -> set:
     return {n for n in found if n >= PID_MASK_MIN}
 
 
+def value_numbers(value, depth: int = 0, _seen=None) -> set:
+    """input_numbers for arguments built in the worker (M2 harness records), read from the live values: ints by
+    absolute value, digit runs in the text of str, float, Decimal, date/time, uuid and bytes values, inside lists,
+    tuples, sets, dicts (keys too) and instance __dict__s (read with vars(), so no project code runs; __slots__ and
+    properties are not read). Depth-limited; anything else is skipped."""
+    import datetime as _dt
+    import decimal as _dec
+    import uuid as _uuid
+    found: set = set()
+    seen = set() if _seen is None else _seen
+
+    def text(s: str) -> None:
+        for run in _DIGITS.findall(s):
+            if len(run) <= 20:
+                found.add(int(run))
+
+    def walk(v, d: int) -> None:
+        if d > MAX_DEPTH + 4 or len(seen) > 5000:
+            return
+        if isinstance(v, bool) or v is None:
+            return
+        if isinstance(v, int):
+            found.add(abs(int(v)))
+        elif isinstance(v, str):
+            text(v)
+        elif isinstance(v, (float, _dec.Decimal, _dt.date, _dt.time, _uuid.UUID)):
+            text(str(v))
+        elif isinstance(v, _dt.timedelta):
+            found.update((abs(v.days), v.seconds, v.microseconds))
+        elif isinstance(v, (bytes, bytearray, memoryview)):
+            text(bytes(v[:4096]).decode("latin-1"))
+        elif isinstance(v, (list, tuple, set, frozenset)):
+            if id(v) in seen:
+                return
+            seen.add(id(v))
+            for x in list(v)[:2000]:
+                walk(x, d + 1)
+        elif isinstance(v, dict):
+            if id(v) in seen:
+                return
+            seen.add(id(v))
+            for k, x in list(v.items())[:2000]:
+                walk(k, d + 1)
+                walk(x, d + 1)
+        else:
+            try:
+                attrs = object.__getattribute__(v, "__dict__")
+            except Exception:  # noqa: BLE001 - no __dict__ (slots, builtins): skipped
+                return
+            if isinstance(attrs, dict) and id(v) not in seen:
+                seen.add(id(v))
+                for k, x in list(attrs.items())[:2000]:
+                    walk(x, d + 1)
+
+    try:
+        walk(value, depth)
+    except Exception:  # noqa: BLE001 - fail open: fewer numbers, today's masking
+        pass
+    return {n for n in found if n >= PID_MASK_MIN}
+
+
 def set_collisions(numbers) -> None:
     """The current call's input numbers that are also registered pids (see COLLIDE)."""
     COLLIDE.clear()

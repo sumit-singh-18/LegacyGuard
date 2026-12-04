@@ -656,3 +656,37 @@ def test_process_id_cause_for_masked_values():
     assert c(_ret("worker <pid or 4321> at 5"), _ret("worker 4322 at 5")) == [(noise.PROCESS_IDS, "the return value")]
     assert c(_ret("worker <pid> at 5"), _ret("worker 4321 at 6")) != [(noise.PROCESS_IDS, "the return value")]
     assert c(pid, {"k": "return", "v": {"t": "v", "v": True}}) == [(noise.OTHER, "the return value")]
+
+
+def test_harness_drawn_number_equal_to_a_pid_is_input_anchored(run_worker, tmp_path):
+    # M4 safeguard 6 (CI flake on the M3 top-up test): a harness-drawn int equal to a pid was masked as <pid> on one side
+    # only, because the collision set was read from item["args"], which harness items do not have. The numbers now come
+    # from the built argument values, so the drawn number is written as an input-anchored token.
+    skip_if_low_pids()
+    root = write_tree(tmp_path / "p", {"m.py": '''
+        class Box:
+            def __init__(self, items):
+                self.items = items
+        def f(n, box):
+            return n, len(box.items)
+    ''', "h.py": '''
+        import os
+        from m import Box
+        TARGET = "m.py::f"
+        def generate(rng):
+            return {"n": os.getpid(), "box": Box([os.getpid()])}
+    '''})
+    item = {"source": "harness", "harness": str(root / "h.py"), "recipe": {"seed": 0}}
+    out = run_worker(root, [{"module": "m", "qualname": "f", "inputs": [item]}])["m:f"]
+    result = out["results"][0]
+    assert result["outcome"] == "return", result
+    first = result["value"]["v"][0]
+    assert first.get("t") == "procid" and "or" in first, first
+
+
+def test_value_numbers_reads_built_values():
+    class Thing:
+        def __init__(self):
+            self.n, self.tag = 4980, "id-12345"
+    got = lg_codec.value_numbers([[-2974, 7], {"k": 1500.5}, Thing(), b"x9999", True, None])
+    assert got == {2974, 1500, 4980, 12345, 9999}

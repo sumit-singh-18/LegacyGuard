@@ -961,7 +961,14 @@ Plan: docs/research/2026-12-04-m3-plan.md (run directly; user decisions D2-D6 (a
   signals are relative to the generator), ledger evidence plus `strength`/`verdict`/`assurance` on the verified
   finding (so the Stop report and session map show it; map nodes read "verified (moderate)"), CI comment,
   `tools/validate.py` per-function `assurance` (with `verdict`, `strength`).
-- **Open:** One CI run (macOS, Python 3.10, commit a18cc3e) read the top-up test's noop fixture as DIFFERENT (a false alarm, cause unknown); it did not repeat in 21 local runs on 3.10 (15 under CPU load) or in the next CI run (c985f31, all green). The test now prints the differing call if it happens again.
+- **Fix (2026-12-04, M4 safeguard 6):** the top-up test's one-off false DIFFERENT (a18cc3e macOS 3.10; again on
+  914b267 Ubuntu 3.12 and macOS 3.13) was a pid collision: a harness-drawn int (2974) equal to a pid was masked as
+  `<parent pid>` on one side only, because `lg_codec.input_numbers` reads `item["args"]` and harness items build their
+  arguments in the worker. `_call_once` now adds `lg_codec.value_numbers` of the built arguments and `self` (ints by
+  absolute value, digit runs in text, containers, instance `__dict__` via `object.__getattribute__`; no project code
+  runs) for harness items. Limit: a derived value (a sum) equal to a pid still collides, as before.
+  Tests: `test_nondeterminism.py::test_harness_drawn_number_equal_to_a_pid_is_input_anchored` (fails without the fix),
+  `test_value_numbers_reads_built_values`.
 - Limits: callers and routes get no species; the thresholds are guesses until tuned on the tuning split; species
   ignore values on purpose, so a generator that only varies values inside one shape gives Û near 0.
 - Tests: `tests/test_assurance.py` (11: hand-computed estimators incl. f1 = 1, f2 = 0 → 1/n, thresholds, no verified

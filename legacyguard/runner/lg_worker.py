@@ -3252,7 +3252,12 @@ def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> 
             return _with_recipe({"outcome": "setup_failed", "detail": str(exc), "harness_error": True})
         return _with_recipe({"outcome": "setup_failed", "detail": f"{type(exc).__name__}: {exc}"})
     try:
-        lg_codec.set_collisions(lg_codec.input_numbers(item))
+        numbers = lg_codec.input_numbers(item)
+        if item.get("harness"):
+            # M2 harness arguments are built here, not encoded in item["args"]: read the numbers from the values
+            # (watched holds every argument and self), so a drawn int equal to a pid is masked the same in every tree.
+            numbers |= lg_codec.value_numbers([v for _, v in watched])
+        lg_codec.set_collisions(numbers)
     except Exception:  # noqa: BLE001 - fail open: today's masking
         lg_codec.clear_collisions()
     self_before = _self_before(fn, watched)
