@@ -1,35 +1,17 @@
 diff --git a/fastapi/openapi/utils.py b/fastapi/openapi/utils.py
-index 91f90ec58..d116f4666 100644
+index 91f90ec58..5a6b78b79 100644
 --- a/fastapi/openapi/utils.py
 +++ b/fastapi/openapi/utils.py
-@@ -287,9 +287,6 @@ def get_openapi(
+@@ -285,10 +285,9 @@ def get_openapi(
+     output = {"openapi": openapi_version, "info": info}
+     components: Dict[str, Dict] = {}
      paths: Dict[str, Dict] = {}
-     flat_models = get_flat_models_from_routes(routes)
-     model_name_map = get_model_name_map(flat_models)
--    definitions = get_model_definitions(
+-    flat_models = get_flat_models_from_routes(routes)
+-    model_name_map = get_model_name_map(flat_models)
++    model_name_map = get_model_name_map(get_flat_models_from_routes(routes))
+     definitions = get_model_definitions(
 -        flat_models=flat_models, model_name_map=model_name_map
--    )
++        flat_models=get_flat_models_from_routes(routes), model_name_map=model_name_map
+     )
      for route in routes:
          if isinstance(route, routing.APIRoute):
-             result = get_openapi_path(route=route, model_name_map=model_name_map)
-@@ -304,9 +301,17 @@ def get_openapi(
-                         security_schemes
-                     )
-                 if path_definitions:
--                    definitions.update(path_definitions)
--    if definitions:
--        components["schemas"] = {k: definitions[k] for k in sorted(definitions)}
-+                    get_model_definitions(
-+        flat_models=flat_models, model_name_map=model_name_map
-+    ).update(path_definitions)
-+    if get_model_definitions(
-+        flat_models=flat_models, model_name_map=model_name_map
-+    ):
-+        components["schemas"] = {k: get_model_definitions(
-+        flat_models=flat_models, model_name_map=model_name_map
-+    )[k] for k in sorted(get_model_definitions(
-+        flat_models=flat_models, model_name_map=model_name_map
-+    ))}
-     if components:
-         output["components"] = components
-     output["paths"] = paths

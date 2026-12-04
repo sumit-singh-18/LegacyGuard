@@ -1,20 +1,14 @@
-diff --git a/fastapi/routing.py b/fastapi/routing.py
-index 1ec0b693c..2ccd930c1 100644
---- a/fastapi/routing.py
-+++ b/fastapi/routing.py
-@@ -135,13 +135,13 @@ def get_request_handler(
- ) -> Callable:
-     assert dependant.call is not None, "dependant.call must be a function"
-     is_coroutine = asyncio.iscoroutinefunction(dependant.call)
--    is_body_form = body_field and isinstance(get_field_info(body_field), params.Form)
-+    lg_renamed = body_field and isinstance(get_field_info(body_field), params.Form)
- 
-     async def app(request: Request) -> Response:
-         try:
-             body = None
-             if body_field:
--                if is_body_form:
-+                if lg_renamed:
-                     body = await request.form()
-                 else:
-                     body_bytes = await request.body()
+diff --git a/fastapi/openapi/utils.py b/fastapi/openapi/utils.py
+index 91f90ec58..fa002b120 100644
+--- a/fastapi/openapi/utils.py
++++ b/fastapi/openapi/utils.py
+@@ -119,8 +119,7 @@ def get_openapi_operation_request_body(
+     body_schema, _, _ = field_schema(
+         body_field, model_name_map=model_name_map, ref_prefix=REF_PREFIX
+     )
+-    field_info = cast(Body, get_field_info(body_field))
+-    request_media_type = field_info.media_type
++    request_media_type = cast(Body, get_field_info(body_field)).media_type
+     required = body_field.required
+     request_body_oai: Dict[str, Any] = {}
+     if required:

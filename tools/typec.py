@@ -8,7 +8,9 @@ The rule, frozen and committed before any run on the cases it makes:
    MIN_STATEMENTS statements in their body. Ordered by sha256("<project>:<file>:<qualname>"), lowest first.
 3. Each function gets one refactoring by rope (pinned in requirements-dev.txt), picked by that hash among
    rename-local, inline-local (only a local assigned once from a name, constant, attribute, call or subscript: rope
-   1.16.0 inlines `v = a + b` into `v * 2` as `a + b * 2`) and extract-variable; if rope refuses it or nothing in the function fits it, the next of
+   1.16.0 inlines `v = a + b` into `v * 2` as `a + b * 2`) and extract-variable; rename and inline only touch a local
+   that no nested scope (function, lambda, class, comprehension) mentions (rope 1.16.0 renamed `key` into part of a
+   generator expression that binds its own `key`); if rope refuses it or nothing in the function fits it, the next of
    the three is tried, then the function is skipped. A result is kept only when the file still parses, only that file
    changed, and the function's text changed.
 4. PER_PROJECT kept cases per project. Each is a local commit on top of the base in the validation clone (ref
@@ -72,14 +74,20 @@ def _locals(fn) -> dict[str, list[ast.Name]]:
     params = {a.arg for a in fn.args.args + fn.args.kwonlyargs + fn.args.posonlyargs}
     params |= {a.arg for a in (fn.args.vararg, fn.args.kwarg) if a}
     declared = {n for x in ast.walk(fn) if isinstance(x, (ast.Global, ast.Nonlocal)) for n in x.names}
-    nested = [x for x in ast.walk(fn) if x is not fn and isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef))]
+    # Comprehensions are scopes of their own too: rope 1.16.0 renamed `key` in a function where a generator
+    # expression also binds `key`, and changed only part of the expression (tuning case typec-tqdm-05).
+    scopes = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef, ast.ListComp, ast.SetComp, ast.DictComp,
+              ast.GeneratorExp)
+    nested = [x for x in ast.walk(fn) if x is not fn and isinstance(x, scopes)]
     inner = {id(n) for x in nested for n in ast.walk(x)}
+    in_nested = {n.id for x in nested for n in ast.walk(x) if isinstance(n, ast.Name)}
     names: dict[str, list[ast.Name]] = {}
     for n in ast.walk(fn):
         if isinstance(n, ast.Name) and id(n) not in inner:
             names.setdefault(n.id, []).append(n)
     stored = {k for k, v in names.items() if any(isinstance(n.ctx, ast.Store) for n in v)}
-    return {k: v for k, v in names.items() if k in stored and k not in params and k not in declared}
+    # A name that also appears in a nested scope is left alone (it may be a different binding there).
+    return {k: v for k, v in names.items() if k in stored and k not in params and k not in declared and k not in in_nested}
 
 
 def _plan(op: str, source: str, fn) -> tuple | None:

@@ -22,8 +22,8 @@ is explained or shown not to recur (safeguard 6).
 |---|---|---|
 | Held-out set 2 (9 bugs, frozen since 2026-11-18) | `tools/validation/holdout2.yaml` | cf0fa8ea7bbd5886 |
 | Tuning set | `tools/validation/manifest.yaml` | a6282bd9c58a7113 |
-| Type-C rule | `tools/typec.py` (docstring) | fffa6132a4310d3c |
-| Type-C cases (45) | `tools/validation/typec.yaml`, `tools/validation/typec-patches/` | f41a072dd914f0d8 |
+| Type-C rule | `tools/typec.py` (docstring) | 65e5b451b73ef4da |
+| Type-C cases (43) | `tools/validation/typec.yaml`, `tools/validation/typec-patches/` | 0aaa139c3e7f8f17 |
 | Scripted author | `tools/harness_author.py` | cf5d2e327dedb719 |
 | Claude author prompt | `docs/research/2026-12-04-m4-claude-author-prompt.md` | 6d75a350331d8744 |
 
@@ -34,3 +34,11 @@ rope 1.16.0. 45 cases, not the plan's 60: youtube-dl 10 and tqdm 10 (`typec-tuni
 statements in the touched files). While building the rule, rope 1.16.0's inline-local was found to drop parentheses
 (`v = a + b` inlined into `v * 2` gave `a + b * 2`); the rule now inlines only atomic values. Other rope
 operations are not proven behaviour-preserving; a DIFFERENT on a type-C case is read by hand before it counts.
+
+## Change on the tuning split (2026-12-04, before any held-out run)
+
+The first tuning run found rope renaming a local into part of a generator expression that binds the same name
+(typec-tqdm-05; details in `docs/research/2026-12-04-m4-frozen.md`). The rule now leaves alone any local that a nested
+scope mentions, and every case was rebuilt: **43 cases** (youtube-dl 10, tqdm 9 in `typec-tuning`; ansible 10, fastapi
+9, scrapy 5 in `typec-holdout`). The hashes above are of the rebuilt rule and cases; the first build (45 cases, commit
+3228cc8) is superseded. No held-out type-C case had been run.

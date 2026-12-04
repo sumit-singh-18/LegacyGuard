@@ -52,6 +52,12 @@ def test_inline_skips_compound_values(tmp_path):
     assert SRC[offset:offset + 5] == "count"
 
 
+def test_names_used_in_comprehensions_are_left_alone():
+    src = "def f(d):\n    out = []\n    for key in d:\n        out.append(key)\n    n = 1\n    return ','.join(key for key in out), n\n"
+    fn = dict(typec._all_defs(src))["f"]
+    assert "key" not in typec._locals(fn) and "out" not in typec._locals(fn) and "n" in typec._locals(fn)
+
+
 def test_function_selection_rule():
     got = dict(typec.functions(SRC + "\nclass C:\n    def __init__(self):\n        pass\n    def short(self):\n        return 1\n"))
     assert list(got) == ["total"]  # dunders and functions under MIN_STATEMENTS are left out

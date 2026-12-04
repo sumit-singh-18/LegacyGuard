@@ -1,13 +1,14 @@
 diff --git a/lib/ansible/module_utils/common/validation.py b/lib/ansible/module_utils/common/validation.py
-index fc13f4d0aa..b31ae60c37 100644
+index fc13f4d0aa..28819b0bf9 100644
 --- a/lib/ansible/module_utils/common/validation.py
 +++ b/lib/ansible/module_utils/common/validation.py
-@@ -118,7 +118,7 @@ def check_required_together(terms, module_parameters):
- 
-     for term in terms:
-         counts = [count_terms(field, module_parameters) for field in term]
--        non_zero = [c for c in counts if c > 0]
-+        non_zero = [lg_renamed for lg_renamed in counts if lg_renamed > 0]
-         if len(non_zero) > 0:
-             if 0 in counts:
+@@ -124,8 +124,8 @@ def check_required_together(terms, module_parameters):
                  results.append(term)
+     if results:
+         for term in results:
+-            msg = "parameters are required together: %s" % ', '.join(term)
+-            raise TypeError(to_native(msg))
++            lg_renamed = "parameters are required together: %s" % ', '.join(term)
++            raise TypeError(to_native(lg_renamed))
+ 
+     return results
