@@ -12,6 +12,8 @@ Full reasoning `docs/research/2026-12-03-research-plan-v1.md`. M1 answers (resea
 CI/experiment harness author likely a cluster model (access pending); name open; a faculty co-author is being sought.
 Milestones run directly (not `/sprint-loop`) unless the user types it.
 
+**Open after M3:** One CI run (macOS, Python 3.10, commit a18cc3e) read the top-up test's noop fixture as DIFFERENT (a false alarm, cause unknown); it did not repeat in 21 local runs on 3.10 (15 under CPU load) or in the next CI run (c985f31, all green). The test now prints the differing call if it happens again. Watch CI for it before M4 runs anything held out.
+
 **M3 is done (2026-12-04):** assurance signals and verdicts (plan `docs/research/2026-12-04-m3-plan.md`; CLAUDE.md
 "M3"). `guardlib/assurance.py` (species, Good-Turing Û, Chao-Jost when f2 > 0, 3/n, strength, verdict, stopping rule),
 a top-up round of 60 harness samples in `runner/diff.py`, strength in the pass note, ledger, Stop report, session map,
