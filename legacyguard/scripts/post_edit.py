@@ -43,6 +43,7 @@ def handle(event: dict):
     drift = oas = None
     oas_wake: list = []
     oas_text = None
+    harness_text, harness_wake = None, False
     results, texts = [], []
     # Task 7.4: one throwaway working folder per tree for the drift check, the diff and the affected tests together;
     # the baseline's folder is the session's cached one (Part B), so only the working tree is cloned per check.
@@ -95,7 +96,16 @@ def handle(event: dict):
             if targets:
                 wake = engine.record(cfg, data, results)
                 engine.record_isolation(data)
-            if wake or oas_wake:
+                try:  # M2 (D2): ask once per target per edit for a generator harness
+                    from guardlib import harness
+                    asks = harness.requests_for(cfg, data, targets, results)
+                    if asks:
+                        harness_text = harness.ask_text(cfg, asks)
+                        harness_wake = harness.request_mode(cfg) == "wake"
+                except Exception as exc:  # noqa: BLE001 - hooks fail open
+                    from _common import log_error
+                    log_error(root, f"harness request: {type(exc).__name__}: {exc}")
+            if wake or oas_wake or harness_wake:
                 data["wakeups"] += 1
         if targets:
             texts = [differ.format_wake(r, f["id"]) for f, r in wake[:2]]
@@ -108,15 +118,15 @@ def handle(event: dict):
     skipped_text = engine.skipped_note(skipped)
     if oas_wake:  # Sprint 7.6 Part B (D3): a new breaking change in the generated spec wakes, with or without targets
         raise Wake("\n\n".join(texts + [app_openapi.wake_text(oas, oas_wake)]
-                                + [x for x in (oas_text, drift_text, skipped_text) if x]))
+                                + [x for x in (harness_text, oas_text, drift_text, skipped_text) if x]))
     if not targets:
         context = "\n".join(x for x in (oas_text, drift_text) if x)
         return hook_output("PostToolUse", context=context) if context else None
-    if texts:  # the drift text never wakes by itself (D2); it rides along with a wake
-        raise Wake("\n\n".join(texts + [x for x in (oas_text, drift_text, skipped_text) if x]))
+    if texts or harness_wake:  # the drift text never wakes by itself (D2); it rides along with a wake
+        raise Wake("\n\n".join(texts + [x for x in (harness_text, oas_text, drift_text, skipped_text) if x]))
     # No difference: Claude is told what was run and what that does and does not show, as context only (D-045).
     # Without it Claude cannot know the edit was checked, and repeats the work or assumes nothing looked.
-    note = "\n".join(x for x in (differ.format_note(results), oas_text, drift_text, skipped_text) if x)
+    note = "\n".join(x for x in (differ.format_note(results), harness_text, oas_text, drift_text, skipped_text) if x)
     return hook_output("PostToolUse", context=note) if note else None
 
 if __name__ == "__main__":

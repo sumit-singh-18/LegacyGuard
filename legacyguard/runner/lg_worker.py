@@ -14,6 +14,7 @@ import enum
 import errno
 import importlib
 import importlib.machinery
+import importlib.util
 import inspect
 import io
 import ipaddress
@@ -42,6 +43,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import lg_codec  # noqa: E402
 import lg_stubs  # noqa: E402
+import lgrand  # noqa: E402
 
 BLOCKS: list[str] = []
 CALL_TIMEOUT_S = 5
@@ -1113,8 +1115,86 @@ def _carved_selves(spec) -> list:
     return out[:SELF_VARIANTS]
 
 
+# ---- M2 (research plan v1 §4.3): generator harnesses ----
+# An input item {"source": "harness", "harness": path, "recipe": {"seed": n} | {"log": [...]} | {"example": i},
+# "constants": [...]} gets its arguments from the harness file's generate(rng) (or examples()[i]), drawn from a
+# lgrand.Rng; the draw log comes back as the outcome's "recipe". The harness file is the same for OLD and NEW; it
+# imports project code by module name, so each tree's sys.path decides which code it builds objects from. It runs in
+# setup_phase() like any input building; the compared call is the target (or the harness's call(target, record)).
+HARNESSES: dict = {}
+
+
+class HarnessError(Exception):
+    """The harness itself failed (import, generate, examples), as opposed to the target."""
+
+
+def _harness_module(path: str):
+    if path not in HARNESSES:
+        try:
+            spec = importlib.util.spec_from_file_location(f"_lg_harness_{len(HARNESSES)}", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            HARNESSES[path] = mod
+        except BaseException as exc:  # noqa: BLE001 - harness code can raise anything at import
+            HARNESSES[path] = exc
+    got = HARNESSES[path]
+    if isinstance(got, BaseException):
+        raise HarnessError(f"harness import failed: {type(got).__name__}: {got}")
+    return got
+
+
+def _harness_record(item):
+    """The record the harness built for this item, and the draw log."""
+    mod = _harness_module(item["harness"])
+    recipe = item.get("recipe") or {}
+    rng = lgrand.Rng(recipe.get("seed", 0), log=recipe.get("log"), constants=item.get("constants") or (),
+                     tail=recipe.get("tail", "fresh"))
+    try:
+        if "example" in recipe:
+            record = list(mod.examples())[int(recipe["example"])]
+        else:
+            record = mod.generate(rng)
+    except BaseException as exc:  # noqa: BLE001
+        LAST_CALL["recipe"] = rng.log
+        raise HarnessError(f"harness {'examples' if 'example' in recipe else 'generate'} raised "
+                           f"{type(exc).__name__}: {str(exc)[:300]}") from None
+    LAST_CALL["recipe"] = rng.log
+    return mod, record
+
+
+def _split_record(record):
+    """(args, kwargs, receiver or a missing marker) from {"args", "kwargs", "self"} or a plain dict of keywords."""
+    missing = object()
+    if not isinstance(record, dict):
+        raise HarnessError(f"harness generate returned {type(record).__name__}, not a dict")
+    if set(record) <= {"args", "kwargs", "self"} and ("args" in record or "kwargs" in record):
+        return list(record.get("args") or []), dict(record.get("kwargs") or {}), record.get("self", missing), missing
+    kwargs = {k: v for k, v in record.items() if k != "self"}
+    return [], kwargs, record.get("self", missing), missing
+
+
+def _harness_args(item, make_self, index: int):
+    mod, record = _harness_record(item)
+    args, kwargs, receiver, missing = _split_record(record)
+    pos, kw = list(args), dict(kwargs)
+    watched = [(f"arg{i}", v) for i, v in enumerate(pos)] + list(kw.items())
+    if receiver is not missing:
+        pos.insert(0, receiver)
+        watched.insert(0, ("self", receiver))
+    elif make_self is not None:
+        instance = make_self(index)
+        pos.insert(0, instance)
+        watched.insert(0, ("self", instance))
+    LAST_CALL["args_canon"] = lg_codec.canon(record)  # shown in a counterexample, compared when validating
+    if callable(getattr(mod, "call", None)):
+        LAST_CALL["call"] = lambda fn: mod.call(fn, record)
+    return pos, kw, watched
+
+
 def _build_args(item, make_self, index: int = 0):
     """(positional, keyword, watched): watched pairs each argument's name with the object passed, for state after the call."""
+    if item.get("harness"):
+        return _harness_args(item, make_self, index)
     pos, kw, watched = [], {}, []
     for arg in item["args"]:
         value = lg_codec.decode(arg["value"])
@@ -2876,7 +2956,7 @@ def run_function(spec, root_real):
             position = indexes[index] if index < len(indexes) else index
             has_recipe = make_self is not None and not item.get("has_self") and hasattr(make_self, "recipe")
             self_recipes.append(make_self.recipe(position) if has_recipe else None)
-        if owner is not None and make_self is None and not item.get("has_self"):
+        if owner is not None and make_self is None and not item.get("has_self") and not item.get("harness"):
             results.append({"outcome": "setup_failed", "detail": no_self})
             continue
         # After two inputs time out, the rest get a short limit: one slow function must not use up the whole check.
@@ -3055,7 +3135,7 @@ def run_capture(spec, root_real) -> dict:
         left = deadline - _monotonic()
         if left <= 0.01 or timeouts >= 2:
             break
-        if owner is not None and make_self is None and not item.get("has_self"):
+        if owner is not None and make_self is None and not item.get("has_self") and not item.get("harness"):
             break
         # A call made on a placeholder instance (Task 6.8c) is recorded as a guess too.
         state["weak_now"] = bool(item.get("weak")) or (getattr(make_self, "weak", False) and not item.get("has_self"))
@@ -3154,6 +3234,8 @@ def _call_once(fn, item, make_self, index: int, trace=None, seconds: float = CAL
 def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> dict:
     start = len(BLOCKS)
     LAST_CALL["seconds"] = LAST_CALL["clock_reads"] = None
+    for key in ("recipe", "args_canon", "call"):
+        LAST_CALL.pop(key, None)
     reset_determinism()
     lg_stubs.reset()
     try:
@@ -3166,7 +3248,9 @@ def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> 
     except BaseException as exc:  # noqa: BLE001
         if CHAR["on"] and isinstance(exc, CallTimeout):
             return {"outcome": "setup_failed", "detail": "building self timed out"}
-        return {"outcome": "setup_failed", "detail": f"{type(exc).__name__}: {exc}"}
+        if isinstance(exc, HarnessError):
+            return _with_recipe({"outcome": "setup_failed", "detail": str(exc), "harness_error": True})
+        return _with_recipe({"outcome": "setup_failed", "detail": f"{type(exc).__name__}: {exc}"})
     try:
         lg_codec.set_collisions(lg_codec.input_numbers(item))
     except Exception:  # noqa: BLE001 - fail open: today's masking
@@ -3187,7 +3271,8 @@ def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> 
                 profile_was = sys.getprofile()
                 sys.setprofile(_clock_profile)
             try:
-                value = _with_timeout(lambda: _finish(fn(*pos, **kw)), seconds)
+                via = LAST_CALL.get("call")
+                value = _with_timeout(lambda: _finish(via(fn) if via else fn(*pos, **kw)), seconds)
             finally:
                 if watch:
                     sys.setprofile(profile_was)
@@ -3229,6 +3314,16 @@ def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> 
             outcome["io"] = list(lg_stubs.EVENTS)
     if len(BLOCKS) > start:
         outcome["blocked_kinds"] = sorted(set(BLOCKS[start:]))
+    return _with_recipe(outcome)
+
+
+def _with_recipe(outcome: dict) -> dict:
+    """M2: a harness item's draw log and its canonical arguments beside the outcome. Never
+    compared (diff._comparable reads only the outcome, value, raise, state and io)."""
+    if "recipe" in LAST_CALL:
+        outcome["recipe"] = LAST_CALL["recipe"]
+    if "args_canon" in LAST_CALL:
+        outcome["args_canon"] = LAST_CALL["args_canon"]
     return outcome
 
 

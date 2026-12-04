@@ -1,17 +1,24 @@
-# Handoff (2026-12-03, after M1)
+# Handoff (2026-12-03, after M2)
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
-**Next task: M2 of research plan v1** (recipes, harness contract and validation, in Python). Plan:
-`docs/research/2026-12-03-m2-plan.md`; the user delegated D1-D6 to Claude, who chose the recommended (a) for each. Built
-so far: `runner/lgrand.py` (SplitMix64, draw log, replay, low-tail replay for shrinking, constant seeding) and
-`guardlib/recipes.py` (seeds, shrinking), tests `tests/test_recipes.py`. Next: the worker's harness item kind,
-`guardlib/harness.py` (store, validation on OLD), the MCP tools, the check's use of stored harnesses, the wake (D2),
-and the acceptance fixtures. Build order `docs/research/2026-12-03-build-order-v1.md`, full reasoning
-`docs/research/2026-12-03-research-plan-v1.md`, ROADMAP section 3e. M1 questions answered (research plan section 13):
-TypeScript first; CI/experiment harness author likely a cluster model (access pending); name open (working:
-LegacyGuard tool, CADS method); hours not given; a faculty co-author is being sought. Milestones run directly (not
-`/sprint-loop`) unless the user types it.
+**Next task: M3 of research plan v1** (`guardlib/assurance.py`: G, M, Good-Turing U, 3/n, the verdict lattice; ROADMAP
+section 3e, build order `docs/research/2026-12-03-build-order-v1.md` "M3"). Write `docs/research/<date>-m3-plan.md`
+first. Before M3 the build order lists the Chao-Jost formula as a source to read. Full reasoning
+`docs/research/2026-12-03-research-plan-v1.md`. M1 questions answered (research plan section 13): TypeScript first;
+CI/experiment harness author likely a cluster model (access pending); name open (working: LegacyGuard tool, CADS
+method); hours not given; a faculty co-author is being sought. Milestones run directly (not `/sprint-loop`) unless the
+user types it.
+
+**M2 is done (2026-12-03):** recipes and generator harnesses for Python (plan `docs/research/2026-12-03-m2-plan.md`,
+build notes at its end; CLAUDE.md "M2"). `runner/lgrand.py`, `guardlib/recipes.py`, `guardlib/harness.py`, the worker's
+harness item kind, harness inputs and shrinking in `runner/diff.py`, the post-edit request (D2), MCP tools
+`harness_request`/`submit_harness`. Tests `tests/test_recipes.py` (11), `tests/test_harness.py` (18). Full suite 3.12:
+1074 passed, 11 skipped, 2 failed, both fixed and rerun alone (`lgrand` added to the DRF stdlib-import list; no harness
+request for decorator-only edits). 3.10 (local venv310): 1066 passed; 10 `tests/test_coverage_map.py` failures ("the
+harvest recorded nothing") that also fail on a clean HEAD checkout with that interpreter and pass in CI (local
+environment, not investigated). Not yet done: any real model writing a harness (the tests use a scripted author), fakes
+in harnesses (D6), CI use of committed harnesses.
 
 **M1 is done (2026-12-03):** `legacyguard/lang/` (registry, `LanguageAdapter`, Python adapter; plan
 `docs/research/2026-12-03-m1-plan.md`). Full suite unchanged: 1047 passed, 11 skipped on 3.12 (1037 + 10 new), no

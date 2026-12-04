@@ -904,6 +904,43 @@ Plan: docs/research/2026-12-03-m1-plan.md (run directly). Structure only: no che
 - Tests: `tests/test_lang_adapters.py` (10; a fake line-based `.fake` adapter drives the symbol diff, `targets_for` and
   the unreached explanation); no existing test changed.
 
+## M2 of research plan v1 (on main, 2026-12-03), recipes and generator harnesses (Python)
+
+Plan: docs/research/2026-12-03-m2-plan.md (run directly; the user delegated D1-D6, Claude chose (a) for each; build
+notes at its end). The agent supplies a generator; the guard alone decides the verdict.
+- **Random source** (`runner/lgrand.py`, stdlib, runs in the target): SplitMix64 (reference values pinned for the M5/M6
+  runners), every primitive draw logged as `[kind, bounds, value]`; the log is the recipe. Replay clamps to the bounds
+  asked now and continues fresh (or with the simplest values, `tail="low"`, when shrinking). Constant seeding: with
+  `SEED_P`=0.2 an int/decimal/string draw takes a constant from the edit or a neighbour, as logged draws.
+- **Recipes** (`guardlib/recipes.py`): `seeds(target, n)` stable per target; `shrink(log, holds)` drops halves and single
+  entries, lowers values and steps integers toward the low value; 10 s budget, 120 candidates (guesses).
+- **Harness contract:** a Python file with `TARGET = "file.py::qualname"`, `generate(rng)` returning a dict of keyword
+  arguments or `{"args", "kwargs", "self"}`, optional `examples()` (run first) and `call(target, record)`.
+- **Validation on OLD only** (`guardlib/harness.py::validate`): parses, TARGET matches, `generate` exists; one worker run
+  on the baseline with seeds 0-4 twice (draws and arguments must match) and 50 seeded samples (at least 70% must get
+  past the harness's own code); the report names which changed statements the samples reached, the guard chains of the
+  rest and the values the guard's parameters took (D4). At most `max_submissions`=3 per target per edit (keyed by the
+  new code's hash). Valid harnesses are stored in `.legacyguard/harnesses/py/<key>.py` + `.json`, tied to the OLD
+  code's hash; a changed baseline function drops them. Never used for routes or callers.
+- **Worker:** an item with `harness` builds its record from the harness module (cached per run) and the recipe (seed,
+  log or example index); a harness failure is `setup_failed` with `harness_error`, never a difference. Outcomes carry
+  the drawn `recipe` and canonical `args_canon`.
+- **Check (`runner/diff.py`):** stored harness items are appended to every edited function's inputs (and give it inputs
+  where none could be built). A difference shows `fee(**{...}) [harness, seed N]` and carries the recipe; the first
+  harness difference of each different function is shrunk (`shrink_harness_differences`, one OLD-A/OLD-B/NEW round per
+  candidate, shared 10 s budget) and goes first, "shrunk from K draws" (plus "(time ran out first)" when not minimal).
+- **Asking (D2, `harness.requests_for`, `post_edit`):** once per target per edit, a target untested for "no inputs could
+  be built" or unreached changed statements (not a decorator-only edit), with no valid harness and submissions left, is named; config
+  `harness: {enabled, request: wake|note|off, author: session|fresh, samples, max_submissions}`. `wake` exits 2, `note`
+  is context only; `author: fresh` changes only the text (asks for a subagent that sees the old code and the changed
+  lines). MCP tools `harness_request(target)` and `submit_harness(target, code)`.
+- Not in M2: fakes for database/HTTP in harnesses (D6), running the check inside `submit_harness` (D5), CI use of
+  committed harnesses (stored ones are used; none are committed yet), any real model writing a harness.
+- Tests: `tests/test_recipes.py` (11), `tests/test_harness.py` (18: no-inputs fixture DIFFERENT and noop VERIFIED,
+  "reached 0 of 1" fixture reached, six validation refusals, fourth submission refused, shrink to `Book([1001])`
+  through the real worker, reuse and hash invalidation, the request once per edit, off/verified/capped, fresh text,
+  MCP tools).
+
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 
 Spec: docs/research/2026-11-sprint7.md row 7.1.

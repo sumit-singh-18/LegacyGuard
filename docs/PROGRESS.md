@@ -400,3 +400,11 @@ until the reviewer passes it. Newest entries at the bottom.
   `LanguageAdapter` Protocol and the Python adapter (tree-sitter binding moved from `guardlib/symbols.py`, now a
   compatibility module); `symbol_diff`, `engine.targets_for` and both `feedback.diagnose` calls routed through it. 10
   tests with a fake `.fake` adapter. 3.12: 1047 passed, 11 skipped, no existing test changed.
+- M2 (recipes and generator harnesses, plan `docs/research/2026-12-03-m2-plan.md`): `runner/lgrand.py` (SplitMix64,
+  draw log as recipe, replay, low-tail replay, constant seeding), `guardlib/recipes.py` (seeds, shrinking),
+  `guardlib/harness.py` (store, validation on OLD, request text, once-per-edit request), worker harness items, harness
+  inputs and counterexample shrinking in the check, MCP `harness_request`/`submit_harness`. A scripted author turns a
+  "no inputs" fixture DIFFERENT (real change) and VERIFIED (noop), reaches a "reached 0 of 1" guard, and the
+  counterexample shrinks to `Book([1001])`. 3.12: 1076 passed after two fixes; 3.10: 10 local-only coverage-map
+  failures that predate M2.
+

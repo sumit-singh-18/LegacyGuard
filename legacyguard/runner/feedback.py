@@ -1197,8 +1197,8 @@ def _bases(items: list[dict], input_lines: list | None, conds: list[Cond]) -> li
     then real inputs (tests, carved, examples) before guesses, then first."""
     ranked = []
     for i, item in enumerate(items):
-        if item.get("expect") is not None:
-            continue
+        if item.get("expect") is not None or item.get("harness"):
+            continue  # M2: a harness input's arguments are built in the worker; it cannot be a base to vary
         lines = input_lines[i] if input_lines and i < len(input_lines) else None
         passed, tested = _depth(conds, lines)
         ran = lines is not None and bool(lines)

@@ -491,7 +491,15 @@ def _show_outcome(o: dict, other: dict | None = None) -> str:
     return text
 
 
-def show_call(target: Target, item: dict) -> str:
+def show_call(target: Target, item: dict, outcome: dict | None = None) -> str:
+    if item.get("harness"):
+        # M2: the arguments were built by the harness in the worker; the old tree's build is shown.
+        name = target.qualname.rsplit(".", 1)[-1]
+        recipe = item.get("recipe") or {}
+        tag = (f"example {recipe['example']}" if "example" in recipe else
+               f"seed {recipe['seed']}" if "seed" in recipe else f"recipe of {len(recipe.get('log') or [])} draws")
+        built = lg_codec.display((outcome or {}).get("args_canon") or {"t": "v", "v": None})
+        return f"{name}(**{built}) [harness, {tag}]"
     if target.kind == "route":
         a = {x["name"]: lg_codec.decode(x["value"]) for x in item["args"]}
         extra = "".join(f" {k}={json.dumps(a[k], default=str)}" for k in ("params", "json", "form") if a.get(k) is not None)
@@ -647,7 +655,8 @@ def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | Non
             # lg_codec.same: an input number that equals a live pid on one side is written as a token there, and is
             # equal to the pid label or the number in that position.
             same_state = lg_codec.same(ca.get("s") or {}, cn.get("s") or {}) and lg_codec.same({"x": ca.get("io")}, {"x": cn.get("io")})
-            r.differences.append({"call": show_call(target, item), "before": _show_outcome(ca, cn), "after": _show_outcome(cn, ca), "source": item["source"],
+            r.differences.append({"call": show_call(target, item, oa), "before": _show_outcome(ca, cn), "after": _show_outcome(cn, ca), "source": item["source"],
+                                  **({"recipe": oa.get("recipe"), "harness": item["harness"]} if item.get("harness") else {}),
                                   **({"base": item["base"]} if item.get("base") else {}), "args": item["args"], "has_self": item.get("has_self", False), "before_raw": ca, "after_raw": cn,
                                   "special": _has_special(item), "state": not same_state, "placeholder_self": on_placeholder,
                                   "noise": same_state and ca["k"] == "return" and cn["k"] == "return" and _float_noise(ca["v"], cn["v"]),
@@ -1263,6 +1272,9 @@ def _with_mutants(specs: list[dict], runnable: dict, limit: int, old_root: str |
     return out
 
 
+NO_INPUTS_REASON = "no inputs could be built for its signature"
+
+
 def function_spec(cfg, conn, t: Target, harvest: dict, work_root: str, alias_cache: dict, regex_cache: dict | None,
                   edit: dict | None = None, max_inputs: int | None = None, allow_empty: bool = False):
     """(spec, items, sym, sys_rel, reason, examples) for one function target: the worker spec with its inputs (harvested
@@ -1286,7 +1298,7 @@ def function_spec(cfg, conn, t: Target, harvest: dict, work_root: str, alias_cac
     if t.declared:
         items = [dict(i) for i in t.declared] + items
     if not items and not allow_empty:
-        return None, [], sym, "", "no inputs could be built for its signature", ex
+        return None, [], sym, "", NO_INPUTS_REASON, ex
     module, sys_rel = module_for(t.file, work_root)
     spec = {"module": module, "qualname": t.qualname, "inputs": items}
     self_calls = _self_calls(cfg, conn, t, work_root)
@@ -1898,6 +1910,16 @@ def _run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest
         keep_empty = not t.via and any(c.via and c.callee_file == t.file and t.qualname in c.callees for c in targets[:MAX_FUNCTIONS])
         spec, items, sym, sys_rel, reason, ex = function_spec(cfg, conn, t, harvest, work_root, alias_cache, regex_cache,
                                                               edit=edit, allow_empty=keep_empty)
+        # M2: a valid stored harness adds its examples and seeded recipes after today's inputs; it also runs a target
+        # for which no input could be built from the signature.
+        from guardlib import harness as harness_lib
+        h_items = harness_lib.items_for(cfg, t)
+        if h_items and reason == NO_INPUTS_REASON:
+            spec, items, sym, sys_rel, reason, ex = function_spec(cfg, conn, t, harvest, work_root, alias_cache,
+                                                                  regex_cache, edit=edit, allow_empty=True)
+        if h_items and spec is not None:
+            items = list(items) + h_items
+            spec["inputs"] = items
         if reason:
             results[t.qualname] = Result(t.file, t.qualname, UNTESTED, t.code_hash, reason=reason)
             continue
@@ -1973,6 +1995,11 @@ def _run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest
             except Exception:  # noqa: BLE001 - a second pass that cannot run leaves the first results as they were
                 pass
             confirm_slowdowns(cfg, py, baseline_root, work_root, paths_for(baseline_root), paths_for(work_root), specs_old, specs_n, runnable, results)
+            try:
+                shrink_harness_differences(cfg, py, baseline_root, work_root, paths_for(baseline_root), paths_for(work_root),
+                                           specs_old, specs_n, runnable, results, use_self)
+            except Exception:  # noqa: BLE001 - an unshrunk counterexample is still a counterexample
+                pass
     for t in targets:
         results[t.qualname].via, results[t.qualname].via_file = t.via, t.via_file
         results[t.qualname].callees = list(t.callees)
@@ -2023,6 +2050,70 @@ def slowdown_candidates(items: list[dict], a: dict, b: dict | None, n: dict, use
             continue
         out.append({"index": i, "reduced": limits[i] < CALL_TIMEOUT_S, "old_seconds": max(old), "old_runs": len(old), "source": item.get("source") or ""})
     return out
+
+
+SHRINK_ROUND_S = 15.0  # one OLD-A, OLD-B, NEW round on a single candidate recipe
+
+
+def shrink_harness_differences(cfg, py: str, baseline_root: str, work_root: str, paths_old: list[str],
+                               paths_new: list[str], specs_old: list[dict], specs_n: list[dict], runnable: dict,
+                               results: dict, use_self: bool) -> None:
+    """M2 (research plan v1 §4.4): the first harness counterexample of each different function is shrunk: its draw log
+    is cut and simplified (guardlib.recipes.shrink) while OLD-A = OLD-B != NEW still holds on a replay with low values
+    past the log's end. All shrinking in one check shares recipes.SHRINK_BUDGET_S. The shrunk difference goes first,
+    with "shrunk": {"from", "to", "tried", "stopped"}."""
+    from guardlib import recipes
+    started = time.monotonic()
+    old_by = {f"{s['module']}:{s['qualname']}": s for s in specs_old}
+    new_by = {f"{s['module']}:{s['qualname']}": s for s in specs_n}
+    for key, (t, items) in runnable.items():
+        r = results.get(t.qualname)
+        if r is None or r.status != DIFFERENT or key not in old_by or key not in new_by:
+            continue
+        found = next((d for d in r.differences if d.get("harness") and d.get("recipe")), None)
+        template = next((i for i in items if i.get("harness")), None)
+        if found is None or template is None:
+            continue
+        budget = recipes.SHRINK_BUDGET_S - (time.monotonic() - started)
+        if budget <= 0:
+            break
+        seen: dict = {}
+
+        def holds(log, key=key, template=template, t=t, seen=seen):
+            item = {**template, "recipe": {"log": log, "tail": "low"}}
+            spec_o = {k: v for k, v in old_by[key].items() if k not in ("input_lines",)}
+            spec_n = {k: v for k, v in new_by[key].items() if k not in ("input_lines",)}
+            spec_o["inputs"] = spec_n["inputs"] = [item]
+            with cf.ThreadPoolExecutor(3) as pool:
+                fa = pool.submit(_run_worker, cfg, py, baseline_root, paths_old, [spec_o], SHRINK_ROUND_S)
+                fn = pool.submit(_run_worker, cfg, py, work_root, paths_new, [spec_n], SHRINK_ROUND_S)
+                fb = pool.submit(_run_worker, cfg, py, baseline_root, paths_old, [spec_o], SHRINK_ROUND_S) if use_self else None
+                ra, rn = fa.result().get(key) or {}, fn.result().get(key) or {}
+                rb = (fb.result().get(key) or {}) if fb else ra
+            try:
+                oa, on, ob = ra["results"][0], rn["results"][0], rb["results"][0]
+            except (KeyError, IndexError, TypeError):
+                return False
+            ca, cn, cb = _comparable(oa), _comparable(on), _comparable(ob)
+            if ca is None or cn is None or cb is None or not lg_codec.same(ca, cb) or lg_codec.same(ca, cn):
+                return False
+            drawn = oa.get("recipe") or log
+            seen[json.dumps(drawn, default=str)] = (item, oa, ca, cn)
+            return drawn
+
+        original = found["recipe"]
+        best, stats = recipes.shrink(original, holds, budget_s=budget)
+        got = seen.get(json.dumps(best, default=str))
+        if not stats["kept"] or got is None:
+            found["shrunk"] = {"from": len(original), "to": len(original), "tried": stats["tried"], "stopped": stats["stopped"]}
+            continue
+        item, oa, ca, cn = got
+        call = show_call(t, {**item, "recipe": {"log": best}}, oa)
+        call = f"{call[:-1]}, shrunk from {len(original)} draws{'' if stats['stopped'] == 'minimal' else ' (time ran out first)'}]"
+        shrunk = {**found, "call": call, "before": _show_outcome(ca, cn),
+                  "after": _show_outcome(cn, ca), "recipe": best, "before_raw": ca, "after_raw": cn,
+                  "shrunk": {"from": len(original), "to": len(best), "tried": stats["tried"], "stopped": stats["stopped"]}}
+        r.differences.insert(0, shrunk)
 
 
 def confirm_slowdowns(cfg, py: str, baseline_root: str, work_root: str, paths_old: list[str], paths_new: list[str],

@@ -96,5 +96,44 @@ def declare_change(function: str, description: str, examples: list[dict]) -> str
         return f"Not declared: {exc}"
 
 
+@server.tool()
+def harness_request(target: str) -> str:
+    """What you need to write a generator harness for a changed function the guard could not test well.
+
+    target: "path/to/file.py::qualname". Returns the code before and after the edit, the changed statements, what must
+    hold to reach them, the last validation report and a template. Send the harness with submit_harness.
+    """
+    try:
+        cfg = _load()
+    except (cfgmod.ConfigMissing, cfgmod.ConfigError) as exc:
+        return f"LegacyGuard is inactive here: {exc}"
+    from guardlib import harness
+    if not harness.enabled(cfg):
+        return "Harnesses are switched off in this project (harness.enabled: false)."
+    try:
+        return harness.request_text(cfg, harness.find_target(cfg, target))
+    except harness.HarnessError as exc:
+        return f"No request: {exc}"
+
+
+@server.tool()
+def submit_harness(target: str, code: str) -> str:
+    """Submit a generator harness (Python source) for a changed function: TARGET, generate(rng), optional examples().
+
+    It is validated on the code before the edit only (imports, deterministic draws, at least 70% valid samples, which
+    changed statements it reaches). When valid it is stored and the next check runs old and new code on its recipes;
+    the guard decides the verdict. At most 3 submissions per function per edit.
+    """
+    try:
+        cfg = _load()
+    except (cfgmod.ConfigMissing, cfgmod.ConfigError) as exc:
+        return f"LegacyGuard is inactive here: {exc}"
+    from guardlib import harness
+    try:
+        return harness.submit(cfg, target, code)
+    except harness.HarnessError as exc:
+        return f"Not accepted: {exc}"
+
+
 def main() -> None:
     server.run("stdio")
