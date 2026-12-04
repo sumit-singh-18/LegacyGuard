@@ -198,7 +198,7 @@ def changed_targets(rel: str, before: str | None, after: str | None) -> list[Tar
         return []
     now = {s.qualname: s for s in symbols.extract(after)[0]}
     out: dict[str, Target] = {}
-    for c in symbol_diff.diff(before, after):
+    for c in symbol_diff.diff(before, after, rel):
         if c.kind in ("body_changed", "signature_changed", "decorators_changed") and c.after.kind != "class":
             if same_code(before, after, c.before, c.after):
                 continue  # comments, whitespace or the docstring only: running it cannot show anything
@@ -1687,6 +1687,13 @@ def _spent(runs: list, key: str) -> tuple[float, int]:
     return secs, outs
 
 
+def _adapter(rel: str | None):
+    """M1: the language adapter of a target's file; Python when none claims it (cannot happen while only .py files
+    are guarded)."""
+    import lang
+    return lang.for_path(rel) or lang.get("python")
+
+
 def _explain_unreached(r: Result, t: Target, run: dict | None) -> None:
     """Add to an untested reason what keeps each unreached changed statement from running (Task 6.8e)."""
     if not r.unreached_ranges or not r.reason.startswith(REACH_REASONS):
@@ -1695,7 +1702,7 @@ def _explain_unreached(r: Result, t: Target, run: dict | None) -> None:
     source, start = (t.source, t.source_start) if old else (t.new_source, t.new_source_start)
     ranges = [[s, e] for s, e, o in r.unreached_ranges if o == old]
     try:
-        plans = feedback.diagnose(source, start, ranges, (run or {}).get("lines"))
+        plans = _adapter(t.file).guard_chain(source, start, ranges, (run or {}).get("lines"))
     except Exception:  # noqa: BLE001 - the reason stays as it was
         plans = []
     r.unreached_chains = [p["text"] for p in plans]
@@ -1744,7 +1751,7 @@ def second_pass(cfg, py: str, baseline_root: str, work_root: str, paths_old: lis
         plans: list = []
         notes: list = []
         try:
-            plans = feedback.diagnose(source, start, [[s, e] for s, e, o in r.unreached_ranges if o == old], run.get("lines"))
+            plans = _adapter(t.file).guard_chain(source, start, [[s, e] for s, e, o in r.unreached_ranges if o == old], run.get("lines"))
             got = _parsed(parse_cache, baseline_root if old else work_root, t.file)
             fb_items = feedback.build(syms.get(key) or {"params": t.params}, items, run.get("input_lines"), plans,
                                       got[0] if got else None, feedback.MAX_FEEDBACK_ITEMS, build_deadline, notes)

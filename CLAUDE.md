@@ -884,6 +884,26 @@ docs/validation/2026-12-03-m0-baseline.md (+ `-results.json`, `-raw.md`). `tools
 Held-out set 2 identical to run 4 (8 of 9 unchecked without fix tests); thefuck-1 and luigi-33 changed as expected;
 luigi-20 flips between unchecked and detected from run to run; black-19 carving captures 9 calls, not 14 (unexplained).
 
+## M1 of research plan v1 (on main, 2026-12-03), language adapter seam
+
+Plan: docs/research/2026-12-03-m1-plan.md (run directly). Structure only: no check gives a different result.
+- `legacyguard/lang/`: `base.py` (Symbol and Call moved here unchanged; `sha`; `RunnerSpec`, `TestPlan`; the
+  `LanguageAdapter` Protocol: `symbols`, `has_errors`, `changed_targets`, `guard_chain`, `insert_probes`, `mutants`,
+  `runner`, `affected_tests`), `python.py` (the tree-sitter binding and `extract` moved verbatim; the only module that
+  imports `tree_sitter_python`; delegates to `runner.diff.changed_targets`, `runner.feedback.diagnose`,
+  `runner.mutants.generate`; `insert_probes` is None because the worker traces lines), `__init__.py` (registry by file
+  extension, case-insensitive: `register(adapter, replace=False)` refuses a claimed extension, `unregister`, `get`,
+  `for_path`, `names`; Python registered on import).
+- `guardlib/symbols.py` is a compatibility module re-exporting the Python adapter's functions, so its ~20 callers are
+  unchanged. Routed through the adapter: `symbol_diff.diff(before, after, path=None)` (no path: Python; a path no
+  adapter claims: no changes), `engine.targets_for` (changed targets from `lang.for_path(rel)`; none without an
+  adapter), and both `feedback.diagnose` calls in `runner/diff.py` (`_adapter(t.file).guard_chain`).
+- Not moved: checks, indexer, characterize, intent, ci still call `guardlib.symbols` (Python); `is_guarded_source` is
+  still `.py` only; the runner protocol (§5.2) and the TS adapter are M2/M5. `affected_tests` and `runner()` only
+  describe today's Python path.
+- Tests: `tests/test_lang_adapters.py` (10; a fake line-based `.fake` adapter drives the symbol diff, `targets_for` and
+  the unreached explanation); no existing test changed.
+
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 
 Spec: docs/research/2026-11-sprint7.md row 7.1.

@@ -1,14 +1,21 @@
-# Handoff (2026-12-03, after M0)
+# Handoff (2026-12-03, after M1)
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
-**Next task: M1 of research plan v1** (language adapter seam, Python only; build order
-`docs/research/2026-12-03-build-order-v1.md`, full reasoning `docs/research/2026-12-03-research-plan-v1.md`, ROADMAP
-section 3e). The five "open before M1" questions are answered (2026-12-03, research plan section 13):
-TypeScript first; the CI/experiment harness author is likely a cluster model (access pending); name open (working:
-LegacyGuard tool, CADS method); hours not given; a faculty co-author is being sought. Write
-`docs/research/<date>-m1-plan.md` first. The user said to run milestones directly (not through `/sprint-loop`) unless
-they type it.
+**Next task: M2 of research plan v1** (recipes, harness contract and validation, in Python). Plan:
+`docs/research/2026-12-03-m2-plan.md`; the user delegated D1-D6 to Claude, who chose the recommended (a) for each. Built
+so far: `runner/lgrand.py` (SplitMix64, draw log, replay, low-tail replay for shrinking, constant seeding) and
+`guardlib/recipes.py` (seeds, shrinking), tests `tests/test_recipes.py`. Next: the worker's harness item kind,
+`guardlib/harness.py` (store, validation on OLD), the MCP tools, the check's use of stored harnesses, the wake (D2),
+and the acceptance fixtures. Build order `docs/research/2026-12-03-build-order-v1.md`, full reasoning
+`docs/research/2026-12-03-research-plan-v1.md`, ROADMAP section 3e. M1 questions answered (research plan section 13):
+TypeScript first; CI/experiment harness author likely a cluster model (access pending); name open (working:
+LegacyGuard tool, CADS method); hours not given; a faculty co-author is being sought. Milestones run directly (not
+`/sprint-loop`) unless the user types it.
+
+**M1 is done (2026-12-03):** `legacyguard/lang/` (registry, `LanguageAdapter`, Python adapter; plan
+`docs/research/2026-12-03-m1-plan.md`). Full suite unchanged: 1047 passed, 11 skipped on 3.12 (1037 + 10 new), no
+existing test edited; 3.10 the same plus the M2 tests.
 
 **M0 is done (2026-12-03):** `docs/validation/2026-12-03-m0-baseline.md` (+ `-results.json`, `-raw.md`). Held-out set 2
 is identical to run 4: 8 of 9 unchecked without fix tests, 1 of 9 found (the number the M4 gate must beat). luigi-20
@@ -25,7 +32,7 @@ findings, not fixed (each needs its own plan): **F1** a `LOGGING` FileHandler in
 on `sys.path`, so every function target is "wrong tree". Also: 401 before every handler (default `IsAuthenticated`).
 F1 and F2 are **fixed** (2026-12-03, plan `docs/research/2026-12-03-f1-f2-django-setup-plan.md`, D1-D4 all (a));
 tacticalrmm rerun as shipped: index 342 rows, the 34 wrong-tree results run, 3 of 15 raise edits differ (weak inputs),
-no false alarm (validation doc §8). Next: M1.
+no false alarm (validation doc §8).
 
 ## Rules the user set (keep these)
 - **Authorship:** every commit is by the user only. No Claude co-author trailer and no PR attribution. Commit to `main` directly; no pull requests.

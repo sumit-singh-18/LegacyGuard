@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+import lang
 from guardlib import symbols
 
 
@@ -20,9 +21,14 @@ def _without_name(sym: symbols.Symbol) -> str:
     return re.sub(rf"\b{re.escape(sym.name)}\b", "§", sym.node_text, count=1)
 
 
-def diff(before: str | None, after: str | None) -> list[Change]:
-    a = {s.qualname: s for s in symbols.extract(before or "")[0]}
-    b = {s.qualname: s for s in symbols.extract(after or "")[0]}
+def diff(before: str | None, after: str | None, path: str | None = None) -> list[Change]:
+    """M1: definitions come from the language adapter for `path`; without a path, Python (every caller before M1). A
+    path no adapter handles gives no changes."""
+    adapter = lang.for_path(path) if path else lang.get("python")
+    if adapter is None:
+        return []
+    a = {s.qualname: s for s in adapter.symbols(before or "")[0]}
+    b = {s.qualname: s for s in adapter.symbols(after or "")[0]}
     changes: list[Change] = []
     removed = {q: s for q, s in a.items() if q not in b}
     added = {q: s for q, s in b.items() if q not in a}

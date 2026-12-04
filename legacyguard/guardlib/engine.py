@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import lang
 from guardlib import baseline, checks, intent, ledger, paths, symbols, virtual, waivers
 from runner import diff as differ
 from runner import noise
@@ -759,7 +760,8 @@ def targets_for(cfg, rel: str, data: dict, skipped: list | None = None) -> list[
     difference (never cut), routes, callers in their ranked order. Callers that do not fit are cut here rather than
     by the run, added to `skipped` (see skipped_note) and kept in the ledger (_remember_skipped)."""
     before, after = baseline.read_baseline(cfg, rel), virtual.read_current(str(Path(cfg.root) / rel))
-    targets = {t.qualname: t for t in differ.changed_targets(rel, before, after)}
+    adapter = lang.for_path(rel)  # M1: the language adapter decides what changed; no adapter, no changed targets
+    targets = {t.qualname: t for t in (adapter.changed_targets(rel, before, after) if adapter is not None else [])}
     own = list(targets)
     room = differ.MAX_FUNCTIONS - len(targets)
     extra: list[dict] = []

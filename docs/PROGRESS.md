@@ -396,3 +396,7 @@ until the reviewer passes it. Newest entries at the bottom.
   the fix). 3.10: 1037 passed, 11 skipped; the 3.12 run found a SessionStart crash when `refresh` returns nothing, fixed.
   tacticalrmm rerun without the log override: index 342 rows; the 34 wrong-tree results run (22 no input completed,
   7 database, 2 network, 3 different on weak inputs); no false alarm.
+- M1 (language adapter seam, plan `docs/research/2026-12-03-m1-plan.md`): `legacyguard/lang/` with the registry, the
+  `LanguageAdapter` Protocol and the Python adapter (tree-sitter binding moved from `guardlib/symbols.py`, now a
+  compatibility module); `symbol_diff`, `engine.targets_for` and both `feedback.diagnose` calls routed through it. 10
+  tests with a fake `.fake` adapter. 3.12: 1047 passed, 11 skipped, no existing test changed.
