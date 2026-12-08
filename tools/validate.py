@@ -179,7 +179,8 @@ def ensure_clone(repo: str, workdir: Path) -> Path:
 def rebuild_head(clone: Path, case: dict, base_ref: str, head: str, manifest_dir: Path, rec: dict) -> str:
     """The head commit of a change case. M4 type-C heads are local commits (tools/typec.py) that a fresh clone lacks;
     their content is the committed patch (typec-patches/<name>.patch, hashed in the pre-registration), so a missing
-    head is rebuilt by applying that patch on base with typec's neutral identity. The new commit id is recorded in
+    head is rebuilt by applying that patch on base with typec's neutral identity. `--recount`: patches saved before
+    2026-12-07 lost trailing blank context lines (the diff text was stripped), so their hunk counts are too large. The new commit id is recorded in
     rec["head_rebuilt"]; any other missing head is an error as before."""
     try:
         return _git(clone, "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}")
@@ -189,7 +190,7 @@ def rebuild_head(clone: Path, case: dict, base_ref: str, head: str, manifest_dir
     if not patch.exists():
         raise RuntimeError(f"head commit {head} is not in the clone, and no type-C patch exists to rebuild it")
     reset_clone(clone, base_ref)
-    res = subprocess.run(["git", "-C", str(clone), "apply", "--whitespace=nowarn", str(patch)], capture_output=True, text=True)
+    res = subprocess.run(["git", "-C", str(clone), "apply", "--recount", "--whitespace=nowarn", str(patch)], capture_output=True, text=True)
     if res.returncode:
         raise RuntimeError(f"type-C patch {patch.name} does not apply on {base_ref[:12]}: {res.stderr.strip()[:300]}")
     ident = ["-c", "user.name=LegacyGuard type-C", "-c", "user.email=typec@invalid", "-c", "commit.gpgsign=false"]
