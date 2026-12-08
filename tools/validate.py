@@ -176,6 +176,30 @@ def ensure_clone(repo: str, workdir: Path) -> Path:
     return dest
 
 
+def rebuild_head(clone: Path, case: dict, base_ref: str, head: str, manifest_dir: Path, rec: dict) -> str:
+    """The head commit of a change case. M4 type-C heads are local commits (tools/typec.py) that a fresh clone lacks;
+    their content is the committed patch (typec-patches/<name>.patch, hashed in the pre-registration), so a missing
+    head is rebuilt by applying that patch on base with typec's neutral identity. The new commit id is recorded in
+    rec["head_rebuilt"]; any other missing head is an error as before."""
+    try:
+        return _git(clone, "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}")
+    except Exception:  # noqa: BLE001 - missing here; rebuilt below when a type-C patch exists
+        pass
+    patch = manifest_dir / "typec-patches" / f"{case.get('name')}.patch"
+    if not patch.exists():
+        raise RuntimeError(f"head commit {head} is not in the clone, and no type-C patch exists to rebuild it")
+    reset_clone(clone, base_ref)
+    res = subprocess.run(["git", "-C", str(clone), "apply", "--whitespace=nowarn", str(patch)], capture_output=True, text=True)
+    if res.returncode:
+        raise RuntimeError(f"type-C patch {patch.name} does not apply on {base_ref[:12]}: {res.stderr.strip()[:300]}")
+    ident = ["-c", "user.name=LegacyGuard type-C", "-c", "user.email=typec@invalid", "-c", "commit.gpgsign=false"]
+    _git(clone, *ident, "commit", "--quiet", "-am", f"type-C {case.get('op')} ({case.get('name')}, rebuilt from patch)")
+    new = _git(clone, "rev-parse", "HEAD")
+    _git(clone, "update-ref", f"refs/lg-typec/{case.get('name')}", new)
+    rec["head_rebuilt"] = {"recorded": head, "rebuilt": new, "patch": patch.name}
+    return new
+
+
 def reset_clone(clone: Path, commit: str) -> None:
     """Drop the previous case's guard state and edits, then check out commit (detached)."""
     state = clone / ".legacyguard"
@@ -623,6 +647,7 @@ def run_case(case: dict, workdir: Path, manifest_dir: Path, fix_tests: str = WIT
             base_ref, head = str(case.get("base") or ""), str(case.get("head") or "")
             if not base_ref or not head:
                 raise ValueError("a change case needs base and head commits")
+            head = rebuild_head(clone, case, base_ref, head, manifest_dir, rec)
             reset_clone(clone, head)
             base = _git(clone, "rev-parse", "--verify", f"{base_ref}^{{commit}}")
         python = resolve_python(case, clone, ensure_setup(case, clone, workdir))
