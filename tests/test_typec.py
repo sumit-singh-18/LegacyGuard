@@ -73,7 +73,7 @@ def test_missing_head_is_rebuilt_from_its_patch(tmp_path):
     subprocess.run(["git", "-C", str(root), "checkout", "-q", "--", "."], check=True)
     mdir = tmp_path / "manifests"
     (mdir / "typec-patches").mkdir(parents=True)
-    (mdir / "typec-patches" / "typec-x-01.patch").write_text(patch + "\n")
+    (mdir / "typec-patches" / "typec-x-01.patch").write_text(patch.strip() + "\n")  # as typec.build saved them
     rec: dict = {}
     case = {"name": "typec-x-01", "op": "rename-local"}
     new = validate.rebuild_head(root, case, base, "0" * 40, mdir, rec)
