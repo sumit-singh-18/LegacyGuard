@@ -1026,6 +1026,11 @@ def _edit_items(sym: dict, bases: list[dict], edit: dict | None, state_dir: Path
     return out
 
 
+def split_harness(items: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(other inputs, harness inputs), each in order. Harness inputs (M2) go last and are never cut at max_inputs."""
+    return [i for i in items if not i.get("harness")], [i for i in items if i.get("harness")]
+
+
 CARVED_EDIT_SHARE = 6   # edit inputs built on carved calls take at most 1/6 of max_inputs
 
 
@@ -1042,6 +1047,11 @@ def with_carved_edit_items(sym: dict, items: list[dict], edit: dict | None, stat
     then usually dropped (regex samples, numbers and dict values remain)."""
     if not edit:
         return items, 0
+    items, h_items = split_harness(items)
+    if h_items:
+        got, added = with_carved_edit_items(sym, items, edit, state_dir, max(0, max_inputs - len(h_items)), deadline,
+                                            regex_cache)
+        return got + h_items, added
     carved_at = [i for i, item in enumerate(items) if item.get("source") == "carved"]
     if not carved_at:
         return items, 0

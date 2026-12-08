@@ -4,6 +4,7 @@ A scripted fake author supplies the harness text; no model is called."""
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 
 import pytest
 
@@ -242,3 +243,34 @@ def test_mcp_tools_answer(tmp_path, monkeypatch):
     assert server.harness_request("fee").startswith("No request:")
     assert server.submit_harness("pkg/r.py::fee", FEE_HARNESS).startswith("Valid")
     assert server.submit_harness("pkg/nowhere.py::f", FEE_HARNESS).startswith("Not accepted:")
+
+
+# --------------------------------------------------------------------- harness inputs survive the input limit (M4)
+
+def test_harness_inputs_are_not_cut_at_the_input_limit(tmp_path):
+    """Found in M4: a function whose own inputs already filled max_inputs lost every harness input when carving
+    trimmed the list back to the limit from the end (the harness was stored and valid, and never ran)."""
+    caller = "from pkg.r import pick\n\n\ndef use(k: int) -> int:\n    return pick(k + 1)\n"
+    cfg = project(tmp_path, PICK_OLD, PICK_NEW)
+    cfg.raw["behavioral_diff"]["max_inputs"] = 6
+    write_tree(Path(cfg.root), {"pkg/use.py": caller})
+    write_tree(cfg.state_dir / "baseline", {"pkg/use.py": caller})
+    write_tree(Path(cfg.root), {"tests/test_use.py": "from pkg.use import use\n\n\ndef test_use():\n    assert use(3) == -1\n"})
+    _, before = check(cfg, "pick")
+    assert before.status == diff.UNTESTED and "reached 0 of 1" in before.reason
+    assert harness.submit(cfg, "pkg/r.py::pick", PICK_HARNESS).startswith("Valid")
+    targets, after = check(cfg, "pick")
+    assert after.status == diff.DIFFERENT, after.reason
+    assert (after.assurance or {}).get("samples") == "harness", after.assurance
+
+
+def test_merge_and_edit_items_keep_harness_inputs_last():
+    from runner import inputs as input_lib
+    plain = [{"args": [i], "source": "generated"} for i in range(5)]
+    h = [{"args": [], "source": "harness", "harness": "/x.py", "recipe": {"seed": s}} for s in range(3)]
+    carved = [{"args": [100 + i], "source": "carved"} for i in range(4)]
+    merged, counts = diff._merge_carved(plain + h, carved, 6)
+    assert merged[-3:] == h and len(merged) == 6 and counts["added"] == 3
+    got, added = input_lib.with_carved_edit_items({"qualname": "f", "kind": "function", "params": []}, plain + h, None,
+                                                  None, 6)
+    assert got == plain + h and added == 0

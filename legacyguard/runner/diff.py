@@ -1392,7 +1392,10 @@ def _merge_carved(items: list[dict], carved: list[dict], max_inputs: int) -> tup
     """(inputs, counts). Carved calls go after declared examples and inputs harvested from tests, ahead of everything
     else; the whole stays within max_inputs, and what does not fit is cut from the carved calls, never from the head.
     Calls already among the inputs are not repeated. Each carved call that is added gets a carved_id.
-    counts: {"already": calls already among the inputs, "cut": calls left out at the input limit, "added": calls added}."""
+    counts: {"already": calls already among the inputs, "cut": calls left out at the input limit, "added": calls added}.
+    Harness inputs (M2) are never cut: they stay last and the limit applies to the rest."""
+    items, h_items = input_lib.split_harness(items)
+    max_inputs = max(0, max_inputs - len(h_items))
     have = {_key({"a": i.get("args"), "s": bool(i.get("has_self"))}) for i in items}
     fresh, seen = [], set()
     for c in carved:
@@ -1407,7 +1410,7 @@ def _merge_carved(items: list[dict], carved: list[dict], max_inputs: int) -> tup
     head, rest = items[:k], items[k:]
     room = max(0, max_inputs - len(head))
     added = [{**c, "carved_id": i} for i, c in enumerate(fresh[:room])]
-    merged = head + added + rest[:max(0, max_inputs - len(head) - len(added))]
+    merged = head + added + rest[:max(0, max_inputs - len(head) - len(added))] + h_items
     return merged, {"already": already, "cut": len(fresh) - len(added), "added": len(added)}
 
 
@@ -1930,7 +1933,9 @@ def _run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest
             spec, items, sym, sys_rel, reason, ex = function_spec(cfg, conn, t, harvest, work_root, alias_cache,
                                                                   regex_cache, edit=edit, allow_empty=True)
         if h_items and spec is not None:
-            items = list(items) + h_items
+            # Harness inputs are never cut at max_inputs (they are what the agent wrote for this edit): the other
+            # inputs make room for them here, and carving's merge keeps them last.
+            items = list(items)[:max(0, int(cfg.behavioral_diff["max_inputs"]) - len(h_items))] + h_items
             spec["inputs"] = items
         if reason:
             results[t.qualname] = Result(t.file, t.qualname, UNTESTED, t.code_hash, reason=reason)

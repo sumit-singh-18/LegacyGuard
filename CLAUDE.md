@@ -969,6 +969,13 @@ Plan: docs/research/2026-12-04-m3-plan.md (run directly; user decisions D2-D6 (a
   runs) for harness items. Limit: a derived value (a sum) equal to a pid still collides, as before.
   Tests: `test_nondeterminism.py::test_harness_drawn_number_equal_to_a_pid_is_input_anchored` (fails without the fix),
   `test_value_numbers_reads_built_values`.
+- **Fix (2026-12-08, found in M4's Claude-author column on ansible-5; held-out numbers not re-run):** a function whose
+  own inputs already filled `max_inputs` (500) lost every harness input: they were appended last and carving's merge
+  (`diff._merge_carved`) and `inputs.with_carved_edit_items` cut the list back to the limit from the end, so a valid
+  stored harness never ran. Harness inputs are now never cut: the other inputs make room for them when they are added,
+  and both trims set them aside (`inputs.split_harness`) and put them back last. Tests:
+  `test_harness.py::test_harness_inputs_are_not_cut_at_the_input_limit` (fails without the fix),
+  `test_merge_and_edit_items_keep_harness_inputs_last`.
 - Limits: callers and routes get no species; the thresholds are guesses until tuned on the tuning split; species
   ignore values on purpose, so a generator that only varies values inside one shape gives Û near 0.
 - Tests: `tests/test_assurance.py` (11: hand-computed estimators incl. f1 = 1, f2 = 0 → 1/n, thresholds, no verified
