@@ -415,6 +415,8 @@ def _comparable(o: dict) -> dict | None:
         out["s"] = o["state"]
     if o.get("io"):
         out["io"] = o["io"]
+    if o.get("then"):
+        out["then"] = o["then"]  # M4b A4: what calling the returned callable gave
     return out
 
 
@@ -482,6 +484,10 @@ def _state_parts(name: str, mine: dict | None, theirs: dict | None) -> list[str]
 def _show_outcome(o: dict, other: dict | None = None) -> str:
     """The outcome as people read it. State is shown only for names whose state differs from the other version."""
     text = lg_codec.display(o["v"], plain_decimal=True) if o["k"] == "return" else f"raises {o['type']}: {o['message']}"
+    then = o.get("then")
+    if then and not lg_codec.same({"x": then}, {"x": (other or {}).get("then")}):
+        text += ", and calling it " + (f"returns {lg_codec.display(then['v'], plain_decimal=True)}" if then["k"] == "return"
+                                       else f"raises {then['type']}: {then['message']}")
     mine, theirs = o.get("s") or {}, (other or {}).get("s") or {}
     changed = [n for n in sorted(set(mine) | set(theirs)) if not lg_codec.same(mine.get(n) or {}, theirs.get(n) or {})]
     if changed:
@@ -626,7 +632,8 @@ def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | Non
             continue
         blocked.update(oa.get("blocked_kinds", []))
         blocked.update(on.get("blocked_kinds", []))
-        on_placeholder = weak_self and not item.get("has_self")
+        # M4b A3: a receiver the harness built (in both trees) is the harness's input, not the tool's placeholder.
+        on_placeholder = weak_self and not item.get("has_self") and not (oa.get("harness_self") and on.get("harness_self"))
         if on_placeholder and self_mismatch and oa["outcome"] != "setup_failed" and on["outcome"] != "setup_failed":
             setup_failures += 1
             setup_detail = setup_detail or (f"the placeholder instance was built differently by the old code "

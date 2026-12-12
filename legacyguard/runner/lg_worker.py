@@ -1181,6 +1181,7 @@ def _harness_args(item, make_self, index: int):
     if receiver is not missing:
         pos.insert(0, receiver)
         watched.insert(0, ("self", receiver))
+        LAST_CALL["harness_self"] = True  # M4b A3: the harness built the receiver, so it is not the tool's placeholder
     elif make_self is not None:
         instance = make_self(index)
         pos.insert(0, instance)
@@ -1188,7 +1189,24 @@ def _harness_args(item, make_self, index: int):
     LAST_CALL["args_canon"] = lg_codec.canon(record)  # shown in a counterexample, compared when validating
     if callable(getattr(mod, "call", None)):
         LAST_CALL["call"] = lambda fn: mod.call(fn, record)
+    else:
+        LAST_CALL["then_call"] = True  # M4b A4: a callable the target returns is called once (_then)
     return pos, kw, watched
+
+
+def _then(value):
+    """M4b A4 (D4 a): for a harness item without call(), when the target returned a callable (not a class), call it
+    once with no arguments and return its outcome {"k": "return", "v"} or {"k": "raise", "type", "message"}; else None.
+    A bug that shows only when the returned function or closure runs then shows in the comparison."""
+    if not LAST_CALL.get("then_call") or isinstance(value, type) or not callable(value):
+        return None
+    try:
+        got = _finish(value())
+    except (GuardBlocked, CallTimeout, KeyboardInterrupt, SystemExit):
+        raise
+    except BaseException as exc:  # noqa: BLE001
+        return {"k": "raise", "type": type(exc).__name__, "message": lg_codec._scrub(str(exc))[:500]}
+    return {"k": "return", "v": lg_codec.canon(got)}
 
 
 def _build_args(item, make_self, index: int = 0):
@@ -3234,7 +3252,7 @@ def _call_once(fn, item, make_self, index: int, trace=None, seconds: float = CAL
 def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> dict:
     start = len(BLOCKS)
     LAST_CALL["seconds"] = LAST_CALL["clock_reads"] = None
-    for key in ("recipe", "args_canon", "call"):
+    for key in ("recipe", "args_canon", "call", "harness_self", "then_call"):
         LAST_CALL.pop(key, None)
     reset_determinism()
     lg_stubs.reset()
@@ -3277,7 +3295,13 @@ def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> 
                 sys.setprofile(_clock_profile)
             try:
                 via = LAST_CALL.get("call")
-                value = _with_timeout(lambda: _finish(via(fn) if via else fn(*pos, **kw)), seconds)
+                then: list = [None]
+
+                def _run():
+                    got = _finish(via(fn) if via else fn(*pos, **kw))
+                    then[0] = _then(got)
+                    return got
+                value = _with_timeout(_run, seconds)
             finally:
                 if watch:
                     sys.setprofile(profile_was)
@@ -3293,6 +3317,8 @@ def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> 
             _IN_CALL["active"] = False
             sys.settrace(None)
         outcome = {"outcome": "return", "value": lg_codec.canon(value)}
+        if then[0] is not None:
+            outcome["then"] = then[0]
     except GuardBlocked as exc:
         outcome = {"outcome": "blocked", "detail": str(exc)}
     except CallTimeout:
@@ -3329,6 +3355,8 @@ def _with_recipe(outcome: dict) -> dict:
         outcome["recipe"] = LAST_CALL["recipe"]
     if "args_canon" in LAST_CALL:
         outcome["args_canon"] = LAST_CALL["args_canon"]
+    if LAST_CALL.get("harness_self"):
+        outcome["harness_self"] = True
     return outcome
 
 
@@ -3337,7 +3365,7 @@ MUTANT_BUDGET_S = 10.0   # all mutants of one function together
 
 
 def _same(a: dict, b: dict) -> bool:
-    keys = ("outcome", "value", "type", "message", "state", "io")
+    keys = ("outcome", "value", "type", "message", "state", "io", "then")
     return all(a.get(k) == b.get(k) for k in keys)
 
 

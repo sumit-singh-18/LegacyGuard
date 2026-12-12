@@ -982,6 +982,33 @@ Plan: docs/research/2026-12-04-m3-plan.md (run directly; user decisions D2-D6 (a
   without G, shape, species, Hypothesis properties, end to end with and without a harness, unreached, the top-up rule);
   `tests/test_validate_schema.py` now checks the filled record.
 
+## M4b of research plan v1 (on main, 2026-12-12), iterating on Python after the failed M4 gate
+
+Plan: docs/research/2026-12-12-m4b-plan.md (user decisions D1 (c), D2-D5 (a)). Held-out set 3 (the gate set, 8 BugsInPy
+bugs, frozen before any M4b code): docs/validation/holdout-set-3.md, `tools/validation/holdout3.yaml`, set `holdout3`
+in `tools/validate.py`; gate at most 4 of 8 unchecked. Never tune on sets 2 or 3.
+- **A3 harness-built self:** a receiver the harness returns under "self" is the harness's input, not the tool's
+  placeholder: the worker marks the outcome `harness_self`, and `compare_one` counts an input as on a placeholder only
+  when neither tree's outcome has it. The request template asks for a receiver built through the class's constructor.
+  Limit: the guard cannot tell a receiver built without `__init__`; the authors are told not to (the scripted one never does).
+- **A4 returned callables (D4 a):** for a harness item without `call()`, a callable (not a class) the target returns is
+  called once with no arguments inside the timed, traced call (`lg_worker._then`), and its outcome is compared as
+  `then` (worker `_same`, `diff._comparable`, shown as "and calling it returns/raises ..."). Harness items only.
+- **A2 feedback rounds (D3 a):** `validate.py`'s author loop makes up to `FEEDBACK_ROUNDS`=2 more submissions while the
+  last is invalid or leaves changed statements unreached (`scripted2` and `dir:` authors; a `dir:` author's round k
+  file is `<key>.r<k>.py`, and a missing one gets its request written as `<key>.r<k>.txt`). `harness.submit` never
+  replaces a stored valid harness with one that reached fewer changed statement ranges (`reached_n`).
+- **A1 scripted author v2** (`tools/harness_author_v2.py`, `--author scripted2`; M4's `tools/harness_author.py` is
+  unchanged): usage trees per parameter from the code before the edit (attributes, methods, keys, loops, calls,
+  compared constants, isinstance classes; loop variables and simple assignments followed), values shaped from them at
+  run time (namespaces, dicts, lists, functions, str when only str methods are used); project classes and `self` built
+  through constructors only: literal calls found in the repository (tests first, `git grep`) or arguments drawn for the
+  signature, shaped by the class's `__init__` usage when it is defined in the target's file; a returned nested function
+  holding a changed line gets a `call()` with drawn arguments; a feedback round aims 70% of samples at the usage read
+  from the unreached statements' guard conditions, and after an invalid report drops constructors.
+- Prompt for Claude authors: docs/research/2026-12-12-m4b-claude-author-prompt.md.
+- Tests: `tests/test_m4b.py` (10).
+
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 
 Spec: docs/research/2026-11-sprint7.md row 7.1.

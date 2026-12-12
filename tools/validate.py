@@ -537,19 +537,30 @@ def classify(kind: str, functions: list[dict], bug_files: list[str], score: str 
             "feedback_only_detection": feedback_only}
 
 
+FEEDBACK_ROUNDS = 2  # M4b D3 (a): rounds after the first submission, for authors that take feedback (scripted2, dir)
+
+
 def author_round(cfg, out, author: str, case_name: str, mode: str | None) -> dict:
     """M4: ask the author for a harness for every edited function the guard would ask about (untested for no inputs or
-    unreached changed statements, not a decorator-only edit), and submit it. author is "scripted" (no model),
-    "dump:<dir>" (write the redacted request texts for a Claude author; submit nothing) or "dir:<dir>" (submit the
-    harnesses a Claude author wrote there, mapped back from the redacted names). Every request and harness is logged."""
+    unreached changed statements, not a decorator-only edit), and submit it. author is "scripted" (M4's no-model author,
+    one submission), "scripted2" (M4b's no-model author, with feedback rounds), "dump:<dir>" (write the redacted request
+    texts for a Claude author; submit nothing) or "dir:<dir>" (submit the harnesses a Claude author wrote there, mapped
+    back from the redacted names). Every request and harness is logged.
+
+    M4b A2 feedback rounds (scripted2 and dir): while the last submission is invalid or leaves changed statements
+    unreached, up to FEEDBACK_ROUNDS more are made, each with the last validation report. A dir author's round k > 1
+    harness is <key>.r<k>.py; when it is missing, the round-k request (with the report) is written as <key>.r<k>.txt
+    for the author, and the target stays with what it has."""
     tools = str(Path(__file__).resolve().parent)
     if tools not in sys.path:
         sys.path.insert(0, tools)
     import harness_author
+    import harness_author_v2
     from guardlib import harness
     kind, _, folder = author.partition(":")
     sub = f"{case_name}__{mode or 'change'}"
     log: dict = {"author": kind, "asked": [], "stored": 0}
+    base = str(baseline.baseline_dir(cfg))
     for r in out.results:
         if r.via or r.status != diff.UNTESTED or getattr(r, "route", False):
             continue
@@ -559,13 +570,11 @@ def author_round(cfg, out, author: str, case_name: str, mode: str | None) -> dic
             continue
         if not harness._wants(t, r):
             continue
-        module, _ = diff.module_for(t.file, str(baseline.baseline_dir(cfg)))
+        module, _ = diff.module_for(t.file, base)
         names = harness_author.names_to_hide(t, module)
         key = harness.key(t.file, t.qualname)
-        entry = {"target": f"{t.file}::{t.qualname}", "reason": r.reason[:300], "key": key}
-        if kind == "scripted":
-            code = harness_author.scripted(t)
-        elif kind == "dump":
+        entry = {"target": f"{t.file}::{t.qualname}", "reason": r.reason[:300], "key": key, "rounds": []}
+        if kind == "dump":
             d = Path(folder) / sub
             d.mkdir(parents=True, exist_ok=True)
             (d / f"{key}.txt").write_text(harness_author.redact(harness.request_text(cfg, t), names))
@@ -573,21 +582,38 @@ def author_round(cfg, out, author: str, case_name: str, mode: str | None) -> dic
             entry["dumped"] = str(d / f"{key}.txt")
             log["asked"].append(entry)
             continue
-        elif kind == "dir":
-            src = Path(folder) / sub / f"{key}.py"
-            if not src.is_file():
-                entry["missing"] = str(src)
-                log["asked"].append(entry)
-                continue
-            code = harness_author.unredact(src.read_text(), names)
-        else:
+        if kind not in ("scripted", "scripted2", "dir"):
             raise ValueError(f"unknown author {author!r}")
-        entry["code"] = code
-        try:
-            entry["report"] = harness.submit(cfg, entry["target"], code)[:3000]
-        except Exception as exc:  # noqa: BLE001 - one bad harness never stops the case
-            entry["report"] = f"{type(exc).__name__}: {exc}"
-        entry["valid"] = entry["report"].startswith("Valid")
+        rounds = 1 + (FEEDBACK_ROUNDS if kind in ("scripted2", "dir") else 0)
+        report = None
+        for k in range(1, rounds + 1):
+            if kind == "scripted":
+                code = harness_author.scripted(t)
+            elif kind == "scripted2":
+                code = harness_author_v2.scripted(t, module, base, report)
+            else:
+                d = Path(folder) / sub
+                src = d / (f"{key}.py" if k == 1 else f"{key}.r{k}.py")
+                if not src.is_file():
+                    if k == 1:
+                        entry["missing"] = str(src)
+                    else:
+                        (d / f"{key}.r{k}.txt").write_text(harness_author.redact(harness.request_text(cfg, t), names))
+                        entry["awaiting"] = str(d / f"{key}.r{k}.txt")
+                    break
+                code = harness_author.unredact(src.read_text(), names)
+            try:
+                text = harness.submit(cfg, entry["target"], code)[:3000]
+            except Exception as exc:  # noqa: BLE001 - one bad harness never stops the case
+                text = f"{type(exc).__name__}: {exc}"
+            report = harness.load_meta(cfg, t.file, t.qualname).get("report") or {"valid": False}
+            entry["rounds"].append({"round": k, "code": code, "report": text, "valid": text.startswith("Valid"),
+                                    "unreached": (report.get("reach") or {}).get("unreached")})
+            if report.get("valid") and not (report.get("reach") or {}).get("unreached"):
+                break
+        last = entry["rounds"][-1] if entry["rounds"] else {}
+        entry["code"], entry["report"] = last.get("code"), last.get("report", "")
+        entry["valid"] = harness.stored(cfg, t) is not None
         log["stored"] += entry["valid"]
         log["asked"].append(entry)
     return log

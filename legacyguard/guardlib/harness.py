@@ -35,12 +35,17 @@ def generate(rng):
     # rng.int(lo, hi), rng.float(lo, hi), rng.decimal(lo, hi, places), rng.bool(p), rng.choice(seq),
     # rng.string(alphabet, min, max), rng.bytes(min, max), rng.list(gen, min, max), rng.maybe(gen, p)
     # Return the call's arguments: {{"args": [...], "kwargs": {{...}}}} or a dict of keyword arguments.
-    # For a method, put the receiver under "self".
+    # For a method, put the receiver under "self", built through the class's own constructor (as the project builds
+    # it). Without one the guard builds a stand-in instance, and results on it count as weaker evidence.
     return {{{kwargs}}}
 
 
 def examples():  # optional: fixed records you believe matter (boundaries)
     return []
+
+# Optional: def call(target, record) to make the call yourself, e.g. to call the function the target returns with
+# arguments of your own (draw them in generate and keep them in the record). Without call(), a function or closure the
+# target returns is called once with no arguments and that result is compared too.
 '''
 
 
@@ -268,11 +273,19 @@ def submit(cfg, target: str, code: str) -> str:
     subs[_new_hash(t)] = used + 1
     report = validate(cfg, t, code)
     path, _ = paths(cfg, t.file, t.qualname)
+    had = path.is_file() and meta.get("valid") and meta.get("old_hash") == old_hash(t)
+    reached = len((report.get("reach") or {}).get("reached") or [])
     meta.update(target=f"{t.file}::{t.qualname}", submissions=subs, report=report)
+    if report["valid"] and had and reached < int(meta.get("reached_n") or 0):
+        # M4b A2: a later harness never replaces a stored one that reached more changed statements.
+        _save_meta(cfg, t.file, t.qualname, meta)
+        return (report["text"] + f" Not stored: the stored harness reached {meta.get('reached_n')} changed statement "
+                f"ranges and this one {reached}, so the stored one is kept. {cap - used - 1} submissions left for this edit.")
     if report["valid"]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(code)
-        meta.update(valid=True, old_hash=old_hash(t), examples=report.get("examples", 0), stored=time.time())
+        meta.update(valid=True, old_hash=old_hash(t), examples=report.get("examples", 0), stored=time.time(),
+                    reached_n=reached)
     elif not (path.is_file() and meta.get("valid") and meta.get("old_hash") == old_hash(t)):
         meta.update(valid=False)
     _save_meta(cfg, t.file, t.qualname, meta)
