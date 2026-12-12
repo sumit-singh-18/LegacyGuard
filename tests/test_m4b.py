@@ -241,3 +241,33 @@ def test_a4_the_author_calls_a_returned_closure_with_drawn_arguments(tmp_path):
     assert report.startswith("Valid") and "not reached: none" in report, report
     _, r = check(cfg, "scaler")
     assert r.status == diff.DIFFERENT, r.reason
+
+
+def test_a1_usage_reads_numbers_and_builtin_classes():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import harness_author_v2
+    src = "def f(total, args, name):\n    if total > 3:\n        pass\n    for a in args:\n        if isinstance(a, bytes):\n            pass\n    return name.strip()\n"
+    u = harness_author_v2.usage(src, ["total", "args", "name"])
+    assert u["total"]["num"] and 3 in u["total"]["consts"]
+    assert u["args"]["elem"]["classes"] == ["bytes"]
+    assert u["name"]["methods"] == ["strip"]
+
+
+QUOTE_OLD = '''
+def quote_all(args):
+    out = []
+    for a in args:
+        if isinstance(a, bytes):
+            a = a.decode("latin-1")
+        out.append(a)
+    return " ".join(str(x) for x in out)
+'''
+
+
+def test_a1_a_parameter_named_args_is_passed_as_a_keyword(tmp_path):
+    cfg = project(tmp_path, QUOTE_OLD, QUOTE_OLD.replace('a.decode("latin-1")', 'a.decode("latin-1") + "!"'))
+    _, code = _author(cfg, "quote_all")
+    report = harness.submit(cfg, "pkg/r.py::quote_all", code)
+    assert report.startswith("Valid") and "not reached: none" in report, report

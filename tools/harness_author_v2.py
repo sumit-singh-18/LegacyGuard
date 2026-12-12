@@ -41,7 +41,7 @@ LIST_METHODS = set(dir(list)) - set(dir(object))
 
 def _node() -> dict:
     return {"attrs": {}, "keys": {}, "methods": [], "elem": None, "iter": False, "called": False, "consts": [],
-            "classes": [], "none": False}
+            "classes": [], "none": False, "num": False, "truthy": False, "text": False}
 
 
 def _const_ok(v) -> bool:
@@ -130,6 +130,11 @@ class _Usage(ast.NodeVisitor):
                         name = ast.unparse(c)
                         if name not in n["classes"]:
                             n["classes"].append(name)
+            if f.id in ("range", "int", "float", "round", "abs", "divmod", "math.floor") and e.args:
+                for a in e.args:
+                    p = self.path(a)
+                    if p:
+                        self.at(p)["num"] = True
             if f.id in ("len", "list", "tuple", "sorted", "enumerate", "iter", "set", "sum", "max", "min") and e.args:
                 p = self.path(e.args[0])
                 if p:
@@ -140,10 +145,36 @@ class _Usage(ast.NodeVisitor):
         if v not in n["consts"] and len(n["consts"]) < MAX_CONSTS:
             n["consts"].append(v)
 
+    def visit_BinOp(self, e):
+        texty = isinstance(e.op, (ast.Mod, ast.Add)) and any(isinstance(x, ast.Constant) and isinstance(x.value, str)
+                                                             for x in (e.left, e.right))
+        if texty and isinstance(e.op, ast.Add):
+            for x in (e.left, e.right):
+                p = self.path(x)
+                if p:
+                    self.at(p)["text"] = True  # added to a string constant: a string
+        if not texty:
+            for x in (e.left, e.right):
+                p = self.path(x)
+                if p:
+                    self.at(p)["num"] = True
+        self.generic_visit(e)
+
+    def visit_AugAssign(self, e):
+        p = self.path(e.target)
+        if p and not isinstance(e.op, ast.Add):
+            self.at(p)["num"] = True
+        self.generic_visit(e)
+
     def visit_Compare(self, e):
         sides = [e.left, *e.comparators]
         for i, op in enumerate(e.ops):
             a, b = sides[i], sides[i + 1]
+            if isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)):
+                for x in (a, b):
+                    p = self.path(x)
+                    if p:
+                        self.at(p)["num"] = True
             for x, y in ((a, b), (b, a)):
                 p = self.path(x)
                 if not p:
@@ -221,7 +252,8 @@ def _clean(trees: dict) -> dict:
     def c(n):
         return {"attrs": {k: c(v) for k, v in n["attrs"].items()}, "keys": {k: c(v) for k, v in n["keys"].items()},
                 "methods": list(n["methods"]), "elem": c(n["elem"]) if n["elem"] else None, "iter": n["iter"],
-                "called": n["called"], "consts": list(n["consts"]), "classes": list(n["classes"]), "none": n["none"]}
+                "called": n["called"], "consts": list(n["consts"]), "classes": list(n["classes"]), "none": n["none"],
+                "num": n["num"], "truthy": n["truthy"], "text": n["text"]}
     return {k: c(v) for k, v in trees.items()}
 
 
@@ -248,7 +280,7 @@ def focus(t, report: dict | None, names: list[str]) -> dict:
                     want = bool(cond.need) != (bare is not test)
                     n = u.at(p)
                     if want:
-                        n["iter"] = n["iter"] or not n["attrs"]
+                        n["truthy"] = True
                     else:
                         u._const(n, None)
     return {k: v for k, v in _clean(u.trees).items() if _interesting(v)}
@@ -256,7 +288,7 @@ def focus(t, report: dict | None, names: list[str]) -> dict:
 
 def _interesting(n: dict) -> bool:
     return bool(n["attrs"] or n["keys"] or n["methods"] or n["elem"] or n["iter"] or n["called"] or n["consts"]
-                or n["classes"] or n["none"])
+                or n["classes"] or n["none"] or n["num"] or n["truthy"])
 
 
 # ---------------------------------------------------------------- constructor calls written in the repository
@@ -422,18 +454,46 @@ def _fn(value):
     return lambda *a, **k: value
 
 
+BUILTIN = {"int": lambda g: g.int(-100, 100), "float": lambda g: g.float(-100.0, 100.0),
+           "str": lambda g: g.string(min=0, max=10), "bytes": lambda g: g.bytes(0, 10), "bool": lambda g: g.bool(),
+           "list": lambda g: g.list(_any, 0, 4), "tuple": lambda g: tuple(g.list(_any, 0, 4)),
+           "dict": lambda g: _dict(g.list(lambda h: (h.string(min=1, max=5), _any(h)), 0, 3)),
+           "set": lambda g: _set(g.list(lambda h: h.int(-9, 9), 0, 4))}
+
+
+def _number(rng, n):
+    v = rng.int(-50, 1000) if rng.bool(0.7) else rng.float(-50.0, 1000.0)
+    if n.get("truthy") and not v:
+        v = 1
+    return v
+
+
 def _shape(rng, n, depth=0):
     """A value shaped by usage tree n."""
     if n is None:
         return _any(rng)
+    if n.get("truthy") and not (n["attrs"] or n["keys"] or n["methods"] or n["elem"] or n["iter"] or n["num"]
+                                or n["classes"] or n["called"]):
+        for _ in range(4):  # a bare truth test with no other use: any truthy value
+            v = _any(rng)
+            if v:
+                return v
+        return 1
     if n["none"] and rng.bool(0.15):
         return None
     if n["consts"] and rng.bool(0.45):
         return n["consts"][rng.int(0, len(n["consts"]) - 1)]
-    if n["classes"] and not SAFE and rng.bool(0.6):
-        made = _construct(rng, n["classes"][rng.int(0, len(n["classes"]) - 1)], depth)
+    if n["classes"] and rng.bool(0.6):
+        name = n["classes"][rng.int(0, len(n["classes"]) - 1)]
+        if name in BUILTIN:
+            return BUILTIN[name](rng)
+        made = None if SAFE else _construct(rng, name, depth)
         if made is not None:
             return made
+    if n.get("text") and not (n["attrs"] or n["keys"] or n["called"]) and rng.bool(0.85):
+        return rng.string(min=0, max=10)
+    if n["num"] and not (n["attrs"] or n["keys"] or n["elem"] or n["called"]) and rng.bool(0.8):
+        return _number(rng, n)
     if depth > 3:
         return _any(rng)
     methods = set(n["methods"])
@@ -499,7 +559,7 @@ CALL_INNER = '''
 
 def call(target, record):
     """The target returns a function holding the changed lines: call it with the drawn arguments."""
-    kw = dict(record)
+    kw = dict(record["kwargs"])
     inner = kw.pop("_inner", {})
     got = target(**kw)
     if callable(got) and not isinstance(got, type):
@@ -549,12 +609,15 @@ def scripted(t, module: str = "", root: str | None = None, report: dict | None =
         typed = bool(ann) and not classes and re.sub(r"^(typing|collections\.abc)\.", "",
                                                      _split_union(ann)[0].split("[")[0]) in BUILTIN_ANN - {"Any", "object"}
         default_draw = expr(ann) if typed else f"_shape(rng, USE[{name!r}])"
+        if not ann and ok and type(value) in (bool, int, float, str, bytes):
+            # no annotation, but a literal default says the type: draw that type most of the time
+            default_draw = f"({expr(type(value).__name__)} if rng.bool(0.6) else _shape(rng, USE[{name!r}]))"
         line = f"    out[{name!r}] = {default_draw}"
         if name in fc:
             line = f"    out[{name!r}] = _shape(rng, FOCUS[{name!r}]) if aim else {default_draw}"
         lines.append(line)
         if ok:
-            lines.append(f"    if rng.bool(0.25):\n        out[{name!r}] = {value!r}")
+            lines.append(f"    if rng.bool(0.3):\n        out[{name!r}] = {value!r}")
     inner = returned_inner(t) if not owner else None
     tail = ""
     if inner:
@@ -563,5 +626,9 @@ def scripted(t, module: str = "", root: str | None = None, report: dict | None =
         lines.append(f"    INNER = {iuse!r}")
         lines.append(f"    out['_inner'] = {{k: _shape(rng, INNER.get(k)) for k in {iparams!r} if rng.bool(0.9)}}")
         tail = CALL_INNER
-    lines.append("    return out")
+    # explicit form: a parameter named "args" or "kwargs" must not read as the record's own keys
+    lines.append('    me = out.pop("self", None)')
+    lines.append('    rec = {"kwargs": out}')
+    lines.append('    if me is not None:\n        rec["self"] = me')
+    lines.append("    return rec")
     return "\n".join(lines) + "\n" + tail
