@@ -456,6 +456,25 @@ def test_second_holdout_set_is_reported_apart(tmp_path):
                       "with fix tests 1 unchecked, 100.0% (1 of 1 checked)")
 
 
+def test_third_holdout_set_is_reported_apart(tmp_path):
+    """M4b: `set: holdout3` loads and is reported on its own, never pooled with sets 1 or 2."""
+    m3 = tmp_path / "h3.json"
+    m3.write_text(json.dumps({"set": "holdout3", "cases": [{"name": "x", "repo": "r", "kind": "bug", "fixed": "a", "buggy": "b"}]}))
+    assert validate.load_manifest(m3)[0]["set"] == "holdout3"
+    rec = lambda name, s, verdict: {  # noqa: E731
+        "name": name, "set": s, "kind": "bug", "expect": "detected", "verdict": verdict, "match": verdict == "detected",
+        "seconds": 1.0, "functions": [{"status": "untested"}], "mutants_killed": 0, "mutants_total": 0, "fix_tests": "with"}
+    records = [rec("h2", "holdout2", "detected"), rec("h3a", "holdout3", "unchecked"), rec("h3b", "holdout3", "unchecked")]
+    m = validate.metrics_by_mode(records, ["with"])["with"]
+    assert m["by_set"]["holdout2"]["detection"]["total"] == 1
+    assert m["by_set"]["holdout3"]["unchecked_cases"] == ["h3a", "h3b"]
+    assert "Held-out set 3: detection rate" in validate.metrics_text(m)
+    assert "Detection rate, held-out set 3 (publish)" in "\n".join(validate.comparison_table({"with": m}))
+    both = records + [dict(r, fix_tests="without") for r in records]
+    top = validate.summary_text(validate.metrics_by_mode(both, ["without", "with"])).splitlines()
+    assert top[1].startswith("Held-out set 3 (the number to publish): without fix tests 2 unchecked")
+
+
 def test_duplicate_case_names_across_manifests(tmp_path):
     one, two = tmp_path / "a.json", tmp_path / "b.json"
     for p in (one, two):

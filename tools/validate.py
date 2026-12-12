@@ -85,12 +85,12 @@ MAX_DIFFERING = 50
 SETUP_TIMEOUT = 1800
 # Case sets. "tuning": the bugs the guard was developed against. "holdout": never used to tune it; its rate is the one to
 # publish. "control": a case with a known expected verdict that is reported on its own line and never counted in any rate.
-TUNING, HOLDOUT, HOLDOUT2, CONTROL = "tuning", "holdout", "holdout2", "control"
+TUNING, HOLDOUT, HOLDOUT2, HOLDOUT3, CONTROL = "tuning", "holdout", "holdout2", "holdout3", "control"
 TYPEC_TUNING, TYPEC_HOLDOUT = "typec-tuning", "typec-holdout"  # M4: behaviour-preserving cases (tools/typec.py)
-SETS = (TUNING, HOLDOUT, HOLDOUT2, CONTROL, TYPEC_TUNING, TYPEC_HOLDOUT)
-SET_LABEL = {TUNING: "Tuning set", HOLDOUT: "Held-out set", HOLDOUT2: "Held-out set 2", CONTROL: "Control",
+SETS = (TUNING, HOLDOUT, HOLDOUT2, HOLDOUT3, CONTROL, TYPEC_TUNING, TYPEC_HOLDOUT)
+SET_LABEL = {TUNING: "Tuning set", HOLDOUT: "Held-out set", HOLDOUT2: "Held-out set 2", HOLDOUT3: "Held-out set 3", CONTROL: "Control",
              TYPEC_TUNING: "Type C, tuning projects", TYPEC_HOLDOUT: "Type C, held-out projects"}
-HELD_OUT = (HOLDOUT, HOLDOUT2)  # each reported apart; neither is ever tuned on
+HELD_OUT = (HOLDOUT, HOLDOUT2, HOLDOUT3)  # each reported apart; none is ever tuned on
 OUTCOME_TYPE = "outcome_type"   # case `score:` value: credit only differences where one side raises and the other returns
 
 
@@ -805,7 +805,7 @@ def metrics_by_mode(records: list[dict], modes: list[str]) -> dict:
     for mode in modes:
         rs = in_mode(records, mode)
         counted = [r for r in rs if r.get("set", TUNING) != CONTROL]
-        sets = [s for s in (TUNING, HOLDOUT, HOLDOUT2) if any(r.get("set", TUNING) == s for r in counted)]
+        sets = [s for s in (TUNING, HOLDOUT, HOLDOUT2, HOLDOUT3) if any(r.get("set", TUNING) == s for r in counted)]
         out[mode] = {**metrics(counted), "deciding_sources": deciding_sources(counted),
                      "by_set": {s: {**metrics([r for r in counted if r.get("set", TUNING) == s]),
                                     "deciding_sources": deciding_sources([r for r in counted if r.get("set", TUNING) == s])}
@@ -900,7 +900,7 @@ def comparison_table(by_mode: dict) -> list[str]:
             ("Mutation score", lambda m: f"{_pct(m['mutation']['score'])} ({m['mutation']['killed']} of {m['mutation']['total']})"),
             ("Time per case (median / p95 s)", lambda m: f"{m['seconds']['median']} / {m['seconds']['p95']}"),
             ("Detected cases by input source", lambda m: _sources_text(m.get("deciding_sources", {})))]
-    present = [s for s in (HOLDOUT, HOLDOUT2, TUNING) if all(s in (by_mode[x].get("by_set") or {}) for x in modes)]
+    present = [s for s in (HOLDOUT, HOLDOUT2, HOLDOUT3, TUNING) if all(s in (by_mode[x].get("by_set") or {}) for x in modes)]
     if len(present) > 1:
         def set_rate(s):
             return lambda m: (f"{_pct(m['by_set'][s]['detection']['rate'])} ({m['by_set'][s]['detection']['detected']} of "

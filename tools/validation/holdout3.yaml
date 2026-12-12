@@ -1,0 +1,106 @@
+# Held-out BugsInPy set 3 (docs/validation/holdout-set-3.md): 8 counted bugs, no control. The M4b gate set.
+# Chosen 2026-12-12, before any M4b code and before any LegacyGuard run on these bugs. NEVER used to tune the guard:
+# do not change the guard or this manifest's scoring because of what these cases show.
+#
+# Hashes: BugsInPy bug.info (snapshot 11c5f1e, the same as set 2). Patches: BugsInPy bug_patch.txt, in patches/. C1 was
+# checked by applying each patch to the buggy commit's files and comparing them with the fixed commit's files.
+# Environments: the same pins as held-out set 2 (tools/validation/holdout2.yaml); the fastapi rows pin
+# starlette 0.12.9 in their pyproject.toml files, so they use set 2's starlette-0.12.9 venv.
+#
+# Readiness only (no guard run):
+#   .venv-dev/bin/python tools/validate.py tools/validation/holdout3.yaml --check-setup \
+#       --workdir ~/lg-validation --out ~/lg-validation/out-m4b-setup3
+set: holdout3
+cases:
+  - name: ansible-7
+    note: "lib/ansible/module_utils/network/eos/config/vlans/vlans.py generate_commands (a key in both to_remove and to_set gives a 'no <key>' after the set command); reached by generate_commands(10, {'name': 'a'}, {'name': 'b'}) (buggy ['vlan 10', 'name a', 'no name'], fixed ['vlan 10', 'name a'])"
+    repo: https://github.com/ansible/ansible
+    kind: bug
+    buggy: cd146b836e032df785ecd9eb711c6ef23c2228b8
+    fixed: 4ec1437212b2fb3c313e44ed5a76b105f2151622
+    files: [lib/ansible/module_utils/network/eos/config/vlans/vlans.py]
+    patch: patches/ansible-7.patch
+    source_roots: [lib]
+    setup: &ansible_setup
+      - /opt/homebrew/bin/python3.10 -m venv "$LG_VENV"
+      - '"$LG_VENV/bin/pip" install -q --only-binary=:all: "Jinja2==3.0.3" "MarkupSafe==2.0.1" "PyYAML==6.0"'
+
+  - name: ansible-9
+    note: "lib/ansible/modules/packaging/os/redhat_subscription.py Rhsm.subscribe_by_pool_ids (quantity None passed as '--quantity', None); reached by Rhsm(module).subscribe_by_pool_ids({'p1': None}) with an in-memory module object whose run_command returns canned `subscription-manager list` output listing pool p1 and records its args (buggy records [..., '--quantity', None], fixed omits --quantity). The difference is visible only in what the module object recorded. The main() hunk is not reachable (C4) and is not scored."
+    repo: https://github.com/ansible/ansible
+    kind: bug
+    buggy: 9276dd2007a73172ed99ab5a56cded4298d3cd2b
+    fixed: 6f1bb37feb81acd99157f5ba0933fecd747015a2
+    files: [lib/ansible/modules/packaging/os/redhat_subscription.py]
+    patch: patches/ansible-9.patch
+    source_roots: [lib]
+    setup: *ansible_setup
+
+  - name: ansible-10
+    note: "lib/ansible/modules/system/pamd.py PamdService.remove (removing the last rule raises AttributeError on next.prev); PamdRule.__init__ gains prev/next. Reached by PamdService('auth required pam_a.so\\nauth required pam_b.so\\n').remove('auth', 'required', 'pam_b.so') (buggy AttributeError, fixed removes it)"
+    repo: https://github.com/ansible/ansible
+    kind: bug
+    buggy: e368f788f71c338cd3f049d5d6bdc643a51c0514
+    fixed: a4b59d021368285490f7cda50c11ac4f7a8030b5
+    files: [lib/ansible/modules/system/pamd.py]
+    patch: patches/ansible-10.patch
+    source_roots: [lib]
+    setup: *ansible_setup
+
+  - name: fastapi-5
+    note: "fastapi/utils.py create_cloned_field (fields of a sub-model are not cloned); reached by create_cloned_field(create_response_field('r', M)) where M has a field typed by another pydantic model N; the clone's sub-model field type stays N (buggy) or becomes a cloned subclass (fixed). Set 2's reserve, never run."
+    repo: https://github.com/tiangolo/fastapi
+    kind: bug
+    buggy: 7cea84b74ca3106a7f861b774e9d215e5228728f
+    fixed: 75a07f24bf01a31225ee687f3e2b3fc1981b67ab
+    files: [fastapi/utils.py]
+    patch: patches/fastapi-5.patch
+    env: starlette-0.12.9
+    setup: &fastapi_old_setup
+      - /opt/homebrew/bin/python3.10 -m venv "$LG_VENV"
+      - '"$LG_VENV/bin/pip" install -q --only-binary=:all: "pydantic==1.9.0" "typing_extensions==4.16.0"'
+      - '"$LG_VENV/bin/pip" install -q --no-deps "starlette==0.12.9"'
+
+  - name: fastapi-6
+    note: "fastapi/dependencies/utils.py request_body_to_args (async; a form field typed list, set or tuple without typing reads only the last value); reached by await request_body_to_args([field], FormData([('items', 'a'), ('items', 'b')])) with field built for `items: list = Form(...)` (buggy one value, fixed ['a', 'b'])"
+    repo: https://github.com/tiangolo/fastapi
+    kind: bug
+    buggy: 5db99a27cf640864b4793807811848698c5ff4a2
+    fixed: 874d24181e779ebc6e1c52afb7d6598f863fd6a8
+    files: [fastapi/dependencies/utils.py]
+    patch: patches/fastapi-6.patch
+    env: starlette-0.12.9
+    setup: *fastapi_old_setup
+
+  - name: fastapi-7
+    note: "fastapi/exception_handlers.py request_validation_exception_handler (async; errors() holding a value JSON cannot encode, e.g. a Decimal in ctx, raises TypeError while rendering); reached by await request_validation_exception_handler(None, RequestValidationError([ErrorWrapper(...)])) for a condecimal limit error (buggy TypeError, fixed a 422 response)"
+    repo: https://github.com/tiangolo/fastapi
+    kind: bug
+    buggy: cc4c13e4ae3f65fc76c23962b316df4a60e0c7e0
+    fixed: 19c77e35bdde33aeec1eb2cfa680f95016492b69
+    files: [fastapi/exception_handlers.py]
+    patch: patches/fastapi-7.patch
+    env: starlette-0.12.9
+    setup: *fastapi_old_setup
+
+  - name: scrapy-36
+    note: "scrapy/utils/misc.py create_instance (a from_settings/from_crawler/constructor that returns None is returned as is); reached by create_instance(C, settings={}, crawler=None) where C.from_settings returns None (buggy None, fixed TypeError). Set 2's reserve, never run."
+    repo: https://github.com/scrapy/scrapy
+    kind: bug
+    buggy: cb8140a42a27ede87b0880372024f2f1804618b8
+    fixed: cf9be5344a89dd8e14f8241ec69de9c984ec1e05
+    files: [scrapy/utils/misc.py]
+    patch: patches/scrapy-36.patch
+    setup: &scrapy_setup
+      - /opt/homebrew/bin/python3.10 -m venv "$LG_VENV"
+      - '"$LG_VENV/bin/pip" install -q --only-binary=:all: "Twisted==22.1.0" "lxml==5.1.0" "parsel==1.6.0" "w3lib==1.22.0" "cssselect==1.1.0" "queuelib==1.5.0" "PyDispatcher==2.0.7" "Protego==0.2.1" "zope.interface==5.5.2" "six==1.15.0" "service-identity==18.1.0" "Automat==25.4.16" "Incremental==24.11.0" "attrs==26.1.0" "cffi==2.1.1" "constantly==23.10.4" "cryptography==50.0.2" "hyperlink==21.0.0" "idna==3.20" "packaging==26.3" "pyasn1==0.6.5" "pyasn1_modules==0.4.2" "pycparser==3.11" "tomli==2.5.0" "typing_extensions==4.16.0"'
+
+  - name: scrapy-37
+    note: "scrapy/http/request/__init__.py Request._set_url (a URL with ':' but no '://' is accepted); reached by Request('foo:bar') (buggy accepted, fixed ValueError 'Missing scheme'); 'data:' URLs are accepted by both"
+    repo: https://github.com/scrapy/scrapy
+    kind: bug
+    buggy: 1d5c270ce8caf954ce83c8db262e2a35707e0c5e
+    fixed: f701f5b0db10faef08e4ed9a21b98fd72f9cfc9a
+    files: [scrapy/http/request/__init__.py]
+    patch: patches/scrapy-37.patch
+    setup: *scrapy_setup
