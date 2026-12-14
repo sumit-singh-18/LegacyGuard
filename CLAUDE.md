@@ -1013,7 +1013,9 @@ in `tools/validate.py`; gate at most 4 of 8 unchecked. Never tune on sets 2 or 3
 - **Gate result** (pre-registration docs/research/2026-12-12-m4b-preregistration.md, commit 460dfcd; results
   docs/validation/2026-12-12-m4b.md): held-out set 3, scripted2, without fix tests, **4 of 8 unchecked** in all 3 runs
   (ansible-9, fastapi-5, -6, -7), exactly at the limit; no type-C DIFFERENT (typec-fastapi-07 BROKEN, excluded). Gate
-  met. Held-out set 2 (apart): 7 of 9 unchecked. Not done: Claude-author column on set 3, mined set (D1 b), review.
+  met. Held-out set 2 (apart): 7 of 9 unchecked. Claude-author column on set 3 (secondary, 30 authors, one at a
+  time with the rest locked): 1 of 8 unchecked, fastapi-5 missed (verified on a real bug), 0 type-C DIFFERENT. Not done:
+  mined set (D1 b), review.
 - Tests: `tests/test_m4b.py` (13).
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
