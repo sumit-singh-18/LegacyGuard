@@ -1,0 +1,66 @@
+"""M5 step 4: OLD-A/OLD-B/NEW Node runs compared on the guard side (runner/node_diff.py)."""
+import shutil
+from pathlib import Path
+
+import pytest
+
+from runner import node_diff
+
+FIX = Path(__file__).resolve().parent / "fixtures" / "ts" / "plain"
+pytestmark = pytest.mark.skipif(node_diff.typescript_support() not in ("strip", "transform"),
+                                reason="node with TypeScript type stripping not installed")
+
+
+def trees(tmp_path, old_text, new_text, name="src/fee.ts"):
+    for side, text in (("old", old_text), ("new", new_text)):
+        root = tmp_path / side
+        shutil.copytree(FIX, root)
+        (root / name).write_text(text)
+    return str(tmp_path / "old"), str(tmp_path / "new")
+
+
+BASE = (FIX / "src" / "fee.ts").read_text()
+LATE = [{"id": i, "args": [d, 100]} for i, d in enumerate([0, 3, 6, 9, 30])]
+
+
+def test_behaviour_change_is_different_with_a_counterexample(tmp_path):
+    old, new = trees(tmp_path, BASE, BASE.replace("balance * 0.1 + days", "balance * 0.2 + days"))
+    r = node_diff.check(old, new, "src/fee.ts", "lateFee", LATE, [15], [15])
+    assert r.status == "different"
+    assert r.counterexample["old"]["v"] != r.counterexample["new"]["v"]
+    assert "lateFee(6, 100)" in r.reason
+
+
+def test_same_behaviour_with_every_changed_line_run_is_verified(tmp_path):
+    old, new = trees(tmp_path, BASE, BASE.replace("balance * 0.1 + days", "days + balance * 0.1"))
+    r = node_diff.check(old, new, "src/fee.ts", "lateFee", LATE, [15], [15])
+    assert r.status == "verified", r.reason
+
+
+def test_unreached_changed_line_is_untested(tmp_path):
+    old, new = trees(tmp_path, BASE, BASE.replace("balance * 0.1 + days", "days + balance * 0.1"))
+    r = node_diff.check(old, new, "src/fee.ts", "lateFee", [{"id": 1, "args": [1, 100]}], [15], [15])
+    assert r.status == "untested"
+    assert "never ran" in r.reason and r.unreached == {"old": [15], "new": [15]}
+
+
+def test_blocked_inputs_are_not_compared(tmp_path):
+    old, new = trees(tmp_path, BASE, BASE.replace("return 1; }", "return 2; }"))
+    r = node_diff.check(old, new, "src/fee.ts", "saves", [{"id": 1, "args": ["a"]}], [24], [24])
+    assert r.status == "untested" and r.reason.startswith("needs file write")
+
+
+def test_noise_in_old_is_not_compared(tmp_path):
+    noisy = BASE + "\nlet n = 0;\nexport function counter(x: number) { n += 1; return x + n; }\n"
+    old, new = trees(tmp_path, noisy, noisy)
+    # the same process keeps module state: inputs 1 and 2 see n=1 and n=2 in every run, so they agree
+    r = node_diff.check(old, new, "src/fee.ts", "counter", [{"id": 1, "args": [1]}, {"id": 2, "args": [1]}], [], [])
+    assert r.status == "verified" and r.compared == 2
+
+
+def test_endless_loop_times_out_without_hanging(tmp_path):
+    loop = BASE + "\nexport function spin(x: number) { while (x > 0) {} return x; }\n"
+    old, new = trees(tmp_path, loop, loop)
+    out = node_diff.run_tree(new, "src/fee.ts", "spin", [{"id": 1, "args": [0]}, {"id": 2, "args": [1]},
+                                                         {"id": 3, "args": [0]}], item_timeout_s=0.5)
+    assert [o["k"] for o in out] == ["return", "timeout", "return"]
