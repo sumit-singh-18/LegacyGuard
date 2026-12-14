@@ -1018,6 +1018,25 @@ in `tools/validate.py`; gate at most 4 of 8 unchecked. Never tune on sets 2 or 3
   mined set (D1 b), review.
 - Tests: `tests/test_m4b.py` (13).
 
+## M5 of research plan v1 (in progress, 2026-12-13), TypeScript/JavaScript runner
+
+Plan: docs/research/2026-12-13-m5-plan.md (decisions D1-D7 open; D2-D5 taken as (a) provisionally; progress in its
+section 6). Built so far, Node built-ins only, no download:
+- `runners/node/lgrand.mjs` (SplitMix64 port; same values and logs as `lgrand.py`; seeds may be decimal strings),
+  `lgcanon.mjs` (tagged canonical form plus JS tags: undefined, bigint, js_date, typed, error, symbol, regexp),
+  `loader-hooks.mjs` (`@tree/` to the tree; target file stripped in place by Node, exact offsets; other TS files
+  transformed with `stripTypeScriptTypes`; a line appended to hand the runner an unexported name; `source` override
+  for planted bugs), `runner.mjs` (one spec, one JSON outcome per input: blocks for file writes, network, subprocess;
+  frozen Date/performance.now, seeded Math.random/crypto, fake timers driven while a promise settles; V8 precise
+  coverage per input, target file only; harness items with `generate`/`examples`/`call`).
+- `runner/node_diff.py` (guard side): `check` (OLD-A/OLD-B/NEW in parallel, sandboxed, process-group kill, restarts
+  after a timeout; noise, blocks, set-up failures left out; different/verified/untested/broken with the line gate),
+  `validate_harness` (the Python rules), `mutants`/`mutant_score` (text-level operator swaps on changed lines, interim).
+- Not built: `lang/typescript.py` (needs `tree-sitter-typescript`, a download awaiting the user's OK), so the hooks do
+  not call any of this yet. Target files with enums, namespaces or parameter properties are a named set-up failure.
+- Tests: `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (6), `tests/test_node_diff.py` (14); they skip
+  without Node (and without TypeScript stripping for the runner tests).
+
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 
 Spec: docs/research/2026-11-sprint7.md row 7.1.
