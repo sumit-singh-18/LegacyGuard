@@ -221,7 +221,7 @@ for (const item of spec.items) {
   const { fn, self: receiver } = resolveTarget(self);
   if (typeof fn !== "function") { write({ ...out, k: "setup_failed", error: `${spec.qualname} is not a function` }); continue; }
   if (METHOD && receiver === undefined) { write({ ...out, k: "setup_failed", error: "no receiver for a method" }); continue; }
-  out.args_canon = canon(args);
+  out.args_canon = receiver === undefined || !METHOD ? canon(args) : canon({ args, self: receiver });
   reset();
   linesRun(); // drop the counts of building the input
   const deadline = perfNow() + LIMIT;

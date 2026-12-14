@@ -4,6 +4,7 @@
 // tests/test_lgrand_node.py checks that both produce identical values and logs for the same seeds and calls.
 //
 // Differences that JS forces, kept small:
+// - a seed may be a decimal string (JSON numbers lose precision above 2^53; tool seeds reach 2^60).
 // - int draws return a Number when the value is a safe integer, else a BigInt.
 // - decimal(lo, hi, places) returns a Number (n / 10^places); its log holds the exact integer n, as in Python.
 // - JS cannot tell 3 from 3.0, so an integral number constant counts as an int constant (Python adds +-1 neighbours
@@ -27,7 +28,7 @@ export function splitmix64(state) {
 export class ReplayExhausted extends Error {}
 
 const num = (b) => (b >= BigInt(Number.MIN_SAFE_INTEGER) && b <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(b) : b);
-const big = (v) => (typeof v === "bigint" ? v : BigInt(Math.trunc(Number(v))));
+const big = (v) => (typeof v === "bigint" ? v : typeof v === "string" ? BigInt(v) : BigInt(Math.trunc(Number(v))));
 const isInt = (c) => typeof c === "bigint" || (typeof c === "number" && Number.isInteger(c));
 const chars = (s) => Array.from(s); // code points, as Python's str
 

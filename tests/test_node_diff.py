@@ -64,3 +64,33 @@ def test_endless_loop_times_out_without_hanging(tmp_path):
     out = node_diff.run_tree(new, "src/fee.ts", "spin", [{"id": 1, "args": [0]}, {"id": 2, "args": [1]},
                                                          {"id": 3, "args": [0]}], item_timeout_s=0.5)
     assert [o["k"] for o in out] == ["return", "timeout", "return"]
+
+
+def _harness(tmp_path, body, target="src/fee.ts::Account.charge"):
+    p = tmp_path / "h.ts"
+    p.write_text(f'import {{ Account }} from "@tree/src/fee";\nexport const TARGET = "{target}";\n{body}\n')
+    return str(p)
+
+
+GOOD = "export function generate(rng: any) { return { self: new Account(rng.int(0, 500)), args: [rng.int(0, 200)] }; }"
+
+
+def test_valid_harness_reports_reach(tmp_path):
+    h = _harness(tmp_path, GOOD)
+    r = node_diff.validate_harness(str(FIX), "src/fee.ts", "Account.charge", h, [7, 9], samples=20)
+    assert r["valid"], r["text"]
+    assert r["reach"]["reached"] == [7, 9]
+
+
+def test_harness_refusals(tmp_path):
+    wrong = node_diff.validate_harness(str(FIX), "src/fee.ts", "Account.charge",
+                                       _harness(tmp_path, GOOD, target="src/fee.ts::x"), [7], samples=5)
+    assert "TARGET must be" in wrong["text"]
+    impure = node_diff.validate_harness(str(FIX), "src/fee.ts", "Account.charge", _harness(
+        tmp_path, "let c = 0;\nexport function generate(rng: any) { c += 1; return { self: new Account(c), args: [1] }; }"),
+        [7], samples=5)
+    assert not impure["valid"] and "not deterministic" in impure["text"]
+    broken = node_diff.validate_harness(str(FIX), "src/fee.ts", "Account.charge", _harness(
+        tmp_path, "export function generate(rng: any) { if (rng.bool(0.9)) throw new Error('no'); "
+                  "return { self: new Account(1), args: [1] }; }"), [7], samples=20)
+    assert not broken["valid"] and "got past the harness" in broken["text"]

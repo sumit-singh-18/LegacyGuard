@@ -207,3 +207,66 @@ def check(old_root: str, new_root: str, file: str, qualname: str, items: list[di
                 for root in (old_root, old_root, new_root)]
         old_a, old_b, new = (f.result() for f in futs)
     return compare(old_a, old_b, new, items, changed_old, changed_new, qualname)
+
+
+# ---------------------------------------------------------------- harness validation (M5 step 5)
+
+def validate_harness(old_root: str, file: str, qualname: str, harness: str, changed_old: list[int], *,
+                     samples: int | None = None, sandbox: str = "auto") -> dict:
+    """The Python rules (guardlib/harness.validate) for a TS/JS harness, on the code before the edit only:
+    TARGET names this target, generate exists, seeds 0-4 give the same draws and arguments twice, at least MIN_VALID of
+    the samples get past the harness's own code; the report names the changed lines the samples reached."""
+    from guardlib import harness as pyh
+    from guardlib import recipes
+    import re
+    want = f"{file}::{qualname}"
+    out: dict = {"valid": False, "checks": {}, "reach": {}}
+    try:
+        code = Path(harness).read_text()
+    except OSError as exc:
+        out["text"] = f"Invalid: the harness could not be read ({exc})."
+        return out
+    m = re.search(r"""^export\s+const\s+TARGET\s*(?::\s*string\s*)?=\s*["'`]([^"'`]+)["'`]""", code, re.M)
+    if not m or m.group(1) != want:
+        out["text"] = f'Invalid: TARGET must be exported as "{want}" (found {m.group(1) if m else None!r}).'
+        return out
+    if not re.search(r"^export\s+(async\s+)?function\s+generate\s*\(|^export\s+const\s+generate\s*=", code, re.M):
+        out["text"] = "Invalid: the harness exports no generate(rng) function."
+        return out
+    det = list(range(pyh.DETERMINISM_SEEDS))
+    seeds = recipes.seeds(want, samples or pyh.SAMPLES)
+    items = [{"id": i, "harness": harness, "seed": str(s)} for i, s in enumerate(det + det + seeds)]
+    got = run_tree(old_root, file, qualname, items, sandbox=sandbox)
+    k = len(det)
+    first, second, rest = got[:k], got[k:2 * k], got[2 * k:]
+    harness_err = [o for o in got if o.get("k") == "setup_failed" and str(o.get("error", "")).startswith("harness")]
+    if got and all(o.get("k") == "setup_failed" for o in got):
+        out["text"] = f"Invalid: every sample failed before the call: {str(got[0].get('error', ''))[:400]}."
+        return out
+    det_bad = [i for i, (x, y) in enumerate(zip(first, second))
+               if (x.get("recipe"), x.get("args_canon")) != (y.get("recipe"), y.get("args_canon"))]
+    out["checks"]["deterministic"] = not det_bad
+    ok = [o for o in rest if o.get("k") not in ("setup_failed", "crash", "not_run")]
+    rate = len(ok) / len(rest) if rest else 0.0
+    out["checks"]["valid_rate"] = round(rate, 3)
+    lines = {ln for o in ok for ln in o.get("lines", [])}
+    reached = sorted(set(changed_old) & lines)
+    unreached = sorted(set(changed_old) - lines)
+    out["reach"] = {"reached": reached, "unreached": unreached}
+    text = []
+    if det_bad:
+        text.append(f"Invalid: generate is not deterministic: seed {det[det_bad[0]]} gave different draws or arguments "
+                    "on two runs (draw only from rng).")
+    if rate < pyh.MIN_VALID:
+        ex = next((str(o.get("error", "")) for o in rest if o in harness_err), "")
+        text.append(f"Invalid: only {len(ok)} of {len(rest)} samples got past the harness's own code (at least "
+                    f"{int(pyh.MIN_VALID * 100)}% needed); for example: {ex[:300]}")
+    out["valid"] = not det_bad and rate >= pyh.MIN_VALID
+    kinds: dict = {}
+    for o in ok:
+        kinds[o["k"]] = kinds.get(o["k"], 0) + 1
+    text.append(f"{'Valid: ' if out['valid'] else ''}{len(ok)} of {len(rest)} samples ran on the code before the edit "
+                f"({', '.join(f'{v} {k}' for k, v in sorted(kinds.items()))}); changed lines reached: "
+                f"{reached or 'none'}; not reached: {unreached or 'none'}.")
+    out["text"] = " ".join(text)
+    return out
