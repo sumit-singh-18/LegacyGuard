@@ -114,3 +114,38 @@ def test_mutant_score_kills_with_good_inputs_not_with_weak_ones(tmp_path):
     weak_old = node_diff.run_tree(str(FIX), "src/fee.ts", "lateFee", weak_items)
     weak = node_diff.mutant_score(str(FIX), "src/fee.ts", "lateFee", weak_items, weak_old, [14, 15])
     assert weak["killed"] < good["killed"]
+
+
+QUOTES = (FIX / "src" / "quotes.ts").read_text()
+QH = str(FIX / "quotes.harness.ts")
+QITEMS = [{"id": i, "harness": QH, "seed": str(i)} for i in range(30)]
+
+
+def test_fake_http_client_via_harness_different_and_verified(tmp_path):
+    old, new = trees(tmp_path, QUOTES, QUOTES.replace("/ 100;", "/ 1000;"), name="src/quotes.ts")
+    r = node_diff.check(old, new, "src/quotes.ts", "priceOf", QITEMS, [10], [10])
+    assert r.status == "different" and r.counterexample["recipe"]
+    old, new = trees(tmp_path / "b", QUOTES, QUOTES.replace("res.status !== 200", "200 !== res.status"),
+                     name="src/quotes.ts")
+    r = node_diff.check(old, new, "src/quotes.ts", "priceOf", QITEMS, [7], [7])
+    assert r.status == "verified", r.reason
+
+
+def test_fake_records_requests_so_a_url_change_is_different(tmp_path):
+    # the fake is an argument and records each URL in its own state, so a changed request is a changed effect
+    old, new = trees(tmp_path, QUOTES, QUOTES.replace("encodeURIComponent(sku)", "sku"), name="src/quotes.ts")
+    r = node_diff.check(old, new, "src/quotes.ts", "priceOf", QITEMS, [6], [6])
+    assert r.status == "different", r.reason
+    assert r.counterexample["old"]["state"] != r.counterexample["new"]["state"]
+
+
+def test_broken_when_the_edited_file_no_longer_loads(tmp_path):
+    old, new = trees(tmp_path, BASE, BASE + "\nthrow new Error('boom at load');\n")
+    r = node_diff.check(old, new, "src/fee.ts", "lateFee", LATE, [15], [15])
+    assert r.status == "broken" and "boom at load" in r.reason
+
+
+def test_enum_in_the_target_file_is_a_named_setup_failure(tmp_path):
+    old, new = trees(tmp_path, BASE + "\nenum Tier { Low, High }\n", BASE + "\nenum Tier { Low, High }\n")
+    (o,) = node_diff.run_tree(new, "src/fee.ts", "lateFee", [{"id": 1, "args": [1, 1]}])
+    assert o["k"] == "setup_failed" and "strip-only" in o["error"]

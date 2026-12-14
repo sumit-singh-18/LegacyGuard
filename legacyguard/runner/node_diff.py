@@ -133,7 +133,7 @@ def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox
 
 @dataclass
 class NodeResult:
-    status: str  # different | verified | untested
+    status: str  # different | verified | untested | broken
     reason: str = ""
     counterexample: dict | None = None
     compared: int = 0
@@ -159,6 +159,9 @@ def _show(o: dict) -> str:
 def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[dict], changed_old: list[int],
             changed_new: list[int], qualname: str = "target") -> NodeResult:
     compared, noisy, blocked = [], 0, {}
+    imp = [o for o in new if o.get("k") == "setup_failed" and str(o.get("error", "")).startswith("import:")]
+    if new and len(imp) == len(new) and any(o.get("k") in ("return", "raise", "blocked") for o in old_a):
+        return NodeResult("broken", f"the edited file no longer loads: {str(imp[0].get('error', ''))[8:300]}")
     for it, a, b, n in zip(items, old_a, old_b, new):
         kinds = {a.get("k"), b.get("k"), n.get("k")}
         if kinds & {"setup_failed", "timeout", "crash", "not_run"}:

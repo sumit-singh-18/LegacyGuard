@@ -4,9 +4,13 @@
 // - The target file gets one line appended that hands its function or class to the runner, exported or not:
 //   ESM `export { NAME as __lg_target__ };`, CommonJS `module.exports.__lg_target__ = NAME;`. Appending at the end
 //   keeps every byte offset (and so the coverage) in place.
-// - TypeScript files are given to Node as "module-typescript"/"commonjs-typescript" so Node strips the types (D2 a).
+// - TypeScript (D2 a): the target file is stripped in place by Node (types become spaces, so every byte offset and so
+//   the coverage stays exact); syntax that needs transforming (enum, namespace, parameter properties) in the target is
+//   a set-up failure that says so. Other TS files (harnesses, project modules) are transformed with Node's own
+//   stripTypeScriptTypes(mode "transform"); their line numbers are not used.
 
 import { existsSync, readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 let ROOT = null;
@@ -52,8 +56,17 @@ function isCommonJs(path, source) {
   return !/^\s*(import\s|import\{|export\s|export\{)/m.test(source);
 }
 
+const isTs = (path) => /\.[mc]?ts$/.test(path);
+
 export async function load(url, context, next) {
-  if (url !== TARGET_URL) return next(url, context);
+  if (url !== TARGET_URL) {
+    if (!url.startsWith("file:") || url.includes("/node_modules/")) return next(url, context);
+    const path = fileURLToPath(url);
+    if (!isTs(path)) return next(url, context);
+    const raw = readFileSync(path, "utf8");
+    const code = stripTypeScriptTypes(raw, { mode: "transform", sourceUrl: url });
+    return { format: isCommonJs(path, raw) ? "commonjs" : "module", source: code, shortCircuit: true };
+  }
   const path = fileURLToPath(url);
   const ts = /\.[mc]?ts$/.test(path);
   let source = SOURCE_OVERRIDE ?? readFileSync(path, "utf8");
