@@ -1,0 +1,62 @@
+// M5: module hooks for the Node runner (registered by runner.mjs through module.register). Node built-ins only.
+// - "@tree/<path>" resolves to <tree root>/<path> (the tree, OLD or NEW, this process runs), so one harness file serves
+//   both trees. Extensions are tried in order when the path has none.
+// - The target file gets one line appended that hands its function or class to the runner, exported or not:
+//   ESM `export { NAME as __lg_target__ };`, CommonJS `module.exports.__lg_target__ = NAME;`. Appending at the end
+//   keeps every byte offset (and so the coverage) in place.
+// - TypeScript files are given to Node as "module-typescript"/"commonjs-typescript" so Node strips the types (D2 a).
+
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+let ROOT = null;
+let TARGET_URL = null;
+let TARGET_NAME = null;
+const EXTS = ["", ".ts", ".mts", ".js", ".mjs", ".cts", ".cjs", "/index.ts", "/index.js"];
+
+export async function initialize(data) {
+  ROOT = data.root;
+  TARGET_URL = data.targetUrl;
+  TARGET_NAME = data.targetName;
+}
+
+export async function resolve(specifier, context, next) {
+  if (specifier.startsWith("@tree/") && ROOT) {
+    const rel = specifier.slice("@tree/".length);
+    for (const ext of EXTS) {
+      const p = `${ROOT}/${rel}${ext}`;
+      if (existsSync(p) && !p.endsWith("/")) return { url: pathToFileURL(p).href, shortCircuit: true };
+    }
+  }
+  return next(specifier, context);
+}
+
+function isCommonJs(path, source) {
+  if (path.endsWith(".cjs") || path.endsWith(".cts")) return true;
+  if (path.endsWith(".mjs") || path.endsWith(".mts")) return false;
+  // .js/.ts: the nearest package.json's "type"; without one, Node's own rule: ESM syntax means a module
+  let dir = path.slice(0, path.lastIndexOf("/"));
+  while (dir && dir !== "/") {
+    const pj = `${dir}/package.json`;
+    if (existsSync(pj)) {
+      let type;
+      try { type = JSON.parse(readFileSync(pj, "utf8")).type; } catch { type = undefined; }
+      if (type === "module") return false;
+      if (type === "commonjs") return true;
+      break;
+    }
+    dir = dir.slice(0, dir.lastIndexOf("/"));
+  }
+  return !/^\s*(import\s|import\{|export\s|export\{)/m.test(source);
+}
+
+export async function load(url, context, next) {
+  if (url !== TARGET_URL) return next(url, context);
+  const path = fileURLToPath(url);
+  const ts = /\.[mc]?ts$/.test(path);
+  let source = readFileSync(path, "utf8");
+  const cjs = isCommonJs(path, source);
+  source += cjs ? `\n;module.exports.__lg_target__ = ${TARGET_NAME};\n` : `\n;export { ${TARGET_NAME} as __lg_target__ };\n`;
+  const format = cjs ? (ts ? "commonjs-typescript" : "commonjs") : (ts ? "module-typescript" : "module");
+  return { format, source, shortCircuit: true };
+}
