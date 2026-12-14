@@ -52,7 +52,8 @@ def test_edited_function_reached_only_through_its_caller_is_detected_by_carved_i
 
 
 def test_carved_calls_reported_in_pass_note(tmp_path, make_cfg):
-    same = FMT_OLD.replace("return str(n)", "return str(n + 0)")  # same behaviour, change on the common path
+    # same behaviour for every value of n (n + 0 was not: a bool or -0.0 prints differently), change on the common path
+    same = FMT_OLD.replace("return str(n)", 'return "%s" % (n,)')
     cfg, base, root, changed, deps = _setup(tmp_path, make_cfg, FMT_OLD, same, {"pkg/ui.py": CALLER})
     results = {r.qualname: r for r in diff.run(cfg, str(base), str(root), changed + deps, harvest={})}
     r = results["format_meter"]
