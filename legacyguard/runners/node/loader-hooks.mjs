@@ -12,12 +12,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 let ROOT = null;
 let TARGET_URL = null;
 let TARGET_NAME = null;
+let SOURCE_OVERRIDE = null; // a planted-bug copy of the target file's text (mutants run in OLD only)
 const EXTS = ["", ".ts", ".mts", ".js", ".mjs", ".cts", ".cjs", "/index.ts", "/index.js"];
 
 export async function initialize(data) {
   ROOT = data.root;
   TARGET_URL = data.targetUrl;
   TARGET_NAME = data.targetName;
+  SOURCE_OVERRIDE = data.sourceOverride ?? null;
 }
 
 export async function resolve(specifier, context, next) {
@@ -54,7 +56,7 @@ export async function load(url, context, next) {
   if (url !== TARGET_URL) return next(url, context);
   const path = fileURLToPath(url);
   const ts = /\.[mc]?ts$/.test(path);
-  let source = readFileSync(path, "utf8");
+  let source = SOURCE_OVERRIDE ?? readFileSync(path, "utf8");
   const cjs = isCommonJs(path, source);
   source += cjs ? `\n;module.exports.__lg_target__ = ${TARGET_NAME};\n` : `\n;export { ${TARGET_NAME} as __lg_target__ };\n`;
   const format = cjs ? (ts ? "commonjs-typescript" : "commonjs") : (ts ? "module-typescript" : "module");

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -68,13 +69,14 @@ MAX_RESTARTS = 3
 
 
 def run_tree(root: str, file: str, qualname: str, items: list[dict], *, sandbox: str = "auto",
-             item_timeout_s: float = ITEM_TIMEOUT_S, binary: str | None = None) -> list[dict]:
+             item_timeout_s: float = ITEM_TIMEOUT_S, binary: str | None = None, source: str | None = None) -> list[dict]:
     """Runner processes on one tree. A process killed on a timeout or crashed marks its first missing input
     "timeout"/"crash"; a fresh process then runs the rest (at most MAX_RESTARTS times), else they are "not_run"."""
     out: list[dict] = []
     rest = list(items)
     for attempt in range(MAX_RESTARTS + 1):
-        got = _run_once(root, file, qualname, rest, sandbox=sandbox, item_timeout_s=item_timeout_s, binary=binary)
+        got = _run_once(root, file, qualname, rest, sandbox=sandbox, item_timeout_s=item_timeout_s, binary=binary,
+                        source=source)
         cut = next((i for i, o in enumerate(got) if o.get("k") == "not_run"), len(got))
         out += got[:cut]
         rest = rest[cut:]
@@ -84,7 +86,7 @@ def run_tree(root: str, file: str, qualname: str, items: list[dict], *, sandbox:
 
 
 def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox: str, item_timeout_s: float,
-              binary: str | None) -> list[dict]:
+              binary: str | None, source: str | None = None) -> list[dict]:
     binary = binary or node()
     if not binary:
         return [{"id": it["id"], "k": "setup_failed", "error": "node not installed"} for it in items]
@@ -93,7 +95,8 @@ def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox
         out = Path(work) / "out.jsonl"
         spec = Path(work) / "spec.json"
         spec.write_text(json.dumps({"root": os.path.realpath(root), "file": file, "qualname": qualname, "out": str(out),
-                                    "timeout_ms": int(item_timeout_s * 1000), "items": items}))
+                                    "timeout_ms": int(item_timeout_s * 1000), "items": items,
+                                    **({"source": source} if source is not None else {})}))
         cmd = _sandboxed([binary, "--no-warnings", str(RUNNER), str(spec)], binary, [work], [root], sandbox)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("NODE_", "npm_"))}
         env.update({"TZ": "UTC", "LANG": "C", "LC_ALL": "C"})
@@ -270,3 +273,99 @@ def validate_harness(old_root: str, file: str, qualname: str, harness: str, chan
                 f"{reached or 'none'}; not reached: {unreached or 'none'}.")
     out["text"] = " ".join(text)
     return out
+
+
+# ---------------------------------------------------------------- planted bugs (M5 step 6, text level)
+# Until the TS parser lands (D1), operators are swapped on the changed lines' text, outside strings, template literals,
+# regex-looking spans and comments. Each mutant keeps every line number. At most MUTANTS_K, spread over the lines.
+
+MUTANTS_K = 8  # (guess) as the plan
+_SWAPS = [("===", "!=="), ("!==", "==="), ("<=", "<"), (">=", ">"), ("&&", "||"), ("||", "&&"), ("??", "||"),
+          ("<", "<="), (">", ">="), ("+", "-"), ("-", "+"), ("*", "/"), ("/", "*"), ("%", "*")]
+_TOKEN = re.compile(r"===|!==|<=|>=|&&|\|\||\?\?|=>|\+\+|--|\+=|-=|\*=|/=|[<>+\-*/%]|\btrue\b|\bfalse\b|"
+                    r"\b\d+(?:\.\d+)?\b|!(?!=)")
+
+
+def _code_spans(line: str) -> list[tuple[int, int]]:
+    """Parts of one line outside strings, template literals and // comments (a regex literal is not detected)."""
+    spans, i, start, quote = [], 0, 0, None
+    while i < len(line):
+        c = line[i]
+        if quote:
+            if c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                quote, start = None, i + 1
+        elif c in "\"'`":
+            spans.append((start, i))
+            quote = c
+        elif line.startswith("//", i) or line.startswith("/*", i):
+            spans.append((start, i))
+            return [s for s in spans if s[1] > s[0]]
+        i += 1
+    if not quote:
+        spans.append((start, len(line)))
+    return [s for s in spans if s[1] > s[0]]
+
+
+def mutants(source: str, lines: list[int], k: int = MUTANTS_K) -> list[dict]:
+    """[{"line", "col", "from", "to", "source"}]: one operator swap each, round-robin over the changed lines."""
+    text_lines = source.split("\n")
+    per_line: list[list[dict]] = []
+    for ln in sorted(set(lines)):
+        if not 1 <= ln <= len(text_lines):
+            continue
+        line = text_lines[ln - 1]
+        found = []
+        for a, b in _code_spans(line):
+            for m in _TOKEN.finditer(line, a, b):
+                tok, to = m.group(0), None
+                if tok in ("=>", "++", "--", "+=", "-=", "*=", "/="):
+                    continue
+                if tok == "true":
+                    to = "false"
+                elif tok == "false":
+                    to = "true"
+                elif tok == "!":
+                    to = ""
+                elif tok[0].isdigit():
+                    to = str(int(tok) + 1) if tok.isdigit() else None
+                else:
+                    to = dict(_SWAPS).get(tok)
+                if to is None:
+                    continue
+                new_line = line[:m.start()] + to + line[m.end():]
+                src = "\n".join(text_lines[:ln - 1] + [new_line] + text_lines[ln:])
+                found.append({"line": ln, "col": m.start() + 1, "from": tok, "to": to, "source": src})
+        if found:
+            per_line.append(found)
+    out: list[dict] = []
+    while len(out) < k and any(per_line):
+        for group in per_line:
+            if group and len(out) < k:
+                out.append(group.pop(0))
+    return out
+
+
+def mutant_score(old_root: str, file: str, qualname: str, items: list[dict], old_outcomes: list[dict],
+                 changed_old: list[int], *, k: int = MUTANTS_K, sandbox: str = "auto",
+                 item_timeout_s: float = ITEM_TIMEOUT_S) -> dict:
+    """{"killed", "total", "survivors"}: a mutant is killed when some input whose OLD-A outcome was a return or a raise
+    gets another outcome on it (a planted bug that throws, hangs or changes a value counts)."""
+    source = (Path(old_root) / file).read_text()
+    plan = mutants(source, changed_old, k)
+    usable = [i for i, o in enumerate(old_outcomes) if o.get("k") in ("return", "raise")]
+    if not plan or not usable:
+        return {"killed": 0, "total": len(plan), "survivors": []}
+    sub = [items[i] for i in usable]
+    base = [comparable(old_outcomes[i]) for i in usable]
+
+    def one(m):
+        got = run_tree(old_root, file, qualname, sub, sandbox=sandbox, item_timeout_s=item_timeout_s, source=m["source"])
+        return any(comparable(g) != b for g, b in zip(got, base))
+
+    with ThreadPoolExecutor(4) as pool:
+        kills = list(pool.map(one, plan))
+    survivors = [{k2: m[k2] for k2 in ("line", "col", "from", "to")} for m, dead in zip(plan, kills) if not dead]
+    return {"killed": sum(kills), "total": len(plan), "survivors": survivors}

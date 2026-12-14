@@ -3,7 +3,8 @@
 // Node's own type stripping, V8 precise coverage through node:inspector, our own fake clock and timers, async results
 // awaited within the per-input limit.
 //
-// Usage: node runner.mjs <spec.json>   spec: {root, file, qualname, out, timeout_ms?, seed?, items: [...]}
+// Usage: node runner.mjs <spec.json>   spec: {root, file, qualname, out, timeout_ms?, source?, items: [...]}
+//   source: the target file's text to run instead of the file (a planted bug); line numbers must stay the same.
 //   item: {id, args: [...]}                         plain inputs (lgcanon.decode form)
 //         {id, harness: "/abs/h.ts", seed: N, log?}  a harness recipe (generate(rng)); log replays a recipe
 //         {id, harness: "/abs/h.ts", example: i}     the i-th record of the harness's examples()
@@ -28,7 +29,7 @@ const LIMIT = spec.timeout_ms ?? 5000;
 const write = (o) => appendFileSync(spec.out, JSON.stringify(o, (k, v) => (typeof v === "bigint" ? v.toString() : v)) + "\n");
 
 register(new URL("./loader-hooks.mjs", import.meta.url), {
-  data: { root: ROOT, targetUrl: TARGET_URL, targetName: OWNER },
+  data: { root: ROOT, targetUrl: TARGET_URL, targetName: OWNER, sourceOverride: spec.source ?? null },
 });
 
 // ---------------------------------------------------------------- blocks (only while a compared call runs)
@@ -142,7 +143,7 @@ const post = (method, params = {}) => {
 post("Profiler.enable");
 post("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
 
-const SOURCE = readFileSync(TARGET_PATH, "utf8");
+const SOURCE = spec.source ?? readFileSync(TARGET_PATH, "utf8");
 const LINE_STARTS = [0];
 for (let i = 0; i < SOURCE.length; i++) if (SOURCE[i] === "\n") LINE_STARTS.push(i + 1);
 function linesRun() {

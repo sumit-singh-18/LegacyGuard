@@ -94,3 +94,23 @@ def test_harness_refusals(tmp_path):
         tmp_path, "export function generate(rng: any) { if (rng.bool(0.9)) throw new Error('no'); "
                   "return { self: new Account(1), args: [1] }; }"), [7], samples=20)
     assert not broken["valid"] and "got past the harness" in broken["text"]
+
+
+def test_mutants_keep_line_numbers_and_skip_strings():
+    src = 'function f(a: number) {\n  if (a > 3 && a !== 9) { return "x > y"; }\n  return a * 2; // a + b\n}\n'
+    ms = node_diff.mutants(src, [2, 3], k=8)
+    assert ms and all(m["source"].count("\n") == src.count("\n") for m in ms)
+    assert {m["line"] for m in ms} == {2, 3}
+    assert all('"x > y"' in m["source"] and "// a + b" in m["source"] for m in ms)
+    assert ("*", "/") in {(m["from"], m["to"]) for m in ms}
+
+
+def test_mutant_score_kills_with_good_inputs_not_with_weak_ones(tmp_path):
+    items = LATE
+    old = node_diff.run_tree(str(FIX), "src/fee.ts", "lateFee", items)
+    good = node_diff.mutant_score(str(FIX), "src/fee.ts", "lateFee", items, old, [14, 15])
+    assert good["total"] >= 4 and good["killed"] >= good["total"] - 2, good
+    weak_items = [{"id": 1, "args": [0, 100]}]
+    weak_old = node_diff.run_tree(str(FIX), "src/fee.ts", "lateFee", weak_items)
+    weak = node_diff.mutant_score(str(FIX), "src/fee.ts", "lateFee", weak_items, weak_old, [14, 15])
+    assert weak["killed"] < good["killed"]
