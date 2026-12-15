@@ -188,7 +188,7 @@ that number reflects tuning and does not predict unseen code. These numbers come
 
 ## What it does not do
 
-- **Python first.** TypeScript and JavaScript functions and methods are checked too (Node 22.18 or later), but without callers, routes or the project's own tests, and JSX is not run yet. Other languages are not checked.
+- **Python first.** TypeScript and JavaScript functions, methods and their direct callers are checked too (Node 22.18 or later), but without routes or the project's own tests, and JSX is not run yet. Other languages are not checked.
 - **"Checked" is not a proof.** It means old and new code gave the same results on the inputs tried, and at least one input ran the changed lines.
 - **Some code cannot be run.** Functions that need a database, the network or a logged-in user are reported as "not checked", with the reason.
 - **It compares results and in-memory changes, not outside effects.** A change to a list or object the function was given is compared. Writes to a database or a file are blocked and not compared.

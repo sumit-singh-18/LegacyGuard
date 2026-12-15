@@ -782,8 +782,18 @@ def targets_for(cfg, rel: str, data: dict, skipped: list | None = None) -> list[
     adapter = lang.for_path(rel)  # M1: the language adapter decides what changed; no adapter, no changed targets
     targets = {t.qualname: t for t in (adapter.changed_targets(rel, before, after) if adapter is not None else [])}
     if adapter is not None and adapter.name != "python":
-        # M5: TS/JS edits are checked on their own changed functions; callers, routes and declarations are Python only.
-        return list(targets.values())[: differ.MAX_FUNCTIONS]
+        # M5: TS/JS edits are checked on their own changed functions, then on unchanged callers of edited top-level
+        # functions (same file, or importing it by a relative path); routes and declarations are Python only.
+        own = list(targets.values())[: differ.MAX_FUNCTIONS]
+        room = differ.MAX_FUNCTIONS - len(own)
+        if room > 0 and own:
+            try:
+                from runner import ts_inputs
+                own += ts_inputs.callers(str(cfg.root), str(baseline.baseline_dir(cfg)), rel, own,
+                                         min(room, ts_inputs.MAX_CALLERS))
+            except Exception:  # noqa: BLE001 - fail open: the edited functions alone
+                pass
+        return own
     own = list(targets)
     room = differ.MAX_FUNCTIONS - len(targets)
     extra: list[dict] = []

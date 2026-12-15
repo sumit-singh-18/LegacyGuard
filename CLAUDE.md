@@ -1041,11 +1041,15 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   `mutant_score`. Hooks: `engine.is_guarded_source`/`_node_source`, `targets_for` (own targets only for TS/JS);
   `post_edit` skips drift, app spec and affected tests for non-Python edits. Harnesses: `harness.paths` -> `harnesses/ts/`,
   `validate_node`, TS template.
-- Limits: JSX/TSX not run; no callers, routes or Tier 1 tests for TS; a named class parameter needs a harness; gates
-  are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
+- **Class parameters and callers (2026-12-14):** a parameter typed with a project class (same file or relative
+  import) is built as `new Class(...)` (`{"t": "new"}` input tag, built by the runner under the blocks); unchanged
+  callers of an edited top-level function (same file or relative importers, at most 4) run with `gate_file`, so they
+  are judged on the edited function's lines; the loader resolves extensionless relative imports.
+- Limits: JSX/TSX not run; no routes or Tier 1 tests for TS; callers one hop, of functions only, relative imports
+  only; other named types (Map, Date, imported interfaces) need a harness; gates are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
   (older: untested with a reason); no real TS project run yet (D7 a follow-up); Linux bubblewrap with Node first in CI.
 - Tests: `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (6), `tests/test_node_diff.py` (14),
-  `tests/test_ts_adapter.py` (7), `tests/test_ts_check.py` (7); Node tests skip without Node's type stripping. CI sets
+  `tests/test_ts_adapter.py` (7), `tests/test_ts_check.py` (9); Node tests skip without Node's type stripping. CI sets
   up Node 24.
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph

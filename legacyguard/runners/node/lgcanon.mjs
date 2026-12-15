@@ -70,16 +70,23 @@ export function canon(value, depth = 0, seen = new Set()) {
 }
 
 // Plain JSON inputs to JS values: tags for what JSON cannot hold.
-export function decode(x) {
-  if (Array.isArray(x)) return x.map(decode);
+// classes: {"<from>::<cls>": constructor} for {"t": "new", "cls", "from", "args"} tags (an argument built as
+// `new Cls(...args)`); building one runs project code, so the runner decodes under its blocks.
+export function decode(x, classes = null) {
+  if (Array.isArray(x)) return x.map((v) => decode(v, classes));
   if (x && typeof x === "object") {
+    if (x.t === "new") {
+      const C = classes?.[`${x.from}::${x.cls}`];
+      if (typeof C !== "function") throw Object.assign(new Error(`class ${x.cls} from ${x.from} was not found`), { name: "SetupError" });
+      return new C(...decode(x.args ?? [], classes));
+    }
     if (x.t === "undefined") return undefined;
     if (x.t === "bigint") return BigInt(x.v);
     if (x.t === "float") return { nan: NaN, inf: Infinity, "-inf": -Infinity, "-0.0": -0 }[x.v] ?? Number(x.v);
     if (x.t === "js_date") return new Date(x.v);
     if (x.t === "v") return x.v;
     const out = {};
-    for (const [k, v] of Object.entries(x)) out[k] = decode(v);
+    for (const [k, v] of Object.entries(x)) out[k] = decode(v, classes);
     return out;
   }
   return x;

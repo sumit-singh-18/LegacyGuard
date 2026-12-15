@@ -31,19 +31,26 @@ const write = (o) => appendFileSync(spec.out, JSON.stringify(o, (k, v) => (typeo
 // The target's text as V8 will see it. TypeScript that strips cleanly keeps every offset (types become spaces); syntax
 // strip mode refuses (parameter properties, enums, namespaces) is transformed here with a source map, and coverage is
 // mapped back to the original lines through it.
-const RAW = spec.source ?? readFileSync(TARGET_PATH, "utf8");
-let GEN = RAW;
-let LINE_MAP = null; // generated line (0-based) -> [[genCol, originalLine 1-based], ...]
-if (/\.[mc]?ts$/.test(TARGET_PATH)) {
+function prepare(path, url, raw) {
+  // -> { gen, map }: map is generated line (0-based) -> [[genCol, originalLine 1-based], ...], or null (offsets kept)
+  if (!/\.[mc]?ts$/.test(path)) return { gen: raw, map: null };
   try {
-    stripTypeScriptTypes(RAW, { mode: "strip" });
+    stripTypeScriptTypes(raw, { mode: "strip" });
+    return { gen: raw, map: null };
   } catch {
     try {
-      GEN = stripTypeScriptTypes(RAW, { mode: "transform", sourceMap: true, sourceUrl: TARGET_URL });
-      LINE_MAP = decodeMap(GEN);
-    } catch { GEN = RAW; LINE_MAP = null; } // the import then fails with Node's own message
+      const gen = stripTypeScriptTypes(raw, { mode: "transform", sourceMap: true, sourceUrl: url });
+      return { gen, map: decodeMap(gen) };
+    } catch { return { gen: raw, map: null }; } // the import then fails with Node's own message
   }
 }
+const RAW = spec.source ?? readFileSync(TARGET_PATH, "utf8");
+const { gen: GEN, map: LINE_MAP } = prepare(TARGET_PATH, TARGET_URL, RAW);
+// The file whose lines are reported: the target's, or (a caller of an edited function) the edited function's file.
+const GATE_PATH = spec.gate_file ? `${ROOT}/${spec.gate_file}` : TARGET_PATH;
+const GATE_URL = pathToFileURL(GATE_PATH).href;
+const GATE = GATE_PATH === TARGET_PATH ? { gen: GEN, map: LINE_MAP }
+  : (() => { try { return prepare(GATE_PATH, GATE_URL, readFileSync(GATE_PATH, "utf8")); } catch { return { gen: "", map: null }; } })();
 
 function decodeMap(code) {
   const m = /\/\/# sourceMappingURL=data:application\/json[^,]*base64,([A-Za-z0-9+/=]+)\s*$/.exec(code);
@@ -78,9 +85,22 @@ function decodeMap(code) {
   return out;
 }
 
+// {"t": "new"} argument tags: classes to resolve before the inputs run (those of the target file are exported by the
+// loader under __lg_c_<name>).
+const NEW_TAGS = [];
+(function walk(x) {
+  if (Array.isArray(x)) x.forEach(walk);
+  else if (x && typeof x === "object") {
+    if (x.t === "new" && typeof x.cls === "string" && typeof x.from === "string") NEW_TAGS.push([x.from, x.cls]);
+    Object.values(x).forEach(walk);
+  }
+})(spec.items.map((it) => [it.args, it.construct]));
+const EXTRA_NAMES = [...new Set(NEW_TAGS.filter(([f]) => f === spec.file).map(([, c]) => c))];
+
 register(new URL("./loader-hooks.mjs", import.meta.url), {
   data: { root: ROOT, targetUrl: TARGET_URL, targetName: OWNER, sourceOverride: spec.source ?? null,
-          transformed: LINE_MAP ? GEN : null },
+          transformed: LINE_MAP ? GEN : null, extraNames: EXTRA_NAMES,
+          gateUrl: GATE_URL !== TARGET_URL ? GATE_URL : null, gateTransformed: GATE_URL !== TARGET_URL && GATE.map ? GATE.gen : null },
 });
 
 // ---------------------------------------------------------------- blocks (only while a compared call runs)
@@ -194,12 +214,13 @@ const post = (method, params = {}) => {
 post("Profiler.enable");
 post("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
 
-const SOURCE = GEN;
+const SOURCE = GATE.gen;
+const GATE_MAP = GATE.map;
 const LINE_STARTS = [0];
 for (let i = 0; i < SOURCE.length; i++) if (SOURCE[i] === "\n") LINE_STARTS.push(i + 1);
 function linesRun() {
   const res = post("Profiler.takePreciseCoverage");
-  const script = res?.result?.find((s) => s.url === TARGET_URL);
+  const script = res?.result?.find((s) => s.url === GATE_URL);
   if (!script) return [];
   const counts = new Int32Array(SOURCE.length + 2).fill(-1);
   const fns = [...script.functions].sort((a, b) => a.ranges[0].startOffset - b.ranges[0].startOffset
@@ -211,9 +232,9 @@ function linesRun() {
     const end = ln + 1 < LINE_STARTS.length ? LINE_STARTS[ln + 1] : SOURCE.length;
     while (i < end && /\s/.test(SOURCE[i])) i++;
     if (!(i < end && counts[i] > 0)) continue;
-    if (!LINE_MAP) { out.push(ln + 1); continue; }
+    if (!GATE_MAP) { out.push(ln + 1); continue; }
     const col = i - LINE_STARTS[ln];
-    const segs = LINE_MAP[ln] || [];
+    const segs = GATE_MAP[ln] || [];
     let orig = null;
     for (const [c, o] of segs) { if (c <= col) orig = o; else break; }
     if (orig === null && segs.length) orig = segs[0][1];
@@ -224,14 +245,29 @@ function linesRun() {
 
 // ---------------------------------------------------------------- the target
 let OWNER_VALUE;
+let TARGET_MOD = {};
 try {
   const mod = await import(TARGET_URL);
+  TARGET_MOD = mod;
   OWNER_VALUE = OWNER === "default" ? (mod.default?.default ?? mod.default) : (mod.__lg_target__ ?? mod.default?.__lg_target__);
   if (OWNER_VALUE === undefined) throw new Error(`${OWNER} was not found in ${spec.file}`);
 } catch (e) {
   for (const it of spec.items) write({ id: it.id, k: "setup_failed", error: `import: ${e?.name}: ${e?.message}` });
   process.exit(0);
 }
+const CLASSES = {};
+for (const [from, cls] of NEW_TAGS) {
+  const key = `${from}::${cls}`;
+  if (key in CLASSES) continue;
+  try {
+    if (from === spec.file) CLASSES[key] = TARGET_MOD[`__lg_c_${cls}`] ?? TARGET_MOD.default?.[`__lg_c_${cls}`];
+    else {
+      const m = await import(pathToFileURL(`${ROOT}/${from}`).href);
+      CLASSES[key] = m[cls] ?? m.default?.[cls] ?? (m.default?.name === cls ? m.default : undefined);
+    }
+  } catch { CLASSES[key] = undefined; }
+}
+
 function resolveTarget(self) {
   if (!METHOD) return { fn: OWNER_VALUE, self: undefined };
   const isStatic = typeof OWNER_VALUE[METHOD] === "function" && !(METHOD in (OWNER_VALUE.prototype ?? {}));
@@ -275,16 +311,16 @@ for (const item of spec.items) {
       ({ args, self } = recordShape(rec));
       out.harness_self = self !== undefined;
     } else {
-      args = decode(item.args ?? []);
       self = undefined;
-      if (item.construct !== undefined && METHOD) {
-        CALLING = true; // building the receiver runs project code: the same blocks apply
-        try { self = new OWNER_VALUE(...decode(item.construct)); } finally { CALLING = false; }
-        if (BLOCKS.length) throw Object.assign(new Error(`building the receiver needs ${BLOCKS[0]}`), { name: "Blocked" });
-      }
+      CALLING = true; // building arguments and the receiver runs project code: the same blocks apply
+      try {
+        args = decode(item.args ?? [], CLASSES);
+        if (item.construct !== undefined && METHOD) self = new OWNER_VALUE(...decode(item.construct, CLASSES));
+      } finally { CALLING = false; }
+      if (BLOCKS.length) throw Object.assign(new Error(`building the inputs needs ${BLOCKS[0]}`), { name: "Blocked" });
     }
   } catch (e) {
-    write({ ...out, k: "setup_failed", error: `${item.harness ? "harness" : "receiver"}: ${e?.name}: ${e?.message}` });
+    write({ ...out, k: "setup_failed", error: `${item.harness ? "harness" : "inputs"}: ${e?.name}: ${e?.message}` });
     continue;
   }
   const { fn, self: receiver } = resolveTarget(self);

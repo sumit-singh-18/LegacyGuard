@@ -9,7 +9,8 @@
 //   transformed by the runner, which maps coverage back through the source map. Other TS files (harnesses, project modules) are transformed with Node's own
 //   stripTypeScriptTypes(mode "transform"); their line numbers are not used.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, resolve as resolvePath } from "node:path";
 import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -17,6 +18,9 @@ let ROOT = null;
 let TARGET_URL = null;
 let TARGET_NAME = null;
 let SOURCE_OVERRIDE = null; // a planted-bug copy of the target file's text (mutants run in OLD only)
+let EXTRA = []; // class names of the target file used as arguments ({"t": "new"} tags), exported as __lg_c_<name>
+let GATE_URL = null; // a caller's run: the edited function's file, loaded so its line offsets match the runner's
+let GATE_TRANSFORMED = null;
 let TRANSFORMED = null; // the target already transformed to JS by the runner (TS that strip mode refuses)
 const EXTS = ["", ".ts", ".mts", ".js", ".mjs", ".cts", ".cjs", "/index.ts", "/index.js"];
 
@@ -26,6 +30,9 @@ export async function initialize(data) {
   TARGET_NAME = data.targetName;
   SOURCE_OVERRIDE = data.sourceOverride ?? null;
   TRANSFORMED = data.transformed ?? null;
+  GATE_URL = data.gateUrl ?? null;
+  GATE_TRANSFORMED = data.gateTransformed ?? null;
+  EXTRA = (data.extraNames ?? []).filter((n) => /^[A-Za-z_$][\w$]*$/.test(n));
 }
 
 export async function resolve(specifier, context, next) {
@@ -34,6 +41,19 @@ export async function resolve(specifier, context, next) {
     for (const ext of EXTS) {
       const p = `${ROOT}/${rel}${ext}`;
       if (existsSync(p) && !p.endsWith("/")) return { url: pathToFileURL(p).href, shortCircuit: true };
+    }
+  }
+  // TypeScript projects import siblings without an extension ("./rate") or with the ".js" spelling of a ".ts" file;
+  // inside the tree, try what the TypeScript compiler would.
+  if ((specifier.startsWith("./") || specifier.startsWith("../")) && ROOT && context.parentURL?.startsWith("file:")) {
+    const parent = fileURLToPath(context.parentURL);
+    if (parent.startsWith(ROOT + "/") && !parent.includes("/node_modules/")) {
+      const base = resolvePath(dirname(parent), specifier);
+      const stem = base.replace(/\.(js|mjs|cjs|jsx)$/, "");
+      const tries = [base, ...EXTS.filter(Boolean).map((e) => stem + e), ...EXTS.filter(Boolean).map((e) => base + e)];
+      for (const p of tries) {
+        if (p.startsWith(ROOT + "/") && existsSync(p) && statSync(p).isFile()) return { url: pathToFileURL(p).href, shortCircuit: true };
+      }
     }
   }
   return next(specifier, context);
@@ -66,6 +86,11 @@ export async function load(url, context, next) {
     const path = fileURLToPath(url);
     if (!isTs(path)) return next(url, context);
     const raw = readFileSync(path, "utf8");
+    if (url === GATE_URL) {
+      const cjsGate = isCommonJs(path, raw);
+      if (GATE_TRANSFORMED !== null) return { format: cjsGate ? "commonjs" : "module", source: GATE_TRANSFORMED, shortCircuit: true };
+      return { format: cjsGate ? "commonjs-typescript" : "module-typescript", source: raw, shortCircuit: true };
+    }
     const code = stripTypeScriptTypes(raw, { mode: "transform", sourceUrl: url });
     return { format: isCommonJs(path, raw) ? "commonjs" : "module", source: code, shortCircuit: true };
   }
@@ -75,6 +100,9 @@ export async function load(url, context, next) {
   const cjs = isCommonJs(path, raw);
   let source = TRANSFORMED ?? raw;
   if (TARGET_NAME !== "default") source += cjs ? `\n;module.exports.__lg_target__ = ${TARGET_NAME};\n` : `\n;export { ${TARGET_NAME} as __lg_target__ };\n`;
+  for (const n of EXTRA) {
+    source += cjs ? `\n;module.exports.__lg_c_${n} = ${n};\n` : `\n;export { ${n} as __lg_c_${n} };\n`;
+  }
   const asTs = ts && TRANSFORMED === null;
   const format = cjs ? (asTs ? "commonjs-typescript" : "commonjs") : (asTs ? "module-typescript" : "module");
   return { format, source, shortCircuit: true };

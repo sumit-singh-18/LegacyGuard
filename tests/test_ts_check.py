@@ -169,3 +169,90 @@ def test_harness_request_submit_and_use_for_a_ts_target(tmp_path, make_cfg, monk
     with pytest.raises(_common.Wake) as woke:
         post_edit.handle(event)
     assert "quote(" in str(woke.value) and "[harness" in str(woke.value)
+
+
+RATES = '''export class Rate {
+  constructor(public pct: number) {}
+}
+'''
+APPLY = '''import { Rate } from "./rate";
+
+export class Cart {
+  constructor(public total: number) {}
+}
+
+export function apply(cart: Cart, rate: Rate): number {
+  if (rate.pct > 10) {
+    return cart.total - 10;
+  }
+  return cart.total;
+}
+'''
+
+
+def test_class_typed_parameters_are_built_through_constructors(tmp_path, make_cfg, monkeypatch):
+    _common, post_edit, event, cfg = None, None, None, None
+    sys.path.insert(0, str(PLUGIN / "scripts"))
+    try:
+        import _common
+        import post_edit
+    finally:
+        sys.path.remove(str(PLUGIN / "scripts"))
+    new = APPLY.replace("cart.total - 10", "cart.total - 11")
+    root = write_tree(tmp_path / "p", {"src/apply.ts": new, "src/rate.ts": RATES})
+    cfg = make_cfg(root, behavioral_diff={"mutants": 0})
+    write_tree(cfg.state_dir / "baseline", {"src/apply.ts": APPLY, "src/rate.ts": RATES})
+    with ledger.locked(cfg.state_dir) as data:
+        data["baseline_ok"] = True
+    monkeypatch.setattr(post_edit, "load_guard", lambda event, fp=None: (str(root), cfg))
+    event = {"tool_input": {"file_path": str(root / "src/apply.ts")}, "cwd": str(root)}
+    with pytest.raises(_common.Wake) as woke:
+        post_edit.handle(event)
+    text = str(woke.value)
+    assert "apply(" in text and "Cart" in text and "Rate" in text
+
+
+FEE = '''export class Plan {
+  constructor(public name: string) {}
+}
+
+export function fee(days: number): number {
+  if (days > 5) {
+    return 1;
+  }
+  return 0;
+}
+
+export function feeTwice(days: number): number {
+  return fee(days) + fee(days);
+}
+'''
+BILL = '''import { fee as f } from "./fee";
+
+export function bill(days: number): number {
+  return f(days) * 10;
+}
+
+export function unrelated(days: number): number {
+  return days;
+}
+'''
+
+
+def test_callers_of_an_edited_function_are_found_and_judged_on_its_lines(tmp_path, make_cfg):
+    from guardlib import engine
+    from runner import diff as differ, node_diff
+    new = FEE.replace("return 1;", "return 2;")
+    root = write_tree(tmp_path / "p", {"src/fee.ts": new, "src/bill.ts": BILL})
+    cfg = make_cfg(root, behavioral_diff={"mutants": 0})
+    write_tree(cfg.state_dir / "baseline", {"src/fee.ts": FEE, "src/bill.ts": BILL})
+    targets = engine.targets_for(cfg, "src/fee.ts", {})
+    assert [(t.file, t.qualname, t.via) for t in targets] == [
+        ("src/fee.ts", "fee", ""), ("src/fee.ts", "feeTwice", "calls fee"), ("src/bill.ts", "bill", "calls fee")]
+    results = {r.qualname: r for r in node_diff.run_targets(cfg, str(cfg.state_dir / "baseline"), str(root), targets)}
+    bill = results["bill"]
+    assert bill.status == differ.DIFFERENT
+    assert any(d["call"] == "bill(10)" and d["before"].endswith("10") and d["after"].endswith("20")
+               for d in bill.differences), bill.differences
+    assert bill.statements_reached == 2 and not bill.unreached_note  # fee's line 7, in fee.ts (a transformed file)
+    assert results["feeTwice"].status == differ.DIFFERENT

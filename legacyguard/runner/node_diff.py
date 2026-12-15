@@ -69,14 +69,15 @@ MAX_RESTARTS = 3
 
 
 def run_tree(root: str, file: str, qualname: str, items: list[dict], *, sandbox: str = "auto",
-             item_timeout_s: float = ITEM_TIMEOUT_S, binary: str | None = None, source: str | None = None) -> list[dict]:
+             item_timeout_s: float = ITEM_TIMEOUT_S, binary: str | None = None, source: str | None = None,
+             gate_file: str | None = None) -> list[dict]:
     """Runner processes on one tree. A process killed on a timeout or crashed marks its first missing input
     "timeout"/"crash"; a fresh process then runs the rest (at most MAX_RESTARTS times), else they are "not_run"."""
     out: list[dict] = []
     rest = list(items)
     for attempt in range(MAX_RESTARTS + 1):
         got = _run_once(root, file, qualname, rest, sandbox=sandbox, item_timeout_s=item_timeout_s, binary=binary,
-                        source=source)
+                        source=source, gate_file=gate_file)
         cut = next((i for i, o in enumerate(got) if o.get("k") == "not_run"), len(got))
         out += got[:cut]
         rest = rest[cut:]
@@ -86,7 +87,7 @@ def run_tree(root: str, file: str, qualname: str, items: list[dict], *, sandbox:
 
 
 def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox: str, item_timeout_s: float,
-              binary: str | None, source: str | None = None) -> list[dict]:
+              binary: str | None, source: str | None = None, gate_file: str | None = None) -> list[dict]:
     binary = binary or node()
     if not binary:
         return [{"id": it["id"], "k": "setup_failed", "error": "node not installed"} for it in items]
@@ -96,7 +97,8 @@ def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox
         spec = Path(work) / "spec.json"
         spec.write_text(json.dumps({"root": os.path.realpath(root), "file": file, "qualname": qualname, "out": str(out),
                                     "timeout_ms": int(item_timeout_s * 1000), "items": items,
-                                    **({"source": source} if source is not None else {})}))
+                                    **({"source": source} if source is not None else {}),
+                                    **({"gate_file": gate_file} if gate_file and gate_file != file else {})}))
         cmd = _sandboxed([binary, "--no-warnings", str(RUNNER), str(spec)], binary, [work], [root], sandbox)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("NODE_", "npm_"))}
         env.update({"TZ": "UTC", "LANG": "C", "LC_ALL": "C"})
@@ -180,17 +182,18 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
             diffs.append({"input": it, "old": comparable(a), "new": comparable(n), "recipe": n.get("recipe"),
                           "args_canon": a.get("args_canon")})
         compared.append((a, n))
+    reached_old = sorted({ln for a, _ in compared for ln in a.get("lines", [])} & set(changed_old))
+    reached_new = sorted({ln for _, n in compared for ln in n.get("lines", [])} & set(changed_new))
+    miss_old = sorted(set(changed_old) - set(reached_old))
+    miss_new = sorted(set(changed_new) - set(reached_new))
     if diffs:
         d = diffs[0]
         it = d["input"]
         what = it.get("args") if "args" in it else f"harness seed {it.get('seed')}"
         return NodeResult("different", f"{qualname}({json.dumps(what)[1:-1] if isinstance(what, list) else what}): "
                           f"old {_show(d['old'])}, new {_show(d['new'])}", d, len(compared), noisy=noisy, blocked=blocked,
-                          differences=diffs)
-    reached_old = sorted({ln for a, _ in compared for ln in a.get("lines", [])} & set(changed_old))
-    reached_new = sorted({ln for _, n in compared for ln in n.get("lines", [])} & set(changed_new))
-    miss_old = sorted(set(changed_old) - set(reached_old))
-    miss_new = sorted(set(changed_new) - set(reached_new))
+                          differences=diffs, reached_old=reached_old, reached_new=reached_new,
+                          unreached={"old": miss_old, "new": miss_new})
     res = NodeResult("untested", compared=len(compared), reached_old=reached_old, reached_new=reached_new,
                      unreached={"old": miss_old, "new": miss_new}, noisy=noisy, blocked=blocked)
     if not compared:
@@ -213,10 +216,13 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
 
 
 def check(old_root: str, new_root: str, file: str, qualname: str, items: list[dict], changed_old: list[int],
-          changed_new: list[int], *, sandbox: str = "auto", item_timeout_s: float = ITEM_TIMEOUT_S) -> NodeResult:
-    """OLD-A, OLD-B and NEW in parallel, then compare."""
+          changed_new: list[int], *, sandbox: str = "auto", item_timeout_s: float = ITEM_TIMEOUT_S,
+          gate_file: str | None = None) -> NodeResult:
+    """OLD-A, OLD-B and NEW in parallel, then compare. `gate_file`: the file the changed lines are in, when it is not
+    the target's (a caller of an edited function)."""
     with ThreadPoolExecutor(3) as pool:
-        futs = [pool.submit(run_tree, root, file, qualname, items, sandbox=sandbox, item_timeout_s=item_timeout_s)
+        futs = [pool.submit(run_tree, root, file, qualname, items, sandbox=sandbox, item_timeout_s=item_timeout_s,
+                            gate_file=gate_file)
                 for root in (old_root, old_root, new_root)]
         old_a, old_b, new = (f.result() for f in futs)
     res = compare(old_a, old_b, new, items, changed_old, changed_new, qualname)
@@ -433,14 +439,31 @@ def _outcome_text(o: dict) -> str:
     return out
 
 
+def input_text(a, depth: int = 0) -> str:
+    """An input as built by runner.ts_inputs (plain JSON plus "undefined" and "new" tags) written as JS."""
+    if depth > 4:
+        return "..."
+    if isinstance(a, dict):
+        if a.get("t") == "undefined":
+            return "undefined"
+        if a.get("t") == "new":
+            return f"new {a.get('cls')}({', '.join(input_text(x, depth + 1) for x in a.get('args') or [])})"
+        if a.get("t") in ("bigint", "float", "js_date", "v"):
+            return js_display(a)
+        return "{" + ", ".join(f"{json.dumps(k)}: {input_text(v, depth + 1)}" for k, v in a.items()) + "}"
+    if isinstance(a, list):
+        return "[" + ", ".join(input_text(x, depth + 1) for x in a) + "]"
+    return json.dumps(a)
+
+
 def call_text(t, item: dict, args_canon=None) -> str:
     name = t.qualname.rsplit(".", 1)[-1]
     if item.get("harness"):
         return f"{name}(...{js_display(args_canon) if args_canon else '?'}) [harness, seed {item.get('seed')}]"
-    args = ", ".join(js_display(a) if isinstance(a, dict) and "t" in a else json.dumps(a) for a in item.get("args") or [])
+    args = ", ".join(input_text(a) for a in item.get("args") or [])
     recv = ""
     if "construct" in item:
-        recv = f"new {t.qualname.split('.')[0]}({', '.join(json.dumps(a) for a in item['construct'])})."
+        recv = f"new {t.qualname.split('.')[0]}({', '.join(input_text(a) for a in item['construct'])})."
     return f"{recv}{name}({args})"
 
 
@@ -478,9 +501,12 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
         if not items:
             r.reason = r.reason or differ.NO_INPUTS_REASON
             continue
-        old_lines = [ln for a, b in t.old_gate for ln in range(a, b + 1)]
-        new_lines = [ln for a, b in t.new_gate for ln in range(a, b + 1)]
-        res = check(baseline_root, work_root, t.file, t.qualname, items, old_lines, new_lines, sandbox=sandbox)
+        # A caller (t.via) is judged on the edited function's changed lines, in that function's file.
+        og, ng = (t.callee_old_gate, t.callee_new_gate) if t.via else (t.old_gate, t.new_gate)
+        old_lines = [ln for a, b in og for ln in range(a, b + 1)]
+        new_lines = [ln for a, b in ng for ln in range(a, b + 1)]
+        res = check(baseline_root, work_root, t.file, t.qualname, items, old_lines, new_lines, sandbox=sandbox,
+                    gate_file=t.callee_file if t.via else None)
         r.inputs_tried = len(items)
         r.inputs_compared = res.compared
         r.dropped_nondeterministic = res.noisy
@@ -498,6 +524,10 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
                                       "state": (d["old"].get("state") != d["new"].get("state")), "args": [],
                                       "has_self": "construct" in it,
                                       **({"recipe": d["recipe"]} if d.get("recipe") else {})})
+            if t.via and r.statements_total and not r.statements_reached:
+                r.unreached_note = (f"The inputs never ran the changed statements of {differ.callee_names(t.callees)} "
+                                    f"(reached 0 of {r.statements_total}), so this difference may come from elsewhere: an "
+                                    "earlier edit this session, another function, or non-determinism")
             continue
         if res.status == "broken":
             r.status, r.reason = differ.BROKEN, res.reason
@@ -505,7 +535,7 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
         r.reason = res.reason
         if res.status == "untested":
             missed = [[ln, ln] for ln in res.unreached.get("old", [])]
-            if missed and t.source:
+            if missed and t.source and not t.via:
                 try:
                     chains = lang.for_path(t.file).guard_chain(t.source, t.source_start, missed)
                     r.unreached_ranges = missed
@@ -518,7 +548,7 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
                 r.reason = differ.BLOCK_REASON.get(kind, res.reason)
             continue
         r.status = differ.DONE
-        if k and old_lines:
+        if k and old_lines and not t.via:
             try:
                 src = (Path(baseline_root) / t.file).read_text()
                 plan = lang.for_path(t.file).mutants(t.source, t.source_start, t.old_gate, k, module_source=src)
