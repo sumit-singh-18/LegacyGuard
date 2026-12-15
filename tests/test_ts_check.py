@@ -315,11 +315,19 @@ def test_method_callers_and_callers_of_callers(tmp_path, make_cfg):
         assert r.status == differ.DIFFERENT and r.statements_reached == 2, (r.qualname, r.reason)
 
 
-def test_a_method_name_shared_by_two_classes_is_followed_only_through_this(tmp_path, make_cfg):
+def test_a_method_name_shared_by_two_classes_needs_a_declared_receiver(tmp_path, make_cfg):
     from guardlib import engine
     new = METER.replace("n + 1", "n + 2")
     other = "export class Book { read(n: number): number { return n; } }\n"
-    root = write_tree(tmp_path / "p", {"src/meter.ts": new, "src/use.ts": USE, "src/book.ts": other})
+    use = """import { Meter as M } from "./meter";
+import { Book } from "./book";
+export function made(n: number): number { const m = new M(); return m.read(n); }
+export function given(m: M, n: number): number { return m.read(n); }
+export function book(b: Book, n: number): number { return b.read(n); }
+export function both(m: M, b: Book): number { return b.read(1); }
+export function unknown(x: any): number { return x.read(1); }
+"""
+    root = write_tree(tmp_path / "p", {"src/meter.ts": new, "src/use.ts": use, "src/book.ts": other})
     cfg = make_cfg(root)
-    write_tree(cfg.state_dir / "baseline", {"src/meter.ts": METER, "src/use.ts": USE, "src/book.ts": other})
-    assert [t.qualname for t in engine.targets_for(cfg, "src/meter.ts", {})] == ["Meter.read", "Meter.twice"]
+    write_tree(cfg.state_dir / "baseline", {"src/meter.ts": METER, "src/use.ts": use, "src/book.ts": other})
+    assert [t.qualname for t in engine.targets_for(cfg, "src/meter.ts", {})] == ["Meter.read", "Meter.twice", "made", "given"]

@@ -276,11 +276,31 @@ MAX_CALLERS = 4  # (guess) callers of edited TS functions run per edit
 MAX_HOPS = 2
 
 
+def _local_names(imports: list, file: str, cls: str, same_file: bool) -> set[str]:
+    """The names class `cls` of `file` has in a file with these imports."""
+    out = {cls} if same_file else set()
+    return out | {loc for names, target in imports if target == file for loc, orig in names.items() if orig == cls}
+
+
+def _receiver_is(text: str, method: str, classes: set[str]) -> bool:
+    """Does this function's text call `method` on a value it declares as one of `classes`: `new C(...).m()`, or `x.m()`
+    with `x: C` (a parameter or variable) or `x = new C(...)`? Only what the function itself says is read."""
+    m = re.escape(method)
+    for c in map(re.escape, classes):
+        if re.search(rf"\bnew\s+{c}\s*\([^()]*\)\s*\)?\s*\.\s*{m}\s*\(", text):
+            return True
+        for v in re.findall(rf"(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?:\??\s*:\s*{c}\s*(?=[,)=;|\n])|=\s*new\s+{c}\s*\()", text):
+            if re.search(rf"(?<![\w$.]){re.escape(v)}\s*[?!]?\s*\.\s*{m}\s*\(", text):
+                return True
+    return False
+
+
 def callers(work_root: str, base_root: str, rel: str, edited: list, limit: int = MAX_CALLERS) -> list:
     """M5: unchanged top-level functions and class methods that call an edited function or method, then their callers
     (MAX_HOPS), nearest first, as runner.diff.Target with via/callee fields (the gate is always the edited function's).
     A function is followed in its own file and in files importing it by a relative path. A method `C.m` is followed as
-    `this.m()` in C, and as `x.m()` in files that declare or import C when no other scanned class has an `m`."""
+    `this.m()` in C, and as `x.m()` in files that declare or import C: any `x` when no other scanned class has an `m`,
+    else only an `x` the caller itself declares as a C."""
     from runner.diff import Target
     if limit <= 0:
         return []
@@ -364,8 +384,9 @@ def callers(work_root: str, base_root: str, rel: str, edited: list, limit: int =
                     if not re.search(pattern, sym.node_text):
                         continue
                     if cls and not unique and not (f == file and q.startswith(cls + ".")
-                                                   and re.search(rf"\bthis\s*\.\s*{re.escape(name)}\s*\(", sym.node_text)):
-                        continue  # some other class's method of the same name
+                                                   and re.search(rf"\bthis\s*\.\s*{re.escape(name)}\s*\(", sym.node_text)) \
+                            and not _receiver_is(sym.node_text, name, _local_names(info(f)[4], file, cls, f == file)):
+                        continue  # maybe some other class's method of the same name
                     if not T.same_code(before, texts[f], old, sym, T.dialect_for(f)):
                         continue  # edited itself
                     via = f"calls {qualname}" + (f", which {path}" if path else "")
