@@ -1039,7 +1039,7 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   process after a timeout; noise, blocks, set-up failures left out; different/verified/untested/broken with the line
   gate), `run_targets` (called by `diff.run` for TS/JS targets; fills ordinary `Result`s), `validate_harness`,
   `mutant_score`. Hooks: `engine.is_guarded_source`/`_node_source`, `targets_for` (own targets only for TS/JS);
-  `post_edit` skips drift, app spec and affected tests for non-Python edits. Harnesses: `harness.paths` -> `harnesses/ts/`,
+  `post_edit` skips drift and app spec for non-Python edits. Harnesses: `harness.paths` -> `harnesses/ts/`,
   `validate_node`, TS template.
 - **Class parameters and callers (2026-12-14):** a parameter typed with a project class (same file or relative
   import) is built as `new Class(...)` (`{"t": "new"}` input tag, built by the runner under the blocks); unchanged
@@ -1049,10 +1049,13 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   from the target's file and its relative imports (`project_types`, at most 20 files); types with methods, function types
   and unknown names need a harness. `ts_inputs.callers` goes 2 hops and follows edited methods (`this.m()`, or `x.m()`
   where the class is imported and no other scanned class has an `m`).
-- Limits: JSX/TSX not run; no routes or Tier 1 tests for TS; callers through relative imports only (no path aliases), by name without receiver types; gates are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
+- **Aliases, own tests, re-checks:** `runner/ts_config.py` reads tsconfig `paths`/`baseUrl` (the loader gets the table in
+  its data). `runner/node_tests.py` runs the project's `node:test` files that import the edited file (at most 8; failed
+  twice = regression; no vitest/jest). `engine._ts_rechecks` re-runs open TS differences so a revert clears them.
+- Limits: JSX/TSX not run; no routes, vitest or jest for TS; callers by name without receiver types; gates are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
   (older: untested with a reason); no real TS project run yet (D7 a follow-up); Linux bubblewrap with Node first in CI.
 - Tests: `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (6), `tests/test_node_diff.py` (14),
-  `tests/test_ts_adapter.py` (9), `tests/test_ts_check.py` (12); Node tests skip without Node's type stripping. CI sets
+  `tests/test_ts_adapter.py` (9), `tests/test_ts_check.py` (12), `tests/test_ts_project.py` (6); Node tests skip without Node's type stripping. CI sets
   up Node 24.
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph

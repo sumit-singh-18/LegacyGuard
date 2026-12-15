@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from runner import os_sandbox
+from runner import os_sandbox, ts_config
 
 RUNNER = Path(__file__).resolve().parents[1] / "runners" / "node" / "runner.mjs"
 ITEM_TIMEOUT_S = 5.0  # per input, as the Python worker
@@ -97,6 +97,7 @@ def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox
         spec = Path(work) / "spec.json"
         spec.write_text(json.dumps({"root": os.path.realpath(root), "file": file, "qualname": qualname, "out": str(out),
                                     "timeout_ms": int(item_timeout_s * 1000), "items": items,
+                                    "aliases": ts_config.aliases(os.path.realpath(root)),
                                     **({"source": source} if source is not None else {}),
                                     **({"gate_file": gate_file} if gate_file and gate_file != file else {})}))
         cmd = _sandboxed([binary, "--no-warnings", str(RUNNER), str(spec)], binary, [work], [root], sandbox)
@@ -483,6 +484,7 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
     out = []
     for t in targets[: differ.MAX_FUNCTIONS]:
         r = differ.Result(t.file, t.qualname, differ.UNTESTED, t.code_hash)
+        r.via, r.via_file, r.callees = t.via, t.via_file, list(t.callees)
         out.append(r)
         if not node():
             r.reason = "Node.js is not installed, so TypeScript/JavaScript code cannot be run"

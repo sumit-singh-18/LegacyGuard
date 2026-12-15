@@ -770,6 +770,37 @@ def removed_route_targets(cfg, rel: str, before: str | None, after: str | None, 
             conn.close()
 
 
+def _ts_rechecks(cfg, rel: str, data: dict, own: list, before: str | None, after: str | None) -> list:
+    """TS/JS functions with an open difference from this file that the edit no longer targets: run again, so that a
+    revert clears the finding (the Python rule in targets_for)."""
+    have = {(t.file, t.qualname) for t in own}
+    out = []
+    for f in data.get("findings") or []:
+        if f["kind"] != "behavior_difference" or f["state"] != "open" or (f["file"], f["item"]) in have:
+            continue
+        if not ((f["file"] == rel and not f.get("via")) or f.get("via_file") == rel):
+            continue
+        adapter = lang.for_path(f["file"])
+        old_text = before if f["file"] == rel else baseline.read_baseline(cfg, f["file"])
+        new_text = after if f["file"] == rel else virtual.read_current(str(Path(cfg.root) / f["file"]))
+        if adapter is None or old_text is None or new_text is None:
+            continue
+        old = {s.qualname: s for s in adapter.symbols(old_text)[0]}.get(f["item"])
+        new = {s.qualname: s for s in adapter.symbols(new_text)[0]}.get(f["item"])
+        if old is None or new is None or new.kind not in ("function", "method"):
+            continue
+        gate = differ.caller_gate([t for t in own if t.file == rel and not t.via
+                                   and t.qualname in (f.get("callees") or [])]) if f.get("via") else {}
+        if f.get("via") and not gate.get("callee_file"):
+            gate["callee_file"] = rel
+        out.append(differ.Target(f["file"], f["item"], new.kind, old.params, symbols.sha(new.node_text + "|recheck"),
+                                 source=old.node_text, source_start=old.line_start, new_source=new.node_text,
+                                 new_source_start=new.line_start, via=f.get("via") or "",
+                                 via_file=rel if f.get("via") else "", **gate))
+        have.add((f["file"], f["item"]))
+    return out
+
+
 def targets_for(cfg, rel: str, data: dict, skipped: list | None = None) -> list[differ.Target]:
     """Changed functions, the functions that call them, and functions with an open difference.
 
@@ -793,7 +824,7 @@ def targets_for(cfg, rel: str, data: dict, skipped: list | None = None) -> list[
                                          min(room, ts_inputs.MAX_CALLERS))
             except Exception:  # noqa: BLE001 - fail open: the edited functions alone
                 pass
-        return own
+        return (_ts_rechecks(cfg, rel, data, own, before, after) + own)[: differ.MAX_FUNCTIONS]
     own = list(targets)
     room = differ.MAX_FUNCTIONS - len(targets)
     extra: list[dict] = []
@@ -1055,18 +1086,29 @@ def affected_tests(cfg, rel: str, targets: list[differ.Target], code_hash: str |
     from indexer import db
     from runner import affected_tests as at
     s = at.settings(cfg)
-    if not s["enabled"] or not targets or not db.exists(cfg.root):
+    node_side = rel.endswith(NODE_EXTS)  # M5: node:test files, picked by their imports (no coverage map needed)
+    if not s["enabled"] or not targets or not (node_side or db.exists(cfg.root)):
         return []
-    conn = db.connect(cfg.root)
-    try:
-        nodeids = at.select(conn, cfg.root, [(t.file, t.qualname) for t in targets], int(s["max_tests"]))
-    finally:
-        conn.close()
-    if not nodeids:
+    if node_side:
+        from runner import node_tests
+        picked = node_tests.select(str(cfg.root), rel)
+    else:
+        conn = db.connect(cfg.root)
+        try:
+            picked = at.select(conn, cfg.root, [(t.file, t.qualname) for t in targets], int(s["max_tests"]))
+        finally:
+            conn.close()
+    if not picked:
         return []
     with ledger.locked(cfg.state_dir) as data:
         cache = dict(data.get("old_test_results") or {})
-    regressions, cache, new = at.compare(cfg, str(baseline.baseline_dir(cfg)), cfg.root, nodeids, cache)
+    if node_side:
+        regressions, cache, new = node_tests.compare(cfg, str(baseline.baseline_dir(cfg)), str(cfg.root), picked, cache,
+                                                     float(s["timeout_s"]))
+        nodeids = list(new)
+    else:
+        nodeids = picked
+        regressions, cache, new = at.compare(cfg, str(baseline.baseline_dir(cfg)), cfg.root, nodeids, cache)
     reaches = sorted({t.qualname for t in targets})
     wakes: list[str] = []
     with ledger.locked(cfg.state_dir) as data:
@@ -1086,7 +1128,11 @@ def affected_tests(cfg, rel: str, targets: list[differ.Target], code_hash: str |
                 if old is not f and old["kind"] == "test_regression" and old["item"] == r["nodeid"] and old["state"] == "open":
                     old["state"] = "superseded"
             if is_new and not waived:
-                wakes.append(at.format_wake(r, f["id"], reaches))
+                text = at.format_wake(r, f["id"], reaches)
+                if node_side:  # picked by imports: whether the test runs these functions is not known
+                    text = text.replace(f"The test runs {', '.join(reaches[:4])}, which changed this session.",
+                                        f"The test imports {rel}, where {', '.join(reaches[:4])} changed this session.")
+                wakes.append(text)
         if wakes:
             data["wakeups"] += 1
     return wakes

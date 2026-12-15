@@ -98,7 +98,7 @@ const NEW_TAGS = [];
 const EXTRA_NAMES = [...new Set(NEW_TAGS.filter(([f]) => f === spec.file).map(([, c]) => c))];
 
 register(new URL("./loader-hooks.mjs", import.meta.url), {
-  data: { root: ROOT, targetUrl: TARGET_URL, targetName: OWNER, sourceOverride: spec.source ?? null,
+  data: { root: ROOT, aliases: spec.aliases ?? [], targetUrl: TARGET_URL, targetName: OWNER, sourceOverride: spec.source ?? null,
           transformed: LINE_MAP ? GEN : null, extraNames: EXTRA_NAMES,
           gateUrl: GATE_URL !== TARGET_URL ? GATE_URL : null, gateTransformed: GATE_URL !== TARGET_URL && GATE.map ? GATE.gen : null },
 });

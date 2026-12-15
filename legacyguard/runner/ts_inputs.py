@@ -14,6 +14,7 @@ import subprocess
 from pathlib import Path
 
 from lang import typescript as T
+from runner import ts_config
 
 MAX_FILES = 400          # (guess) files scanned for literal calls
 MAX_LITERAL = 30         # (guess)
@@ -37,7 +38,7 @@ def _files(root: str) -> list[str]:
         names = []
     if not names:
         names = [str(p.relative_to(root)) for p in Path(root).rglob("*") if p.suffix in EXTS
-                 and "node_modules" not in p.parts][:MAX_FILES]
+                 and not {"node_modules", ".legacyguard"} & set(p.relative_to(root).parts)][:MAX_FILES]
     names = [n for n in names if "node_modules/" not in n and not n.endswith(".d.ts")]
     tests = [n for n in names if re.search(r"(^|/)(tests?|__tests__)/|\.(test|spec)\.", n)]
     return (tests + [n for n in names if n not in tests])[:MAX_FILES]
@@ -175,12 +176,25 @@ _NEWS: dict = {}  # literal `new X(...)` calls found, per build()
 _ROOT: list = [""]
 
 
-IMPORT_RE = re.compile(r"""\b(import|export)\s+(type\s+)?([^;"'()]*?)\s*from\s*["'](\.{1,2}(?:/[^"']*)?)["']""")
+IMPORT_RE = re.compile(r"""\b(import|export)\s+(type\s+)?([^;"'()]*?)\s*from\s*["']([^"']+)["']""")
+_ALIASES: dict = {}  # {root: ts_config.aliases(root)}, read again by each build(), callers() and test selection
+
+
+def load_aliases(root: str) -> list[dict]:
+    _ALIASES[root] = ts_config.aliases(root)
+    return _ALIASES[root]
 
 
 def resolve_relative(root: str, rel: str, spec: str) -> str | None:
-    """The file a relative import names, as the TypeScript compiler would find it ("./rate" -> "src/rate.ts")."""
-    base = Path(rel).parent / spec
+    """The project file an import names, as the TypeScript compiler would find it: "./rate" -> "src/rate.ts", or
+    "@/rate" through a tsconfig alias. None for a package."""
+    if spec.startswith("."):
+        return _as_file(root, Path(rel).parent / spec)
+    table = _ALIASES[root] if root in _ALIASES else load_aliases(root)
+    return next((f for f in (_as_file(root, Path(c)) for c in ts_config.candidates(table, rel, spec)) if f), None)
+
+
+def _as_file(root: str, base: Path) -> str | None:
     stem = Path(re.sub(r"\.(js|mjs|cjs|jsx)$", "", base.as_posix()))
     for cand in [base] + [stem.with_name(stem.name + e) for e in (".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs")] + \
             [base / ("index" + e) for e in (".ts", ".js")]:
@@ -191,7 +205,7 @@ def resolve_relative(root: str, rel: str, spec: str) -> str | None:
 
 
 def relative_imports(root: str, rel: str, source: str, types: bool = False):
-    """[({local name: exported name}, file)] for the relative imports of one file; "default" for a default import, "*"
+    """[({local name: exported name}, file)] for the imports of project files in one file; "default" for a default import, "*"
     for a namespace. `types` adds type-only imports and re-exports (`export ... from`)."""
     out = []
     for m in IMPORT_RE.finditer(source):
@@ -270,6 +284,7 @@ def callers(work_root: str, base_root: str, rel: str, edited: list, limit: int =
     from runner.diff import Target
     if limit <= 0:
         return []
+    load_aliases(work_root)
     taken = {(t.file, t.qualname) for t in edited}
     files = [rel] + [f for f in _files(work_root) if f != rel]
     files = [f for f in files if not f.endswith((".tsx", ".jsx"))
@@ -549,6 +564,7 @@ def build(root: str, t, after_source: str | None = None) -> list[dict]:
     CLASSES.clear()
     _NEWS.clear()
     _ROOT[0] = root
+    load_aliases(root)
     types, classes = project_types(root, t.file)
     TYPES.update(types)
     CLASSES.update(classes)
