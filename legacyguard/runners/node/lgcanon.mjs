@@ -84,6 +84,8 @@ export function decode(x, classes = null) {
     if (x.t === "bigint") return BigInt(x.v);
     if (x.t === "float") return { nan: NaN, inf: Infinity, "-inf": -Infinity, "-0.0": -0 }[x.v] ?? Number(x.v);
     if (x.t === "js_date") return new Date(x.v);
+    if (x.t === "js_map") return new Map(x.v.map(([k, v]) => [decode(k, classes), decode(v, classes)]));
+    if (x.t === "js_set") return new Set(x.v.map((v) => decode(v, classes)));
     if (x.t === "v") return x.v;
     const out = {};
     for (const [k, v] of Object.entries(x)) out[k] = decode(v, classes);

@@ -107,7 +107,7 @@ def test_literal_calls_and_grid(tmp_path):
                         {"name": "s", "annotation": "'a' | 'b'", "default": None, "optional": True}], [42], n=10)
     assert len(g) == 10 and any(r[0] == 42 for r in g) and any(r[0] == 43 for r in g)
     assert {r[1] if not isinstance(r[1], dict) else "undef" for r in g} <= {"a", "b", "undef"}
-    assert ts_inputs.grid([{"name": "d", "annotation": "Date", "default": None, "optional": False}], []) == []
+    assert ts_inputs.grid([{"name": "d", "annotation": "Unknown", "default": None, "optional": False}], []) == []
 
 
 def test_interfaces_build_objects():
@@ -115,3 +115,28 @@ def test_interfaces_build_objects():
     ts_inputs.TYPES.update(ts_inputs.object_types("interface Line { price: number; qty?: number }"))
     pool = ts_inputs._pool("Line[]", None, [])
     assert pool[0] == [] and isinstance(pool[1][0], dict) and "price" in pool[1][0]
+
+
+def test_annotations_are_split_outside_brackets():
+    ts_inputs.TYPES.clear()
+    ts_inputs.CLASSES.clear()
+    pool = lambda a: ts_inputs._pool(a, None, [])  # noqa: E731
+    assert "a" in pool("string | number[]") and [0] in pool("string | number[]")
+    assert all(v["t"] == "js_map" for v in pool("Map<string, number | null>"))
+    assert all(v["t"] == "bigint" for v in pool("bigint"))
+    assert pool("(x: number) => string") == [] and pool("Promise<number>") == []
+    ts_inputs.TYPES.update(ts_inputs.object_types(
+        "interface A extends B { x: number }\ninterface C { get(k: string): number }\ntype L = L[];\ntype K = 'p' | 'q';"))
+    assert pool("A") == []  # its base is not known
+    assert pool("C") == []  # a method: nothing to build
+    assert pool("K") == ["p", "q"]
+    pool("L")  # a type that names itself ends
+
+
+def test_relative_imports_read_every_clause(tmp_path):
+    (tmp_path / "x.ts").write_text("export const a = 1;")
+    src = ('import d, { a as b, type T } from "./x";\nimport * as ns from "./x.js";\n'
+           'import type { U } from "./x";\nexport { a } from "./x";\nimport z from "pkg";\n')
+    got = [n for n, _ in ts_inputs.relative_imports(str(tmp_path), "y.ts", src)]
+    assert got == [{"b": "a", "d": "default"}, {"ns": "*"}]
+    assert len(ts_inputs.relative_imports(str(tmp_path), "y.ts", src, types=True)) == 4

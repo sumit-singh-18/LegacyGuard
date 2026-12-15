@@ -23,6 +23,9 @@ EXTS = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
 NUMBERS = [0, 1, -1, 2, 10, 100, 0.5, -3.5, 1000000]
 STRINGS = ["", "a", "abc", " ", "A-1", "hello world", "0", "x/y"]
 NONE = {"t": "undefined"}
+# a plain day, leap day, the end and start of a year, the epoch (the runner's clock starts at 2026-01-01T12:00Z)
+DATES = ["2026-01-15T09:30:00.000Z", "2024-02-29T00:00:00.000Z", "2025-12-31T23:59:59.000Z", "2026-01-01T00:00:00.000Z",
+         "1970-01-01T00:00:00.000Z"]
 
 
 def _files(root: str) -> list[str]:
@@ -129,7 +132,9 @@ def literal_calls(root: str, name: str, constructor: bool = False, limit: int = 
 
 
 def object_types(source: str, dialect: str = "typescript") -> dict:
-    """{name: [(field, annotation, optional)]} for `interface X {...}` and `type X = {...}` in one file."""
+    """{name: [(field, annotation, optional)]} for `interface X {...}` and `type X = {...}` in one file, and
+    {name: "annotation"} for any other alias (`type Kind = "a" | "b"`). A method or call signature is a field with the
+    annotation "=>" (nothing to build); a base interface is the field ("...", its name, False)."""
     out: dict = {}
     try:
         tree = T.parse(source, dialect)
@@ -139,31 +144,38 @@ def object_types(source: str, dialect: str = "typescript") -> dict:
     while stack:
         n = stack.pop()
         stack.extend(n.named_children)
-        body = None
-        if n.type == "interface_declaration":
-            body = n.child_by_field_name("body")
-        elif n.type == "type_alias_declaration":
-            v = n.child_by_field_name("value")
-            body = v if v is not None and v.type == "object_type" else None
-        if body is None or n.child_by_field_name("name") is None:
+        name = n.child_by_field_name("name")
+        if n.type not in ("interface_declaration", "type_alias_declaration") or name is None:
             continue
         fields = []
-        for f in body.named_children:
-            if f.type != "property_signature":
+        if n.type == "interface_declaration":
+            body = n.child_by_field_name("body")
+            for c in n.named_children:
+                if c.type in ("extends_type_clause", "extends_clause"):
+                    fields += [("...", T.text(b), False) for b in c.named_children]
+        else:
+            body = n.child_by_field_name("value")
+            if body is not None and body.type != "object_type":
+                out[T.text(name)] = T.text(body)
                 continue
-            ty = f.child_by_field_name("type")
-            fields.append((T.text(f.child_by_field_name("name")), T.text(ty).lstrip(":").strip() if ty else "",
-                           "?" in T.text(f).split(":")[0]))
-        out[T.text(n.child_by_field_name("name"))] = fields
+        for f in body.named_children if body is not None else []:
+            if f.type == "property_signature":
+                ty = f.child_by_field_name("type")
+                fields.append((T.text(f.child_by_field_name("name")).strip("'\""),
+                               T.text(ty).lstrip(":").strip() if ty else "", "?" in T.text(f).split(":")[0]))
+            elif f.type in ("method_signature", "call_signature", "construct_signature"):
+                fields.append((T.text(f.child_by_field_name("name")) or "()", "=>", "?" in T.text(f).split("(")[0]))
+        out[T.text(name)] = fields
     return out
 
 
-TYPES: dict = {}  # set by build(): the object types of the target's file
-CLASSES: dict = {}  # set by build(): {class name: (file relative to root, receivers [args lists])}
+TYPES: dict = {}  # set by build(): object types and aliases of the target's file and the files it imports
+CLASSES: dict = {}  # set by build(): {class name: (file relative to root, constructor params)}
+_NEWS: dict = {}  # literal `new X(...)` calls found, per build()
 _ROOT: list = [""]
 
 
-IMPORT_RE = re.compile(r"""import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*["'](\.{1,2}/[^"']+)["']""")
+IMPORT_RE = re.compile(r"""\b(import|export)\s+(type\s+)?([^;"'()]*?)\s*from\s*["'](\.{1,2}(?:/[^"']*)?)["']""")
 
 
 def resolve_relative(root: str, rel: str, spec: str) -> str | None:
@@ -178,116 +190,217 @@ def resolve_relative(root: str, rel: str, spec: str) -> str | None:
     return None
 
 
-def relative_imports(root: str, rel: str, source: str):
-    """[([orig, local] or [name], file)] for `import { a, b as c } from "./x"` in one file (type-only names left out)."""
+def relative_imports(root: str, rel: str, source: str, types: bool = False):
+    """[({local name: exported name}, file)] for the relative imports of one file; "default" for a default import, "*"
+    for a namespace. `types` adds type-only imports and re-exports (`export ... from`)."""
     out = []
     for m in IMPORT_RE.finditer(source):
-        if re.match(r"import\s*type\b", m.group(0)):
+        if not types and (m.group(1) == "export" or m.group(2)):
             continue
-        names = [[y.strip() for y in x.strip().split(" as ")] for x in m.group(1).split(",")
-                 if x.strip() and not x.strip().startswith("type ")]
-        target = resolve_relative(root, rel, m.group(2))
-        if target is not None:
-            out.append((names, target))
+        target = resolve_relative(root, rel, m.group(4))
+        if target is None:
+            continue
+        names: dict = {}
+        clause = m.group(3)
+        braces = re.search(r"\{([^}]*)\}", clause)
+        for x in braces.group(1).split(",") if braces else []:
+            x = x.strip()
+            if x.startswith("type "):
+                if not types:
+                    continue
+                x = x[5:].strip()
+            if x:
+                parts = [y.strip() for y in x.split(" as ")]
+                names[parts[-1]] = parts[0]
+        for x in re.sub(r"\{[^}]*\}", "", clause).split(","):
+            x = x.strip()
+            if x.startswith("*"):
+                names[x.split(" as ")[-1].strip()] = "*"
+            elif x:
+                names[x] = "default"
+        out.append((names, target))
     return out
+
+
+MAX_TYPE_FILES = 20  # (guess) files read for the types a target's parameters name
+
+
+def project_types(root: str, rel: str) -> tuple[dict, dict]:
+    """(object types and aliases, {class: (file, constructor params)}) declared in a file and in the files it reaches
+    by relative imports, nearest first; the nearest declaration of a name wins."""
+    types: dict = {}
+    classes: dict = {}
+    queue, seen = [rel], {rel}
+    while queue:
+        f = queue.pop(0)
+        try:
+            src = (Path(root) / f).read_text()
+            syms = T.extract(src, T.dialect_for(f))[0]
+        except Exception:  # noqa: BLE001 - an unreadable file declares nothing
+            continue
+        for name, v in object_types(src, T.dialect_for(f)).items():
+            types.setdefault(name, v)
+        for sym in syms:
+            if sym.kind != "class" or "." in sym.qualname or re.search(rf"\babstract\s+class\s+{re.escape(sym.qualname)}\b", src):
+                continue
+            if f != rel and not re.search(rf"\bexport\s+(default\s+)?class\s+{re.escape(sym.qualname)}\b", src):
+                continue  # the runner could not import it
+            ctor = next((x for x in syms if x.qualname == f"{sym.qualname}.constructor"), None)
+            classes.setdefault(sym.qualname, (f, ctor.params if ctor else []))
+        for names, target in relative_imports(root, f, src, types=True):
+            if f == rel:
+                for local, orig in names.items():
+                    if local != orig and orig not in ("*", "default"):
+                        types.setdefault(local, orig)
+            if target not in seen and len(seen) < MAX_TYPE_FILES:
+                seen.add(target)
+                queue.append(target)
+    return types, classes
 
 
 MAX_CALLERS = 4  # (guess) callers of edited TS functions run per edit
+MAX_HOPS = 2
 
 
 def callers(work_root: str, base_root: str, rel: str, edited: list, limit: int = MAX_CALLERS) -> list:
-    """M5: unchanged top-level functions and class methods that call an edited top-level function by name, in its own
-    file or in files that import it by a relative path; same file first. runner.diff.Target with via/callee fields."""
+    """M5: unchanged top-level functions and class methods that call an edited function or method, then their callers
+    (MAX_HOPS), nearest first, as runner.diff.Target with via/callee fields (the gate is always the edited function's).
+    A function is followed in its own file and in files importing it by a relative path. A method `C.m` is followed as
+    `this.m()` in C, and as `x.m()` in files that declare or import C when no other scanned class has an `m`."""
     from runner.diff import Target
-    by_name = {t.qualname: t for t in edited if t.kind == "function" and "." not in t.qualname}
-    if not by_name or limit <= 0:
+    if limit <= 0:
         return []
     taken = {(t.file, t.qualname) for t in edited}
     files = [rel] + [f for f in _files(work_root) if f != rel]
-    out = []
+    files = [f for f in files if not f.endswith((".tsx", ".jsx"))
+             and not re.search(r"(^|/)(tests?|__tests__|__mocks__|node_modules)/|\.(test|spec)\.", f)]
+    texts: dict = {}
     for f in files:
-        if len(out) >= limit:
-            break
-        if f.endswith((".tsx", ".jsx")) or re.search(r"(^|/)(tests?|__tests__|__mocks__|node_modules)/|\.(test|spec)\.", f):
-            continue
         try:
-            after = (Path(work_root) / f).read_text()
-            before = (Path(base_root) / f).read_text()
+            texts[f] = (Path(work_root) / f).read_text()
         except (OSError, UnicodeDecodeError):
-            continue
-        if f == rel:
-            local = {n: n for n in by_name}
-        else:
-            if not any(n in after for n in by_name):
-                continue
-            local = {}
-            for names, target in relative_imports(work_root, f, after):
-                if target != rel:
+            pass
+    parsed: dict = {}
+
+    def info(f):
+        if f not in parsed:
+            dialect = T.dialect_for(f)
+            try:
+                before = (Path(base_root) / f).read_text()
+                syms, calls = T.extract(texts[f], dialect)
+                parsed[f] = (before, {x.qualname: x for x in syms}, calls,
+                             {x.qualname: x for x in T.extract(before, dialect)[0]},
+                             relative_imports(work_root, f, texts[f], types=True))
+            except Exception:  # noqa: BLE001 - new or unreadable file: no callers in it
+                parsed[f] = None
+        return parsed[f]
+
+    def calls_of(f, file, qualname):
+        """Names under which file `f` calls `file::qualname`, and the pattern a caller's text must hold."""
+        _, syms, _, _, imports = info(f)
+        cls, _, name = qualname.rpartition(".")
+        if cls:
+            if f == file or any(target == file and cls in names.values() for names, target in imports):
+                return {name}, rf"\.\s*{re.escape(name)}\s*\("
+            return set(), ""
+        if f == file:
+            return {name}, rf"(?<![\w$.]){re.escape(name)}\s*[(<]"
+        local = set()
+        pats = []
+        for names, target in imports:
+            for loc, orig in names.items() if target == file else []:
+                if orig == "*":
+                    local.add(name)
+                    pats.append(rf"(?<![\w$.]){re.escape(loc)}\s*\.\s*{re.escape(name)}\s*[(<]")
+                elif orig == name:
+                    local.add(loc)
+                    pats.append(rf"(?<![\w$.]){re.escape(loc)}\s*[(<]")
+        return local, "|".join(pats)
+
+    out: list = []
+    frontier = [(t.file, t.qualname, t, "") for t in edited if t.kind in ("function", "method")]
+    for _hop in range(MAX_HOPS):
+        found = []
+        for file, qualname, origin, path in frontier:
+            cls, _, name = qualname.rpartition(".")
+            near = [file] + [f for f in files if f != file]
+            unique = True
+            if cls:
+                owners = {(f, q) for f in near if f in texts and name in texts[f] and info(f)
+                          for q, x in info(f)[1].items() if x.kind == "method" and q.rpartition(".")[2] == name}
+                unique = len(owners) <= 1
+            for f in near:
+                # an importing file names the function, its class, or (default import) only its module
+                if f not in texts or (f != file and name != "default" and name not in texts[f]) or info(f) is None:
                     continue
-                for parts in names:
-                    if parts[0] in by_name:
-                        local[parts[-1]] = parts[0]
-            if not local:
-                continue
-        dialect = T.dialect_for(f)
-        try:
-            a_syms, a_calls = T.extract(after, dialect)
-            b_syms = {x.qualname: x for x in T.extract(before, dialect)[0]}
-        except Exception:  # noqa: BLE001
-            continue
-        a_by = {x.qualname: x for x in a_syms}
-        seen = []
-        for c in a_calls:
-            if c.caller is None or c.called_name not in local:
-                continue
-            parts = c.caller.split(".")
-            q = parts[0] if a_by.get(parts[0]) is not None and a_by[parts[0]].kind == "function" else ".".join(parts[:2])
-            sym = a_by.get(q)
-            if sym is None or not T.targetable(q, sym.kind, a_by) or (f, q) in taken or q in [x for x, _ in seen]:
-                continue
-            old = b_syms.get(q)
-            if old is None or not T.same_code(before, after, old, sym, dialect):
-                continue  # new or edited itself: not a caller target
-            seen.append((q, local[c.called_name]))
-        for q, callee in seen:
-            if len(out) >= limit:
-                break
-            t, sym, old = by_name[callee], a_by[q], b_syms[q]
-            out.append(Target(f, q, sym.kind, old.params, T.sha(sym.node_text + "|" + t.code_hash),
-                              source=old.node_text, source_start=old.line_start, new_source=sym.node_text,
-                              new_source_start=sym.line_start, via=f"calls {callee}", via_file=rel, callees=[callee],
-                              callee_file=rel, callee_old_gate=t.old_gate, callee_new_gate=t.new_gate))
-            taken.add((f, q))
+                local, pattern = calls_of(f, file, qualname)
+                if not local:
+                    continue
+                before, syms, calls, old_syms, _ = info(f)
+                for c in calls:
+                    if c.caller is None or c.called_name not in local:
+                        continue
+                    parts = c.caller.split(".")
+                    top = syms.get(parts[0])
+                    q = parts[0] if top is not None and top.kind == "function" else ".".join(parts[:2])
+                    sym, old = syms.get(q), old_syms.get(q)
+                    if sym is None or old is None or (f, q) in taken or not T.targetable(q, sym.kind, syms):
+                        continue
+                    if not re.search(pattern, sym.node_text):
+                        continue
+                    if cls and not unique and not (f == file and q.startswith(cls + ".")
+                                                   and re.search(rf"\bthis\s*\.\s*{re.escape(name)}\s*\(", sym.node_text)):
+                        continue  # some other class's method of the same name
+                    if not T.same_code(before, texts[f], old, sym, T.dialect_for(f)):
+                        continue  # edited itself
+                    via = f"calls {qualname}" + (f", which {path}" if path else "")
+                    out.append(Target(f, q, sym.kind, old.params, T.sha(sym.node_text + "|" + origin.code_hash),
+                                      source=old.node_text, source_start=old.line_start, new_source=sym.node_text,
+                                      new_source_start=sym.line_start, via=via, via_file=origin.file,
+                                      callees=[origin.qualname], callee_file=origin.file,
+                                      callee_old_gate=origin.old_gate, callee_new_gate=origin.new_gate))
+                    taken.add((f, q))
+                    found.append((f, q, origin, via))
+                    if len(out) >= limit:
+                        return out
+        frontier = found
     return out
 
 
-def classes_in(root: str, rel: str, source: str) -> dict:
-    """Project classes a parameter annotation can name: those declared in the file and those it imports by name from a
-    relative path ({name: (file, constructor params or None)})."""
+def _split(a: str, sep: str) -> list[str]:
+    """Split a type at `sep` outside brackets and quotes."""
+    out, depth, quote, cur = [], 0, "", ""
+    for ch in a:
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "\"'`":
+            quote = ch
+        elif ch in "<([{":
+            depth += 1
+        elif ch in ">)]}":
+            depth -= 1
+        elif ch == sep and depth == 0:
+            out.append(cur.strip())
+            cur = ""
+            continue
+        cur += ch
+    return [x for x in [*out, cur.strip()] if x]
+
+
+def _fields(name: str, depth: int = 0) -> list | None:
+    """The fields of an object type with its base interfaces' fields; None when a base is not known."""
+    own = TYPES.get(name)
+    if not isinstance(own, list) or depth > 4:
+        return None
     out: dict = {}
-    dialect = T.dialect_for(rel)
-    try:
-        syms = T.extract(source, dialect)[0]
-    except Exception:  # noqa: BLE001
-        return out
-    for sym in syms:
-        if sym.kind == "class":
-            ctor = next((x for x in syms if x.qualname == f"{sym.qualname}.constructor"), None)
-            out[sym.qualname] = (rel, ctor.params if ctor else [])
-    for names, target in relative_imports(root, rel, source):
-        try:
-            other = T.extract((Path(root) / target).read_text(), T.dialect_for(target))[0]
-        except Exception:  # noqa: BLE001
-            continue
-        for parts in names:
-            orig, local = parts[0].strip(), parts[-1].strip()
-            if local != orig:
-                continue  # an alias: the runner resolves classes by their exported name
-            sym = next((x for x in other if x.qualname == orig and x.kind == "class"), None)
-            if sym is not None:
-                ctor = next((x for x in other if x.qualname == f"{orig}.constructor"), None)
-                out[orig] = (target, ctor.params if ctor else [])
-    return out
+    for f in own:
+        if f[0] == "...":
+            base = _fields(f[1], depth + 1)
+            if base is None:
+                return None
+            out.update({b[0]: b for b in base})
+    out.update({f[0]: f for f in own if f[0] != "..."})
+    return list(out.values())
 
 
 def _pool(ann: str | None, default: str | None, consts: list, depth: int = 0) -> list:
@@ -296,6 +409,29 @@ def _pool(ann: str | None, default: str | None, consts: list, depth: int = 0) ->
                               + NUMBERS))
     strs = list(dict.fromkeys([c for c in consts if isinstance(c, str)] + STRINGS))
     a = (ann or "").strip()
+    if depth > 6 or ("=>" in a and not a.startswith("{")):
+        return []  # a function (or a type that names itself)
+    union = _split(a, "|")
+    if len(union) > 1:
+        return [v for part in union for v in _pool(part, None, consts, depth + 1)[:4]]
+    while a.startswith("(") and a.endswith(")"):
+        a = a[1:-1].strip()
+        if len(_split(a, "|")) > 1:
+            return _pool(a, None, consts, depth)
+    a = re.sub(r"^readonly\s+", "", a)
+    generic = re.fullmatch(r"(Map|ReadonlyMap|Set|ReadonlySet|Readonly|Partial|Required)<(.*)>", a, re.S)
+    if generic:
+        kind, inner = generic.group(1), _split(generic.group(2), ",")
+        if kind.endswith("Map") and len(inner) == 2:
+            ks, vs = _pool(inner[0], None, consts, depth + 1), _pool(inner[1], None, consts, depth + 1)
+            if not ks or not vs:
+                return [{"t": "js_map", "v": []}]
+            return [{"t": "js_map", "v": [[ks[(i + o) % len(ks)], vs[(i + o) % len(vs)]] for i in range(n)]}
+                    for n, o in ((0, 0), (1, 0), (min(3, len(ks)), 0), (min(2, len(ks)), 1))]
+        if kind.endswith("Set") and len(inner) == 1:
+            vs = _pool(inner[0], None, consts, depth + 1)
+            return [{"t": "js_set", "v": vs[:n]} for n in ((0, 1, 3) if vs else (0,))]
+        return _pool(generic.group(2), None, consts, depth + 1)
     if a.endswith("[]") or a.startswith("Array<") or a.startswith("ReadonlyArray<"):
         inner = a[:-2] if a.endswith("[]") else a[a.index("<") + 1:-1]
         p = _pool(inner, None, consts, depth + 1)
@@ -304,10 +440,16 @@ def _pool(ann: str | None, default: str | None, consts: list, depth: int = 0) ->
         return [[], [p[0]], p[:3], [p[1 % len(p)], p[0]]]
     if a in CLASSES and depth < 2:
         file, ctor_params = CLASSES[a]
-        rows = literal_calls(_ROOT[0], a, constructor=True, limit=4) or grid(ctor_params, consts, 4, depth + 1)
+        if a not in _NEWS:
+            _NEWS[a] = literal_calls(_ROOT[0], a, constructor=True, limit=4)
+        rows = _NEWS[a] or grid(ctor_params, consts, 4, depth + 1)
         return [{"t": "new", "cls": a, "from": file, "args": r} for r in rows]
-    if a in TYPES and depth < 3:
-        fields = TYPES[a]
+    if isinstance(TYPES.get(a), str):
+        return _pool(TYPES[a], None, consts, depth + 1)
+    if a in TYPES and depth < 4:
+        fields = _fields(a)
+        if fields is None or any(f[0] == "t" for f in fields):  # "t" would read as a runner tag
+            return []
         pools = [(f, _pool(fa, None, consts, depth + 1), opt) for f, fa, opt in fields]
         if any(not p and not opt for _, p, opt in pools):
             return []
@@ -315,17 +457,14 @@ def _pool(ann: str | None, default: str | None, consts: list, depth: int = 0) ->
         for i in range(4):
             objs.append({f: p[(i * (j + 1)) % len(p)] for j, (f, p, opt) in enumerate(pools) if p and not (opt and i == 3)})
         return objs
-    if "|" in a:
-        out = []
-        for part in [x.strip() for x in a.split("|")]:
-            out += _pool(part, None, consts, depth + 1)[:4]
-        return out or [NONE]
     if re.fullmatch(r"""(["'`]).*\1""", a):
         return [a[1:-1]]
     if re.fullmatch(r"-?\d+(\.\d+)?", a):
         return [json.loads(a)]
-    if a in ("number", "bigint"):
+    if a == "number":
         return nums
+    if a == "bigint":
+        return [{"t": "bigint", "v": str(c)} for c in nums if isinstance(c, int)]
     if a == "string":
         return strs
     if a == "boolean":
@@ -337,7 +476,7 @@ def _pool(ann: str | None, default: str | None, consts: list, depth: int = 0) ->
     if a.startswith("Record<") or a == "object" or a.startswith("{"):
         return [{}, {"a": 1}, {"key": "x"}]
     if a == "Date":
-        return []
+        return [{"t": "js_date", "v": d} for d in DATES]
     if not a:
         if default is not None:
             try:
@@ -408,13 +547,11 @@ def build(root: str, t, after_source: str | None = None) -> list[dict]:
     consts = constants(edit_lines)
     TYPES.clear()
     CLASSES.clear()
+    _NEWS.clear()
     _ROOT[0] = root
-    try:
-        text = (Path(root) / t.file).read_text()
-        TYPES.update(object_types(text, T.dialect_for(t.file)))
-        CLASSES.update(classes_in(root, t.file, text))
-    except OSError:
-        pass
+    types, classes = project_types(root, t.file)
+    TYPES.update(types)
+    CLASSES.update(classes)
     rows = [(a, "literal") for a in literal_calls(root, name)]
     rows += [(a, "grid") for a in grid(t.params, consts)]
     receivers: list = [None]

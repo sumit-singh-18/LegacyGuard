@@ -119,8 +119,9 @@ def test_targets_for_a_ts_file_skip_python_parts(tmp_path, make_cfg):
     assert results[0].status in (diff.DIFFERENT, diff.DONE, diff.UNTESTED)
 
 
-STORE = '''export class Store {
-  constructor(private prices: Map<string, number>) {}
+STORE = '''interface Prices { get(sku: string): number | undefined }
+export class Store {
+  constructor(private prices: Prices) {}
   price(sku: string): number { return this.prices.get(sku) ?? 0; }
 }
 
@@ -256,3 +257,69 @@ def test_callers_of_an_edited_function_are_found_and_judged_on_its_lines(tmp_pat
                for d in bill.differences), bill.differences
     assert bill.statements_reached == 2 and not bill.unreached_note  # fee's line 7, in fee.ts (a transformed file)
     assert results["feeTwice"].status == differ.DIFFERENT
+
+
+TYPED = """import type { Order as Ord } from "./types";
+
+export function score(o: Ord, seen: Set<string>, rates: Map<string, number>, at: Date): number {
+  if (o.kind === "bulk" && rates.size > 0) {
+    return o.qty * 2 + at.getUTCDate();
+  }
+  return seen.size;
+}
+"""
+TYPES = """export type Kind = "bulk" | "single";
+interface Base { qty: number }
+export interface Order extends Base { kind: Kind; note?: string }
+"""
+
+
+def test_imported_interfaces_maps_sets_and_dates_are_built(tmp_path, make_cfg):
+    from guardlib import engine
+    from runner import diff as differ, node_diff
+    root = write_tree(tmp_path / "p", {"src/score.ts": TYPED.replace("* 2", "* 3"), "src/types.ts": TYPES})
+    cfg = make_cfg(root, behavioral_diff={"mutants": 0})
+    base = write_tree(cfg.state_dir / "baseline", {"src/score.ts": TYPED, "src/types.ts": TYPES})
+    (r,) = node_diff.run_targets(cfg, str(base), str(root), engine.targets_for(cfg, "src/score.ts", {}))
+    assert r.status == differ.DIFFERENT, r.reason
+    call = r.differences[0]["call"]
+    assert '"kind": "bulk"' in call and "new Map([[" in call and "new Set(" in call and 'new Date("' in call
+
+
+METER = """export class Meter {
+  read(n: number): number {
+    return n + 1;
+  }
+  twice(n: number): number { return this.read(n) * 2; }
+}
+"""
+USE = """import { Meter } from "./meter";
+import * as m from "./meter";
+export function total(n: number): number { return new Meter().read(n); }
+export function report(n: number): string { return "t" + total(n); }
+export function other(q: { twice(n: number): number }): number { return 1; }
+"""
+
+
+def test_method_callers_and_callers_of_callers(tmp_path, make_cfg):
+    from guardlib import engine
+    from runner import diff as differ, node_diff
+    root = write_tree(tmp_path / "p", {"src/meter.ts": METER.replace("n + 1", "n + 2"), "src/use.ts": USE})
+    cfg = make_cfg(root, behavioral_diff={"mutants": 0})
+    base = write_tree(cfg.state_dir / "baseline", {"src/meter.ts": METER, "src/use.ts": USE})
+    targets = engine.targets_for(cfg, "src/meter.ts", {})
+    assert [(t.qualname, t.via) for t in targets] == [
+        ("Meter.read", ""), ("Meter.twice", "calls Meter.read"), ("total", "calls Meter.read"),
+        ("report", "calls total, which calls Meter.read")]
+    for r in node_diff.run_targets(cfg, str(base), str(root), targets):
+        assert r.status == differ.DIFFERENT and r.statements_reached == 2, (r.qualname, r.reason)
+
+
+def test_a_method_name_shared_by_two_classes_is_followed_only_through_this(tmp_path, make_cfg):
+    from guardlib import engine
+    new = METER.replace("n + 1", "n + 2")
+    other = "export class Book { read(n: number): number { return n; } }\n"
+    root = write_tree(tmp_path / "p", {"src/meter.ts": new, "src/use.ts": USE, "src/book.ts": other})
+    cfg = make_cfg(root)
+    write_tree(cfg.state_dir / "baseline", {"src/meter.ts": METER, "src/use.ts": USE, "src/book.ts": other})
+    assert [t.qualname for t in engine.targets_for(cfg, "src/meter.ts", {})] == ["Meter.read", "Meter.twice"]

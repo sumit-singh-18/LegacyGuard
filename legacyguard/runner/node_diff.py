@@ -448,7 +448,11 @@ def input_text(a, depth: int = 0) -> str:
             return "undefined"
         if a.get("t") == "new":
             return f"new {a.get('cls')}({', '.join(input_text(x, depth + 1) for x in a.get('args') or [])})"
-        if a.get("t") in ("bigint", "float", "js_date", "v"):
+        if a.get("t") == "js_date":
+            return f"new Date({json.dumps(a.get('v'))})"
+        if a.get("t") in ("js_map", "js_set"):
+            return f"new {a['t'][3:].capitalize()}({input_text(a.get('v') or [], depth + 1)})"
+        if a.get("t") in ("bigint", "float", "v"):
             return js_display(a)
         return "{" + ", ".join(f"{json.dumps(k)}: {input_text(v, depth + 1)}" for k, v in a.items()) + "}"
     if isinstance(a, list):

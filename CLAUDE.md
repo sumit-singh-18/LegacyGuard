@@ -1045,11 +1045,14 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   import) is built as `new Class(...)` (`{"t": "new"}` input tag, built by the runner under the blocks); unchanged
   callers of an edited top-level function (same file or relative importers, at most 4) run with `gate_file`, so they
   are judged on the edited function's lines; the loader resolves extensionless relative imports.
-- Limits: JSX/TSX not run; no routes or Tier 1 tests for TS; callers one hop, of functions only, relative imports
-  only; other named types (Map, Date, imported interfaces) need a harness; gates are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
+- **Wider types and callers:** `ts_inputs._pool` builds Map, Set, Date, bigint, aliases and interfaces (bases included),
+  from the target's file and its relative imports (`project_types`, at most 20 files); types with methods, function types
+  and unknown names need a harness. `ts_inputs.callers` goes 2 hops and follows edited methods (`this.m()`, or `x.m()`
+  where the class is imported and no other scanned class has an `m`).
+- Limits: JSX/TSX not run; no routes or Tier 1 tests for TS; callers through relative imports only (no path aliases), by name without receiver types; gates are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
   (older: untested with a reason); no real TS project run yet (D7 a follow-up); Linux bubblewrap with Node first in CI.
 - Tests: `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (6), `tests/test_node_diff.py` (14),
-  `tests/test_ts_adapter.py` (7), `tests/test_ts_check.py` (9); Node tests skip without Node's type stripping. CI sets
+  `tests/test_ts_adapter.py` (9), `tests/test_ts_check.py` (12); Node tests skip without Node's type stripping. CI sets
   up Node 24.
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
