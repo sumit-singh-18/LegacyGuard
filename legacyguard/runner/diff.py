@@ -1873,8 +1873,24 @@ def second_pass(cfg, py: str, baseline_root: str, work_root: str, paths_old: lis
 def run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest: dict | None = None) -> list[Result]:
     """Run old twice and new once, in parallel subprocesses, on the same inputs. Each tree gets one throwaway working
     folder for the whole check (Task 7.4), or the enclosing for_trees block's when the caller opened one."""
+    # M5: TS/JS targets run in Node (runner/node_diff.py); Python targets as before.
+    node_targets = [t for t in targets if _is_node_target(t)]
+    if node_targets:
+        from runner import node_diff
+        py_targets = [t for t in targets if not _is_node_target(t)]
+        out = node_diff.run_targets(cfg, baseline_root, work_root, node_targets)
+        if py_targets:
+            with scratch.for_trees(cfg, baseline_root, work_root):
+                out += _run(cfg, baseline_root, work_root, py_targets, harvest)
+        return out
     with scratch.for_trees(cfg, baseline_root, work_root):
         return _run(cfg, baseline_root, work_root, targets, harvest)
+
+
+def _is_node_target(t) -> bool:
+    import lang
+    adapter = lang.for_path(t.file)
+    return t.kind != "route" and adapter is not None and adapter.name in ("typescript", "tsx", "javascript")
 
 
 def _run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest: dict | None = None) -> list[Result]:

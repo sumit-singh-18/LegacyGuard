@@ -1,6 +1,8 @@
 """Run the behavioral diff for files and record what it found. Shared by PostToolUse and Stop."""
 from __future__ import annotations
 
+import re
+
 from pathlib import Path
 
 import lang
@@ -9,8 +11,25 @@ from runner import diff as differ
 from runner import noise
 
 
+NODE_EXTS = (".ts", ".mts", ".cts", ".tsx", ".js", ".mjs", ".cjs", ".jsx")
+
+
+def _node_source(rel: str) -> bool:
+    """M5: a TS/JS source file the TS adapter handles; not tests, type declarations, dependencies or build output."""
+    if not rel.endswith(NODE_EXTS) or rel.endswith(".d.ts"):
+        return False
+    parts = rel.split("/")
+    if any(p in ("node_modules", "dist", "build", "coverage", "__tests__", "test", "tests", "__mocks__") for p in parts[:-1]):
+        return False
+    if re.search(r"\.(test|spec)\.[cm]?[jt]sx?$", parts[-1]) or parts[-1].endswith((".config.js", ".config.ts", ".min.js")):
+        return False
+    import lang
+    return lang.for_path(rel) is not None
+
+
 def is_guarded_source(cfg, rel: str | None) -> bool:
-    return bool(rel) and rel.endswith(".py") and paths.in_scope(rel, cfg.scope) and not rel.startswith(".legacyguard/") and not checks.is_test_path(rel) \
+    return bool(rel) and (rel.endswith(".py") or _node_source(rel)) and paths.in_scope(rel, cfg.scope) \
+        and not rel.startswith(".legacyguard/") and not checks.is_test_path(rel) \
         and not paths.matches_any(rel, cfg.raw.get("frozen") or [])
 
 
@@ -762,6 +781,9 @@ def targets_for(cfg, rel: str, data: dict, skipped: list | None = None) -> list[
     before, after = baseline.read_baseline(cfg, rel), virtual.read_current(str(Path(cfg.root) / rel))
     adapter = lang.for_path(rel)  # M1: the language adapter decides what changed; no adapter, no changed targets
     targets = {t.qualname: t for t in (adapter.changed_targets(rel, before, after) if adapter is not None else [])}
+    if adapter is not None and adapter.name != "python":
+        # M5: TS/JS edits are checked on their own changed functions; callers, routes and declarations are Python only.
+        return list(targets.values())[: differ.MAX_FUNCTIONS]
     own = list(targets)
     room = differ.MAX_FUNCTIONS - len(targets)
     extra: list[dict] = []

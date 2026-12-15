@@ -53,3 +53,12 @@ def names() -> list[str]:
 from lang.python import PythonAdapter  # noqa: E402
 
 register(PythonAdapter())
+
+try:  # M5: optional until the guard's venv has the grammars (hooks fail open)
+    from lang.typescript import adapters as _ts_adapters
+    import tree_sitter_javascript  # noqa: F401
+    import tree_sitter_typescript  # noqa: F401
+    for _a in _ts_adapters():
+        register(_a)
+except ImportError:  # pragma: no cover - grammars not installed
+    pass

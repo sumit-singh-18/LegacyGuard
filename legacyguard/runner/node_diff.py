@@ -142,6 +142,8 @@ class NodeResult:
     unreached: dict = field(default_factory=dict)
     noisy: int = 0
     blocked: dict = field(default_factory=dict)
+    differences: list = field(default_factory=list)
+    outcomes: dict = field(default_factory=dict)
 
 
 def comparable(o: dict) -> dict:
@@ -158,7 +160,7 @@ def _show(o: dict) -> str:
 
 def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[dict], changed_old: list[int],
             changed_new: list[int], qualname: str = "target") -> NodeResult:
-    compared, noisy, blocked = [], 0, {}
+    compared, noisy, blocked, diffs = [], 0, {}, []
     imp = [o for o in new if o.get("k") == "setup_failed" and str(o.get("error", "")).startswith("import:")]
     if new and len(imp) == len(new) and any(o.get("k") in ("return", "raise", "blocked") for o in old_a):
         return NodeResult("broken", f"the edited file no longer loads: {str(imp[0].get('error', ''))[8:300]}")
@@ -175,11 +177,16 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
             noisy += 1
             continue
         if comparable(a) != comparable(n):
-            ce = {"input": it, "old": comparable(a), "new": comparable(n), "recipe": n.get("recipe")}
-            what = it.get("args") if "args" in it else f"harness seed {it.get('seed')}"
-            return NodeResult("different", f"{qualname}({json.dumps(what)[1:-1] if isinstance(what, list) else what}): "
-                              f"old {_show(a)}, new {_show(n)}", ce, len(compared) + 1, noisy=noisy, blocked=blocked)
+            diffs.append({"input": it, "old": comparable(a), "new": comparable(n), "recipe": n.get("recipe"),
+                          "args_canon": a.get("args_canon")})
         compared.append((a, n))
+    if diffs:
+        d = diffs[0]
+        it = d["input"]
+        what = it.get("args") if "args" in it else f"harness seed {it.get('seed')}"
+        return NodeResult("different", f"{qualname}({json.dumps(what)[1:-1] if isinstance(what, list) else what}): "
+                          f"old {_show(d['old'])}, new {_show(d['new'])}", d, len(compared), noisy=noisy, blocked=blocked,
+                          differences=diffs)
     reached_old = sorted({ln for a, _ in compared for ln in a.get("lines", [])} & set(changed_old))
     reached_new = sorted({ln for _, n in compared for ln in n.get("lines", [])} & set(changed_new))
     miss_old = sorted(set(changed_old) - set(reached_old))
@@ -212,7 +219,9 @@ def check(old_root: str, new_root: str, file: str, qualname: str, items: list[di
         futs = [pool.submit(run_tree, root, file, qualname, items, sandbox=sandbox, item_timeout_s=item_timeout_s)
                 for root in (old_root, old_root, new_root)]
         old_a, old_b, new = (f.result() for f in futs)
-    return compare(old_a, old_b, new, items, changed_old, changed_new, qualname)
+    res = compare(old_a, old_b, new, items, changed_old, changed_new, qualname)
+    res.outcomes = {"old_a": old_a, "old_b": old_b, "new": new}
+    return res
 
 
 # ---------------------------------------------------------------- harness validation (M5 step 5)
@@ -353,11 +362,12 @@ def mutants(source: str, lines: list[int], k: int = MUTANTS_K) -> list[dict]:
 
 def mutant_score(old_root: str, file: str, qualname: str, items: list[dict], old_outcomes: list[dict],
                  changed_old: list[int], *, k: int = MUTANTS_K, sandbox: str = "auto",
-                 item_timeout_s: float = ITEM_TIMEOUT_S) -> dict:
+                 item_timeout_s: float = ITEM_TIMEOUT_S, plan: list | None = None) -> dict:
     """{"killed", "total", "survivors"}: a mutant is killed when some input whose OLD-A outcome was a return or a raise
     gets another outcome on it (a planted bug that throws, hangs or changes a value counts)."""
-    source = (Path(old_root) / file).read_text()
-    plan = mutants(source, changed_old, k)
+    if plan is None:
+        source = (Path(old_root) / file).read_text()
+        plan = mutants(source, changed_old, k)
     usable = [i for i, o in enumerate(old_outcomes) if o.get("k") in ("return", "raise")]
     if not plan or not usable:
         return {"killed": 0, "total": len(plan), "survivors": []}
@@ -372,3 +382,168 @@ def mutant_score(old_root: str, file: str, qualname: str, items: list[dict], old
         kills = list(pool.map(one, plan))
     survivors = [{k2: m[k2] for k2 in ("line", "col", "from", "to")} for m, dead in zip(plan, kills) if not dead]
     return {"killed": sum(kills), "total": len(plan), "survivors": survivors}
+
+
+# ---------------------------------------------------------------- the check for the hooks (M5 step 4)
+
+def js_display(c, depth: int = 0) -> str:
+    """A canonical value written as JS-like text for counterexamples."""
+    if not isinstance(c, dict):
+        return json.dumps(c)
+    t, v = c.get("t"), c.get("v")
+    if depth > 4:
+        return "..."
+    if t == "v":
+        return json.dumps(v) if v is not None else "null"
+    if t == "undefined":
+        return "undefined"
+    if t == "float":
+        return {"nan": "NaN", "inf": "Infinity", "-inf": "-Infinity", "-0.0": "-0"}.get(v, v)
+    if t == "bigint":
+        return f"{v}n"
+    if t == "list":
+        return "[" + ", ".join(js_display(x, depth + 1) for x in v) + "]"
+    if t == "dict":
+        return "{" + ", ".join(f"{js_display(k, depth + 1)}: {js_display(x, depth + 1)}" for k, x in v) + "}"
+    if t == "set":
+        return "Set{" + ", ".join(js_display(x, depth + 1) for x in v) + "}"
+    if t == "obj":
+        return f"{c.get('cls')} " + js_display(c.get("state"), depth + 1)
+    if t == "js_date":
+        return f"Date({v})"
+    if t == "error":
+        return f"{c.get('cls')}({json.dumps(v)})"
+    if t in ("callable", "class"):
+        return f"<{t} {v}>"
+    return json.dumps(v) if v is not None else t
+
+
+def _outcome_text(o: dict) -> str:
+    if o.get("k") == "return":
+        out = f"returns {js_display(o.get('v'))}"
+    elif o.get("k") == "raise":
+        out = f"throws {o.get('type')}: {o.get('v')}"
+    else:
+        out = str(o.get("k"))
+    st = o.get("state") or {}
+    if st.get("self"):
+        out += f", then this = {js_display(st['self'])}"
+    if o.get("then"):
+        out += f" and calling it {_outcome_text(o['then'])}"
+    return out
+
+
+def call_text(t, item: dict, args_canon=None) -> str:
+    name = t.qualname.rsplit(".", 1)[-1]
+    if item.get("harness"):
+        return f"{name}(...{js_display(args_canon) if args_canon else '?'}) [harness, seed {item.get('seed')}]"
+    args = ", ".join(js_display(a) if isinstance(a, dict) and "t" in a else json.dumps(a) for a in item.get("args") or [])
+    recv = ""
+    if "construct" in item:
+        recv = f"new {t.qualname.split('.')[0]}({', '.join(json.dumps(a) for a in item['construct'])})."
+    return f"{recv}{name}({args})"
+
+
+def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
+    """The TS/JS part of runner.diff.run: one Result per target, same statuses and fields the ledger, notes and wakes
+    read. Inputs: stored TS harnesses, then runner.ts_inputs (literal calls, annotation grid)."""
+    from runner import diff as differ, ts_inputs
+    import lang
+    bd = cfg.behavioral_diff
+    sandbox = str(bd.get("os_sandbox", "auto"))
+    k = int(bd.get("mutants", MUTANTS_K))
+    support = typescript_support()
+    out = []
+    for t in targets[: differ.MAX_FUNCTIONS]:
+        r = differ.Result(t.file, t.qualname, differ.UNTESTED, t.code_hash)
+        out.append(r)
+        if not node():
+            r.reason = "Node.js is not installed, so TypeScript/JavaScript code cannot be run"
+            continue
+        if t.file.endswith((".ts", ".mts", ".cts", ".tsx")) and support not in ("strip", "transform"):
+            r.reason = "the installed Node.js is too old to run TypeScript (needs 22.18 or later)"
+            continue
+        if t.file.endswith((".tsx", ".jsx")):
+            r.reason = "JSX files are not run yet"
+            continue
+        if t.kind not in ("function", "method"):
+            r.reason = "only functions and methods are run"
+            continue
+        try:
+            items = stored_harness_items(cfg, t) + ts_inputs.build(baseline_root, t)
+        except Exception as exc:  # noqa: BLE001 - fail open with a reason
+            items, r.reason = [], f"inputs could not be built ({type(exc).__name__})"
+        for i, it in enumerate(items):
+            it["id"] = i
+        if not items:
+            r.reason = r.reason or differ.NO_INPUTS_REASON
+            continue
+        old_lines = [ln for a, b in t.old_gate for ln in range(a, b + 1)]
+        new_lines = [ln for a, b in t.new_gate for ln in range(a, b + 1)]
+        res = check(baseline_root, work_root, t.file, t.qualname, items, old_lines, new_lines, sandbox=sandbox)
+        r.inputs_tried = len(items)
+        r.inputs_compared = res.compared
+        r.dropped_nondeterministic = res.noisy
+        r.statements_total = len(old_lines) + len(new_lines)
+        r.statements_reached = len(res.reached_old) + len(res.reached_new)
+        r.inputs_completed = sum(1 for o in res.outcomes.get("new", []) if o.get("k") == "return")
+        if res.status == "different":
+            r.status = differ.DIFFERENT
+            for d in res.differences:
+                it = d["input"]
+                r.differences.append({"call": call_text(t, it, d.get("args_canon")), "before": _outcome_text(d["old"]),
+                                      "after": _outcome_text(d["new"]),
+                                      "source": "harness" if it.get("harness") else it.get("source", "grid"),
+                                      "before_raw": d["old"], "after_raw": d["new"], "special": False, "noise": False,
+                                      "state": (d["old"].get("state") != d["new"].get("state")), "args": [],
+                                      "has_self": "construct" in it,
+                                      **({"recipe": d["recipe"]} if d.get("recipe") else {})})
+            continue
+        if res.status == "broken":
+            r.status, r.reason = differ.BROKEN, res.reason
+            continue
+        r.reason = res.reason
+        if res.status == "untested":
+            missed = [[ln, ln] for ln in res.unreached.get("old", [])]
+            if missed and t.source:
+                try:
+                    chains = lang.for_path(t.file).guard_chain(t.source, t.source_start, missed)
+                    r.unreached_ranges = missed
+                    r.unreached_chains = [c["text"] for c in chains]
+                    r.reason += "; " + " ".join(c["text"] for c in chains[:2])
+                except Exception:  # noqa: BLE001 - the reason goes out without chains
+                    pass
+            if res.blocked and not res.compared:
+                kind = sorted(res.blocked)[0]
+                r.reason = differ.BLOCK_REASON.get(kind, res.reason)
+            continue
+        r.status = differ.DONE
+        if k and old_lines:
+            try:
+                src = (Path(baseline_root) / t.file).read_text()
+                plan = lang.for_path(t.file).mutants(t.source, t.source_start, t.old_gate, k, module_source=src)
+                score = mutant_score(baseline_root, t.file, t.qualname, items, res.outcomes["old_a"], old_lines,
+                                     sandbox=sandbox, plan=plan)
+                r.mutants_total, r.mutants_killed = score["total"], score["killed"]
+                r.mutants_survived = [f"line {m['line']}: {m['from']} -> {m['to'] or '(removed)'}"
+                                      for m in score["survivors"]]
+            except Exception:  # noqa: BLE001 - no confidence score, the result stands
+                pass
+    return out
+
+
+# ---------------------------------------------------------------- stored TS harnesses (M5 step 5)
+# Storage, caps and replacement rules are guardlib.harness's (paths() puts TS harnesses under harnesses/ts/).
+
+def stored_harness_items(cfg, t) -> list[dict]:
+    """Seeded items for a stored, valid TS harness tied to the old code's hash."""
+    from guardlib import harness as pyh, recipes
+    if not pyh.enabled(cfg):
+        return []
+    p, _ = pyh.paths(cfg, t.file, t.qualname)
+    meta = pyh.load_meta(cfg, t.file, t.qualname)
+    if not p.is_file() or not meta.get("valid") or meta.get("old_hash") != pyh.old_hash(t):
+        return []
+    n = int(pyh.settings(cfg).get("samples", pyh.SAMPLES))
+    return [{"harness": str(p), "seed": str(s), "source": "harness"}
+            for s in recipes.seeds(f"{t.file}::{t.qualname}", n)]

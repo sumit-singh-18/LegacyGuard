@@ -1018,24 +1018,35 @@ in `tools/validate.py`; gate at most 4 of 8 unchecked. Never tune on sets 2 or 3
   mined set (D1 b), review.
 - Tests: `tests/test_m4b.py` (13).
 
-## M5 of research plan v1 (in progress, 2026-12-13), TypeScript/JavaScript runner
+## M5 of research plan v1 (on main, 2026-12-13/14), TypeScript/JavaScript runner
 
-Plan: docs/research/2026-12-13-m5-plan.md (decisions D1-D7 open; D2-D5 taken as (a) provisionally; progress in its
-section 6). Built so far, Node built-ins only, no download:
-- `runners/node/lgrand.mjs` (SplitMix64 port; same values and logs as `lgrand.py`; seeds may be decimal strings),
-  `lgcanon.mjs` (tagged canonical form plus JS tags: undefined, bigint, js_date, typed, error, symbol, regexp),
-  `loader-hooks.mjs` (`@tree/` to the tree; target file stripped in place by Node, exact offsets; other TS files
-  transformed with `stripTypeScriptTypes`; a line appended to hand the runner an unexported name; `source` override
-  for planted bugs), `runner.mjs` (one spec, one JSON outcome per input: blocks for file writes, network, subprocess;
-  frozen Date/performance.now, seeded Math.random/crypto, fake timers driven while a promise settles; V8 precise
-  coverage per input, target file only; harness items with `generate`/`examples`/`call`).
-- `runner/node_diff.py` (guard side): `check` (OLD-A/OLD-B/NEW in parallel, sandboxed, process-group kill, restarts
-  after a timeout; noise, blocks, set-up failures left out; different/verified/untested/broken with the line gate),
-  `validate_harness` (the Python rules), `mutants`/`mutant_score` (text-level operator swaps on changed lines, interim).
-- Not built: `lang/typescript.py` (needs `tree-sitter-typescript`, a download awaiting the user's OK), so the hooks do
-  not call any of this yet. Target files with enums, namespaces or parameter properties are a named set-up failure.
-- Tests: `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (6), `tests/test_node_diff.py` (14); they skip
-  without Node (and without TypeScript stripping for the runner tests).
+Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12-14; progress in sections 6-7).
+- **Grammars (D1):** `tree-sitter-typescript==0.23.2`, `tree-sitter-javascript==0.25.0` in `requirements.txt`;
+  `lang/typescript.py` registers typescript/tsx/javascript adapters only when both import.
+- **Adapter:** symbols (functions, `const f = () =>`, classes, methods, accessors, class-field functions, `default`),
+  targets = top-level functions and class methods whose tokens (comments aside) changed; gates = changed code lines
+  (not statements); guard chains; tree-sitter planted bugs.
+- **Inputs (`runner/ts_inputs.py`, D6 a):** literal calls in the repo, then an annotation grid (same-file interfaces
+  and object aliases built as objects); a method's receiver from literal `new Class(...)` or a constructor grid.
+- **Node runner (`runners/node/`, built-ins only):** `lgrand.mjs` (same streams and logs as `lgrand.py`; seeds may be
+  decimal strings), `lgcanon.mjs` (JS tags: undefined, bigint, js_date, typed, error, symbol, regexp),
+  `loader-hooks.mjs` (`@tree/`; target stripped in place, or transformed by the runner when strip mode refuses it;
+  other TS transformed; `source` override for planted bugs), `runner.mjs` (blocks for file writes, network,
+  subprocess; frozen Date/performance.now, seeded Math.random/crypto, fake timers driven while a promise settles; V8
+  precise coverage per input, mapped through the inline source map for transformed targets; `construct` receivers;
+  harness `generate`/`examples`/`call`).
+- **Guard side (`runner/node_diff.py`):** `check` (OLD-A/OLD-B/NEW in parallel, sandboxed, process-group kill, fresh
+  process after a timeout; noise, blocks, set-up failures left out; different/verified/untested/broken with the line
+  gate), `run_targets` (called by `diff.run` for TS/JS targets; fills ordinary `Result`s), `validate_harness`,
+  `mutant_score`. Hooks: `engine.is_guarded_source`/`_node_source`, `targets_for` (own targets only for TS/JS);
+  `post_edit` skips drift, app spec and affected tests for non-Python edits. Harnesses: `harness.paths` -> `harnesses/ts/`,
+  `validate_node`, TS template.
+- Limits: JSX/TSX not run; no callers, routes or Tier 1 tests for TS; a named class parameter needs a harness; gates
+  are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
+  (older: untested with a reason); no real TS project run yet (D7 a follow-up); Linux bubblewrap with Node first in CI.
+- Tests: `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (6), `tests/test_node_diff.py` (14),
+  `tests/test_ts_adapter.py` (7), `tests/test_ts_check.py` (7); Node tests skip without Node's type stripping. CI sets
+  up Node 24.
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 

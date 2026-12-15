@@ -4,3 +4,5 @@ hypothesis>=6.100
 coverage>=7.4
 PyYAML>=6.0
 mcp>=2.0,<3
+tree-sitter-typescript==0.23.2
+tree-sitter-javascript==0.25.0

@@ -13,7 +13,7 @@
 //           cannot be cut from inside one thread).
 
 import { readFileSync, appendFileSync } from "node:fs";
-import { register, syncBuiltinESMExports } from "node:module";
+import { register, stripTypeScriptTypes, syncBuiltinESMExports } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Session } from "node:inspector";
 import { Rng } from "./lgrand.mjs";
@@ -28,8 +28,59 @@ const METHOD = REST.join(".");
 const LIMIT = spec.timeout_ms ?? 5000;
 const write = (o) => appendFileSync(spec.out, JSON.stringify(o, (k, v) => (typeof v === "bigint" ? v.toString() : v)) + "\n");
 
+// The target's text as V8 will see it. TypeScript that strips cleanly keeps every offset (types become spaces); syntax
+// strip mode refuses (parameter properties, enums, namespaces) is transformed here with a source map, and coverage is
+// mapped back to the original lines through it.
+const RAW = spec.source ?? readFileSync(TARGET_PATH, "utf8");
+let GEN = RAW;
+let LINE_MAP = null; // generated line (0-based) -> [[genCol, originalLine 1-based], ...]
+if (/\.[mc]?ts$/.test(TARGET_PATH)) {
+  try {
+    stripTypeScriptTypes(RAW, { mode: "strip" });
+  } catch {
+    try {
+      GEN = stripTypeScriptTypes(RAW, { mode: "transform", sourceMap: true, sourceUrl: TARGET_URL });
+      LINE_MAP = decodeMap(GEN);
+    } catch { GEN = RAW; LINE_MAP = null; } // the import then fails with Node's own message
+  }
+}
+
+function decodeMap(code) {
+  const m = /\/\/# sourceMappingURL=data:application\/json[^,]*base64,([A-Za-z0-9+/=]+)\s*$/.exec(code);
+  if (!m) return null;
+  const map = JSON.parse(Buffer.from(m[1], "base64").toString("utf8"));
+  const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const out = [];
+  let srcLine = 0, srcCol = 0, srcIdx = 0, name = 0;
+  for (const line of map.mappings.split(";")) {
+    const segs = [];
+    let genCol = 0;
+    for (const seg of line.split(",")) {
+      if (!seg) continue;
+      const vals = [];
+      let shift = 0, value = 0;
+      for (const ch of seg) {
+        const d = B64.indexOf(ch);
+        value += (d & 31) << shift;
+        if (d & 32) { shift += 5; continue; }
+        vals.push(value & 1 ? -(value >> 1) : value >> 1);
+        shift = 0; value = 0;
+      }
+      genCol += vals[0];
+      if (vals.length >= 4) {
+        srcIdx += vals[1]; srcLine += vals[2]; srcCol += vals[3];
+        if (vals.length >= 5) name += vals[4];
+        segs.push([genCol, srcLine + 1]);
+      }
+    }
+    out.push(segs);
+  }
+  return out;
+}
+
 register(new URL("./loader-hooks.mjs", import.meta.url), {
-  data: { root: ROOT, targetUrl: TARGET_URL, targetName: OWNER, sourceOverride: spec.source ?? null },
+  data: { root: ROOT, targetUrl: TARGET_URL, targetName: OWNER, sourceOverride: spec.source ?? null,
+          transformed: LINE_MAP ? GEN : null },
 });
 
 // ---------------------------------------------------------------- blocks (only while a compared call runs)
@@ -143,7 +194,7 @@ const post = (method, params = {}) => {
 post("Profiler.enable");
 post("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
 
-const SOURCE = spec.source ?? readFileSync(TARGET_PATH, "utf8");
+const SOURCE = GEN;
 const LINE_STARTS = [0];
 for (let i = 0; i < SOURCE.length; i++) if (SOURCE[i] === "\n") LINE_STARTS.push(i + 1);
 function linesRun() {
@@ -159,16 +210,23 @@ function linesRun() {
     let i = LINE_STARTS[ln];
     const end = ln + 1 < LINE_STARTS.length ? LINE_STARTS[ln + 1] : SOURCE.length;
     while (i < end && /\s/.test(SOURCE[i])) i++;
-    if (i < end && counts[i] > 0) out.push(ln + 1);
+    if (!(i < end && counts[i] > 0)) continue;
+    if (!LINE_MAP) { out.push(ln + 1); continue; }
+    const col = i - LINE_STARTS[ln];
+    const segs = LINE_MAP[ln] || [];
+    let orig = null;
+    for (const [c, o] of segs) { if (c <= col) orig = o; else break; }
+    if (orig === null && segs.length) orig = segs[0][1];
+    if (orig !== null) out.push(orig);
   }
-  return out;
+  return [...new Set(out)].sort((a, b) => a - b);
 }
 
 // ---------------------------------------------------------------- the target
 let OWNER_VALUE;
 try {
   const mod = await import(TARGET_URL);
-  OWNER_VALUE = mod.__lg_target__ ?? mod.default?.__lg_target__;
+  OWNER_VALUE = OWNER === "default" ? (mod.default?.default ?? mod.default) : (mod.__lg_target__ ?? mod.default?.__lg_target__);
   if (OWNER_VALUE === undefined) throw new Error(`${OWNER} was not found in ${spec.file}`);
 } catch (e) {
   for (const it of spec.items) write({ id: it.id, k: "setup_failed", error: `import: ${e?.name}: ${e?.message}` });
@@ -178,9 +236,14 @@ function resolveTarget(self) {
   if (!METHOD) return { fn: OWNER_VALUE, self: undefined };
   const isStatic = typeof OWNER_VALUE[METHOD] === "function" && !(METHOD in (OWNER_VALUE.prototype ?? {}));
   if (isStatic) return { fn: OWNER_VALUE[METHOD], self: OWNER_VALUE };
-  const fn = OWNER_VALUE.prototype?.[METHOD];
+  const desc = OWNER_VALUE.prototype ? Object.getOwnPropertyDescriptor(OWNER_VALUE.prototype, METHOD) : undefined;
+  if (desc && desc.get && METHOD_KIND !== "set") return { fn: desc.get, self };
+  if (desc && desc.set && METHOD_KIND === "set") return { fn: desc.set, self };
+  let fn = OWNER_VALUE.prototype?.[METHOD];
+  if (typeof fn !== "function" && self && typeof self[METHOD] === "function") fn = self[METHOD]; // a class field
   return { fn, self };
 }
+const METHOD_KIND = spec.method_kind ?? "";
 
 const harnesses = new Map();
 async function harnessOf(path) {
@@ -214,9 +277,14 @@ for (const item of spec.items) {
     } else {
       args = decode(item.args ?? []);
       self = undefined;
+      if (item.construct !== undefined && METHOD) {
+        CALLING = true; // building the receiver runs project code: the same blocks apply
+        try { self = new OWNER_VALUE(...decode(item.construct)); } finally { CALLING = false; }
+        if (BLOCKS.length) throw Object.assign(new Error(`building the receiver needs ${BLOCKS[0]}`), { name: "Blocked" });
+      }
     }
   } catch (e) {
-    write({ ...out, k: "setup_failed", error: `harness: ${e?.name}: ${e?.message}` });
+    write({ ...out, k: "setup_failed", error: `${item.harness ? "harness" : "receiver"}: ${e?.name}: ${e?.message}` });
     continue;
   }
   const { fn, self: receiver } = resolveTarget(self);

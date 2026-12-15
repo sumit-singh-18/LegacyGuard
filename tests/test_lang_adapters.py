@@ -100,7 +100,7 @@ def test_register_refuses_a_claimed_extension_unless_replaced():
 
 def test_fake_adapter_registers_and_unregisters(fake):
     assert lang.for_path("src/a.fake") is fake and isinstance(fake, LanguageAdapter)
-    assert lang.names() == sorted(["fake", "python"])
+    assert "fake" in lang.names() and "python" in lang.names()  # M5 adds typescript, tsx, javascript
     lang.unregister("fake")
     assert lang.for_path("src/a.fake") is None
     lang.register(fake)  # the fixture unregisters it again

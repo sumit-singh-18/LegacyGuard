@@ -17,6 +17,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        # M5: the TS/JS runner needs Node's own type stripping (22.18 or later)
+        with:
+          node-version: "24"
       - name: Install bubblewrap (OS sandbox on Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y bubblewrap

@@ -1,0 +1,171 @@
+"""M5: a TS/JS edit end to end through the PostToolUse hook (engine.targets_for -> diff.run -> node_diff)."""
+from __future__ import annotations
+
+import sys
+
+import pytest
+
+from conftest import PLUGIN, write_tree
+from guardlib import engine, ledger
+from runner import diff, node_diff
+
+pytestmark = pytest.mark.skipif(node_diff.typescript_support() not in ("strip", "transform"),
+                                reason="node with TypeScript type stripping not installed")
+
+PRICING = '''export interface Line { price: number; qty: number }
+
+export function total(lines: Line[]): number {
+  let sum = 0;
+  for (const l of lines) {
+    sum += l.price * l.qty;
+  }
+  return sum;
+}
+
+export function discount(amount: number, vip: boolean): number {
+  if (vip && amount > 100) {
+    return amount * 0.9;
+  }
+  return amount;
+}
+
+export class Cart {
+  items: number[] = [];
+  constructor(public owner: string) {}
+  add(n: number): number {
+    this.items.push(n);
+    return this.items.length;
+  }
+}
+'''
+TEST = '''import { discount, total } from "../src/pricing";
+discount(150, true);
+discount(50, false);
+total([{ price: 2, qty: 3 }]);
+'''
+
+
+def _hook(tmp_path, make_cfg, monkeypatch, new_text):
+    sys.path.insert(0, str(PLUGIN / "scripts"))
+    try:
+        import _common
+        import post_edit
+    finally:
+        sys.path.remove(str(PLUGIN / "scripts"))
+    files = {"src/pricing.ts": PRICING, "tests/pricing.test.ts": TEST}
+    root = write_tree(tmp_path / "p", {**files, "src/pricing.ts": new_text})
+    cfg = make_cfg(root, behavioral_diff={"mutants": 4})
+    write_tree(cfg.state_dir / "baseline", files)
+    with ledger.locked(cfg.state_dir) as data:
+        data["baseline_ok"] = True
+    monkeypatch.setattr(post_edit, "load_guard", lambda event, fp=None: (str(root), cfg))
+    event = {"tool_input": {"file_path": str(root / "src/pricing.ts")}, "cwd": str(root)}
+    return _common, post_edit, event, cfg
+
+
+def test_guarded_source_rules():
+    class C:
+        scope = ["."]
+        raw = {}
+    for rel, want in [("src/a.ts", True), ("src/a.mjs", True), ("src/a.test.ts", False), ("src/a.d.ts", False),
+                      ("node_modules/x/a.js", False), ("__tests__/a.ts", False), ("dist/a.js", False)]:
+        assert engine._node_source(rel) is want, rel
+
+
+def test_behaviour_change_wakes_with_a_counterexample(tmp_path, make_cfg, monkeypatch):
+    _common, post_edit, event, cfg = _hook(tmp_path, make_cfg, monkeypatch, PRICING.replace("amount * 0.9", "amount * 0.8"))
+    with pytest.raises(_common.Wake) as woke:
+        post_edit.handle(event)
+    text = str(woke.value)
+    assert "behavior difference" in text and "src/pricing.ts::discount" in text
+    assert "discount(150, true)" in text and "returns 135" in text and "returns 120" in text
+    with ledger.locked(cfg.state_dir) as data:
+        assert any(f["kind"] == "behavior_difference" and f["item"] == "discount" for f in data["findings"])
+
+
+def test_same_behaviour_is_a_note_with_reach_and_planted_bugs(tmp_path, make_cfg, monkeypatch):
+    _common, post_edit, event, cfg = _hook(tmp_path, make_cfg, monkeypatch,
+                                           PRICING.replace("sum += l.price * l.qty;", "sum += l.qty * l.price;"))
+    out = post_edit.handle(event)
+    note = out["hookSpecificOutput"]["additionalContext"]
+    assert "ran src/pricing.ts::total before and after this edit: no difference" in note
+    assert "planted" in note.lower() or "bugs" in note.lower()
+
+
+def test_method_gets_a_receiver_and_state_change_is_different(tmp_path, make_cfg, monkeypatch):
+    _common, post_edit, event, cfg = _hook(tmp_path, make_cfg, monkeypatch,
+                                           PRICING.replace("this.items.push(n);", "this.items.push(n, n);"))
+    with pytest.raises(_common.Wake) as woke:
+        post_edit.handle(event)
+    text = str(woke.value)
+    assert "Cart.add" in text and "new Cart(" in text
+
+
+def test_comment_only_edit_gives_nothing(tmp_path, make_cfg, monkeypatch):
+    _common, post_edit, event, cfg = _hook(tmp_path, make_cfg, monkeypatch,
+                                           PRICING.replace("return amount;", "return amount; // unchanged"))
+    assert post_edit.handle(event) is None
+
+
+def test_targets_for_a_ts_file_skip_python_parts(tmp_path, make_cfg):
+    files = {"src/pricing.ts": PRICING}
+    root = write_tree(tmp_path / "p", {"src/pricing.ts": PRICING.replace("> 100", ">= 100")})
+    cfg = make_cfg(root)
+    write_tree(cfg.state_dir / "baseline", files)
+    with ledger.locked(cfg.state_dir) as data:
+        ts = engine.targets_for(cfg, "src/pricing.ts", data)
+    assert [t.qualname for t in ts] == ["discount"]
+    results = diff.run(cfg, str(cfg.state_dir / "baseline"), str(root), ts)
+    assert results[0].status in (diff.DIFFERENT, diff.DONE, diff.UNTESTED)
+
+
+STORE = '''export class Store {
+  constructor(private prices: Map<string, number>) {}
+  price(sku: string): number { return this.prices.get(sku) ?? 0; }
+}
+
+export function quote(store: Store, sku: string, qty: number): number {
+  const p = store.price(sku);
+  if (p > 50) {
+    return p * qty * 0.95;
+  }
+  return p * qty;
+}
+'''
+QUOTE_HARNESS = '''import { Store } from "@tree/src/store";
+export const TARGET = "src/store.ts::quote";
+export function generate(rng: any) {
+  const m = new Map<string, number>([["a", rng.int(0, 100)], ["b", rng.int(0, 100)]]);
+  return { args: [new Store(m), rng.choice(["a", "b", "c"]), rng.int(0, 5)] };
+}
+'''
+
+
+def test_harness_request_submit_and_use_for_a_ts_target(tmp_path, make_cfg, monkeypatch):
+    from guardlib import harness
+    sys.path.insert(0, str(PLUGIN / "scripts"))
+    try:
+        import _common
+        import post_edit
+    finally:
+        sys.path.remove(str(PLUGIN / "scripts"))
+    new = STORE.replace("* 0.95", "* 0.9")
+    root = write_tree(tmp_path / "p", {"src/store.ts": new})
+    cfg = make_cfg(root, behavioral_diff={"mutants": 0}, harness={"request": "note"})
+    write_tree(cfg.state_dir / "baseline", {"src/store.ts": STORE})
+    with ledger.locked(cfg.state_dir) as data:
+        data["baseline_ok"] = True
+    monkeypatch.setattr(post_edit, "load_guard", lambda event, fp=None: (str(root), cfg))
+    event = {"tool_input": {"file_path": str(root / "src/store.ts")}, "cwd": str(root)}
+    note = post_edit.handle(event)["hookSpecificOutput"]["additionalContext"]
+    assert "could not check src/store.ts::quote" in note and "harness_request" in note
+    req = harness.request_text(cfg, harness.find_target(cfg, "src/store.ts::quote"))
+    assert "TypeScript generator harness" in req and 'from "@tree/src/store"' in req
+    rep = harness.submit(cfg, "src/store.ts::quote", QUOTE_HARNESS)
+    assert rep.startswith("Valid") and "Stored" in rep
+    assert (cfg.state_dir / "harnesses" / "ts").is_dir()
+    with ledger.locked(cfg.state_dir) as data:
+        data["harness_asked"] = []
+    with pytest.raises(_common.Wake) as woke:
+        post_edit.handle(event)
+    assert "quote(" in str(woke.value) and "[harness" in str(woke.value)

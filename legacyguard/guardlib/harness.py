@@ -67,9 +67,40 @@ def folder(cfg) -> Path:
     return Path(cfg.state_dir) / "harnesses" / "py"
 
 
+def is_node(file: str) -> bool:
+    """M5: a TS/JS target (its harness is a TS module run by the Node runner)."""
+    import lang
+    adapter = lang.for_path(file)
+    return adapter is not None and adapter.name in ("typescript", "tsx", "javascript")
+
+
 def paths(cfg, file: str, qualname: str) -> tuple[Path, Path]:
     k = key(file, qualname)
+    if is_node(file):
+        ts = Path(cfg.state_dir) / "harnesses" / "ts"
+        return ts / f"{k}.ts", ts / f"{k}.json"
     return folder(cfg) / f"{k}.py", folder(cfg) / f"{k}.json"
+
+
+TS_TEMPLATE = '''// Harness for {target}. Draw every value from rng; no clock, I/O or randomness of your own.
+import {{ {name_import} }} from "@tree/{module_path}";
+
+export const TARGET = "{target}";
+
+export function generate(rng: any) {{
+  // rng.int(lo, hi), rng.float(lo, hi), rng.decimal(lo, hi, places), rng.bool(p), rng.choice(seq),
+  // rng.string(alphabet, min, max), rng.bytes(min, max), rng.list(gen, min, max), rng.maybe(gen, p)
+  // Return the call's arguments: {{ args: [...] }}, or for a method {{ self: new Class(...), args: [...] }}.
+  // A fake for a dependency (an HTTP client, a store) is a plain object or class written here; whatever it records
+  // in its own fields is compared as the argument's state after the call.
+  return {{ args: [{args}] }};
+}}
+
+export function examples() {{ // optional: fixed records you believe matter (boundaries)
+  return [];
+}}
+// Optional: export function call(target, record) to make the call yourself.
+'''
 
 
 def load_meta(cfg, file: str, qualname: str) -> dict:
@@ -194,13 +225,14 @@ def request_text(cfg, t) -> str:
         chains = [p["text"] for p in adapter.guard_chain(t.source, t.source_start, [list(g) for g in t.old_gate])]
     except Exception:  # noqa: BLE001 - the request goes out without chains
         pass
-    module, _ = diff.module_for(t.file, str(baseline.baseline_dir(cfg)))
     name = t.qualname.split(".")[0]
+    node = is_node(t.file)
+    module = "" if node else diff.module_for(t.file, str(baseline.baseline_dir(cfg)))[0]
     kwargs = ", ".join(f'"{p["name"]}": ...' for p in t.params if p["name"] not in ("self", "cls")
                        and not p["name"].startswith("*"))
     parts = [
         f"Harness request for {t.file}::{t.qualname} ({left} of {cap} submissions left for this edit).",
-        "Write a Python generator harness and send it with submit_harness(target, code). It is validated on the code "
+        f"Write a {'TypeScript' if node else 'Python'} generator harness and send it with submit_harness(target, code). It is validated on the code "
         "before the edit only; the guard then runs old and new code on the same recipes and judges them itself.",
         "Rules: draw every value from rng (no random, clock, files or network of your own); build inputs, do not assert; "
         "aim at the changed statements below.",
@@ -212,8 +244,14 @@ def request_text(cfg, t) -> str:
         parts.append("\nWhat must hold to reach them:\n- " + "\n- ".join(chains))
     if meta.get("report"):
         parts.append("\nLast validation report:\n" + str(meta["report"].get("text") or "")[:3000])
-    parts.append("\nTemplate:\n" + TEMPLATE.format(target=f"{t.file}::{t.qualname}", module=module, name_import=name,
-                                                   kwargs=kwargs))
+    if node:
+        import re as _re
+        parts.append("\nTemplate:\n" + TS_TEMPLATE.format(
+            target=f"{t.file}::{t.qualname}", name_import=name, module_path=_re.sub(r"\.[cm]?[jt]sx?$", "", t.file),
+            args=", ".join(f"/* {p['name']} */" for p in t.params)))
+    else:
+        parts.append("\nTemplate:\n" + TEMPLATE.format(target=f"{t.file}::{t.qualname}", module=module, name_import=name,
+                                                       kwargs=kwargs))
     return "\n".join(parts)
 
 
@@ -271,7 +309,7 @@ def submit(cfg, target: str, code: str) -> str:
         return (f"Not accepted: {cap} harnesses were already submitted for {t.file}::{t.qualname} in this edit; it stays "
                 f"untested (no valid harness).")
     subs[_new_hash(t)] = used + 1
-    report = validate(cfg, t, code)
+    report = validate_node(cfg, t, code) if is_node(t.file) else validate(cfg, t, code)
     path, _ = paths(cfg, t.file, t.qualname)
     had = path.is_file() and meta.get("valid") and meta.get("old_hash") == old_hash(t)
     reached = len((report.get("reach") or {}).get("reached") or [])
@@ -292,6 +330,27 @@ def submit(cfg, target: str, code: str) -> str:
     tail = (" Stored; the next check of this function uses it." if report["valid"] else
             f" Not stored. {cap - used - 1} submissions left for this edit.")
     return report["text"] + tail
+
+
+def validate_node(cfg, t, code: str) -> dict:
+    """M5: the same rules for a TS/JS harness, through the Node runner (runner.node_diff.validate_harness)."""
+    from runner import node_diff
+    tmp = Path(cfg.state_dir) / "harnesses" / "ts" / f"_candidate_{key(t.file, t.qualname)}.ts"
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    tmp.write_text(code)
+    try:
+        rep = node_diff.validate_harness(str(baseline.baseline_dir(cfg)), t.file, t.qualname, str(tmp),
+                                         [ln for a, b in t.old_gate for ln in range(a, b + 1)],
+                                         samples=int(settings(cfg).get("samples", SAMPLES)),
+                                         sandbox=str(cfg.behavioral_diff.get("os_sandbox", "auto")))
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+    rep["reach"] = {"reached": [[ln, ln] for ln in rep.get("reach", {}).get("reached", [])],
+                    "unreached": [[ln, ln] for ln in rep.get("reach", {}).get("unreached", [])]}
+    return rep
 
 
 def validate(cfg, t, code: str) -> dict:

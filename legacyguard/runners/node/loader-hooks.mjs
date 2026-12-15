@@ -5,8 +5,8 @@
 //   ESM `export { NAME as __lg_target__ };`, CommonJS `module.exports.__lg_target__ = NAME;`. Appending at the end
 //   keeps every byte offset (and so the coverage) in place.
 // - TypeScript (D2 a): the target file is stripped in place by Node (types become spaces, so every byte offset and so
-//   the coverage stays exact); syntax that needs transforming (enum, namespace, parameter properties) in the target is
-//   a set-up failure that says so. Other TS files (harnesses, project modules) are transformed with Node's own
+//   the coverage stays exact); a target strip mode refuses (enum, namespace, parameter properties) arrives already
+//   transformed by the runner, which maps coverage back through the source map. Other TS files (harnesses, project modules) are transformed with Node's own
 //   stripTypeScriptTypes(mode "transform"); their line numbers are not used.
 
 import { existsSync, readFileSync } from "node:fs";
@@ -17,6 +17,7 @@ let ROOT = null;
 let TARGET_URL = null;
 let TARGET_NAME = null;
 let SOURCE_OVERRIDE = null; // a planted-bug copy of the target file's text (mutants run in OLD only)
+let TRANSFORMED = null; // the target already transformed to JS by the runner (TS that strip mode refuses)
 const EXTS = ["", ".ts", ".mts", ".js", ".mjs", ".cts", ".cjs", "/index.ts", "/index.js"];
 
 export async function initialize(data) {
@@ -24,6 +25,7 @@ export async function initialize(data) {
   TARGET_URL = data.targetUrl;
   TARGET_NAME = data.targetName;
   SOURCE_OVERRIDE = data.sourceOverride ?? null;
+  TRANSFORMED = data.transformed ?? null;
 }
 
 export async function resolve(specifier, context, next) {
@@ -69,9 +71,11 @@ export async function load(url, context, next) {
   }
   const path = fileURLToPath(url);
   const ts = /\.[mc]?ts$/.test(path);
-  let source = SOURCE_OVERRIDE ?? readFileSync(path, "utf8");
-  const cjs = isCommonJs(path, source);
-  source += cjs ? `\n;module.exports.__lg_target__ = ${TARGET_NAME};\n` : `\n;export { ${TARGET_NAME} as __lg_target__ };\n`;
-  const format = cjs ? (ts ? "commonjs-typescript" : "commonjs") : (ts ? "module-typescript" : "module");
+  const raw = SOURCE_OVERRIDE ?? readFileSync(path, "utf8");
+  const cjs = isCommonJs(path, raw);
+  let source = TRANSFORMED ?? raw;
+  if (TARGET_NAME !== "default") source += cjs ? `\n;module.exports.__lg_target__ = ${TARGET_NAME};\n` : `\n;export { ${TARGET_NAME} as __lg_target__ };\n`;
+  const asTs = ts && TRANSFORMED === null;
+  const format = cjs ? (asTs ? "commonjs-typescript" : "commonjs") : (asTs ? "module-typescript" : "module");
   return { format, source, shortCircuit: true };
 }

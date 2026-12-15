@@ -1,0 +1,117 @@
+"""M5 step 2: the TypeScript/JavaScript adapter (lang/typescript.py): symbols, changed targets and gates, guard
+chains, planted bugs, and the literal/grid inputs (runner/ts_inputs.py). Pure Python, no Node."""
+import pytest
+
+pytest.importorskip("tree_sitter_typescript")
+pytest.importorskip("tree_sitter_javascript")
+
+import lang  # noqa: E402
+from lang import typescript as T  # noqa: E402
+from runner import ts_inputs  # noqa: E402
+
+SRC = '''import { x } from "./x";
+type Money = number;
+
+export function fee(days: number, vip = false): Money {
+  if (days > 5 && !vip) {
+    return days * 2;
+  }
+  return 0;
+}
+
+export const late = async (n: number) => n + 1;
+
+export class Account {
+  balance = 0;
+  @Log() charge(n: number): number {
+    this.balance -= n;
+    return this.balance;
+  }
+  get total() { return this.balance; }
+  onEvent = (e: string) => { return e.length; };
+  static make(): Account { return new Account(); }
+}
+
+function outer() {
+  function inner() { return 1; }
+  return inner;
+}
+
+export default function (a: string) { return a; }
+'''
+
+
+def names():
+    return {s.qualname: s for s in T.extract(SRC)[0]}
+
+
+def test_registered_by_extension():
+    assert lang.for_path("a/b.ts").name == "typescript"
+    assert lang.for_path("a/b.TSX").name == "tsx"
+    assert lang.for_path("a/b.mjs").name == "javascript"
+    assert lang.for_path("a/b.py").name == "python"
+
+
+def test_symbols_and_params():
+    n = names()
+    for q in ("fee", "late", "Account", "Account.charge", "Account.total", "Account.onEvent", "Account.make",
+              "outer", "outer.inner", "default"):
+        assert q in n, q
+    assert n["Account.charge"].kind == "method" and n["Account.charge"].decorators == ["Log()"]
+    assert [(p["name"], p["annotation"], p["default"]) for p in n["fee"].params] == [
+        ("days", "number", None), ("vip", None, "false")]
+    js = {s.qualname for s in T.extract("function f(a, b = 1, ...c) { return a }\nconst g = x => x;", "javascript")[0]}
+    assert js == {"f", "g"}
+
+
+def test_changed_targets_gates_and_noise():
+    new = SRC.replace("return days * 2;", "return days * 3;")
+    (t,) = T.changed_targets("src/a.ts", SRC, new, "typescript")
+    assert t.qualname == "fee" and t.old_gate == [[6, 6]] and t.new_gate == [[6, 6]]
+    assert T.changed_targets("src/a.ts", SRC, SRC.replace("return 0;", "return 0; // none"), "typescript") == []
+    assert T.changed_targets("src/a.ts", SRC, SRC.replace("  return 0;", "\n  return 0;"), "typescript") == []
+    # a nested function's change belongs to its enclosing function
+    nested = T.changed_targets("src/a.ts", SRC, SRC.replace("return 1; }", "return 2; }"), "typescript")
+    assert [t.qualname for t in nested] == ["outer"]
+    # an added line only: new gate, no old gate
+    (added,) = T.changed_targets("src/a.ts", SRC, SRC.replace("    this.balance -= n;\n",
+                                                              "    this.balance -= n;\n    this.balance -= 1;\n"),
+                                 "typescript")
+    assert added.qualname == "Account.charge" and added.old_gate == [] and added.new_gate == [[17, 17]]
+
+
+def test_guard_chain_names_the_conditions():
+    n = names()["fee"]
+    (c,) = T.guard_chain(n.node_text, n.line_start, [[6, 6]])
+    assert c["text"] == "line 6 only runs when `days > 5 && !vip` on line 5 is true."
+    (e,) = T.guard_chain(n.node_text, n.line_start, [[8, 8]])
+    assert "runs whenever" in e["text"]
+
+
+def test_tree_sitter_mutants_keep_lines():
+    ms = T.mutants(SRC, [5, 6], 8)
+    assert {(m["from"], m["to"]) for m in ms} >= {(">", ">="), ("&&", "||"), ("*", "/")}
+    assert all(m["source"].count("\n") == SRC.count("\n") for m in ms)
+    assert ("!", "") in {(m["from"], m["to"]) for m in ms}
+
+
+def test_literal_calls_and_grid(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.ts").write_text(SRC)
+    (tmp_path / "src" / "use.test.ts").write_text(
+        'fee(7, true);\nfee(-1);\nfee(x, 2);\nacct.charge(5);\nnew Account();\nfee(7, true);\nfee(undefined, [1, {"k": "v"}]);\n')
+    assert ts_inputs.literal_calls(str(tmp_path), "fee") == [[7, True], [-1], [{"t": "undefined"}, [1, {"k": "v"}]]]
+    assert ts_inputs.literal_calls(str(tmp_path), "charge") == [[5]]
+    assert ts_inputs.literal_calls(str(tmp_path), "Account", constructor=True) == [[]]
+    g = ts_inputs.grid([{"name": "n", "annotation": "number", "default": None, "optional": False},
+                        {"name": "s", "annotation": "'a' | 'b'", "default": None, "optional": True}], [42], n=10)
+    assert len(g) == 10 and any(r[0] == 42 for r in g) and any(r[0] == 43 for r in g)
+    assert {r[1] if not isinstance(r[1], dict) else "undef" for r in g} <= {"a", "b", "undef"}
+    assert ts_inputs.grid([{"name": "d", "annotation": "Date", "default": None, "optional": False}], []) == []
+
+
+def test_interfaces_build_objects():
+    ts_inputs.TYPES.clear()
+    ts_inputs.TYPES.update(ts_inputs.object_types("interface Line { price: number; qty?: number }"))
+    pool = ts_inputs._pool("Line[]", None, [])
+    assert pool[0] == [] and isinstance(pool[1][0], dict) and "price" in pool[1][0]

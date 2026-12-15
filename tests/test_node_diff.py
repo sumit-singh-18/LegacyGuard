@@ -145,7 +145,9 @@ def test_broken_when_the_edited_file_no_longer_loads(tmp_path):
     assert r.status == "broken" and "boom at load" in r.reason
 
 
-def test_enum_in_the_target_file_is_a_named_setup_failure(tmp_path):
-    old, new = trees(tmp_path, BASE + "\nenum Tier { Low, High }\n", BASE + "\nenum Tier { Low, High }\n")
-    (o,) = node_diff.run_tree(new, "src/fee.ts", "lateFee", [{"id": 1, "args": [1, 1]}])
-    assert o["k"] == "setup_failed" and "strip-only" in o["error"]
+def test_enum_in_the_target_file_is_transformed_and_lines_map_back(tmp_path):
+    src = "enum Tier { Low, High }\n" + BASE  # every line of BASE moves down by one
+    old, new = trees(tmp_path, src, src)
+    (a, b) = node_diff.run_tree(new, "src/fee.ts", "lateFee", [{"id": 1, "args": [3, 100]}, {"id": 2, "args": [9, 100]}])
+    assert a["k"] == b["k"] == "return"
+    assert 16 in b["lines"] and 16 not in a["lines"] and 18 in a["lines"]
