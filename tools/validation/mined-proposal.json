@@ -1,0 +1,526 @@
+[
+ {
+  "repo": "marshmallow-code/marshmallow",
+  "fixed": "5761beab3985d654d712f9326e08bfb2e2ec9c4c",
+  "buggy": "d08471b17880c62b789971ada638707a11d3f8d4",
+  "date": "2026-10-19",
+  "subject": "Fix Pluck handling of empty data_key",
+  "license": "MIT",
+  "functions": [
+   "src/marshmallow/fields.py::Pluck._field_data_key"
+  ],
+  "constants": [],
+  "files": [
+   "src/marshmallow/fields.py"
+  ],
+  "tests": [
+   "tests/test_fields.py"
+  ]
+ },
+ {
+  "repo": "marshmallow-code/marshmallow",
+  "fixed": "902f99c4151d1f0c4c3b8e8dfbafc7b6a76aeaa6",
+  "buggy": "3207be31474530f7c0685dfbd7b4faca5b35fbf5",
+  "date": "2026-08-08",
+  "subject": "Fix URL validator rejecting a fragment after an empty path (#3016)",
+  "license": "MIT",
+  "functions": [
+   "src/marshmallow/validate.py::URL.RegexMemoizer._regex_generator"
+  ],
+  "constants": [],
+  "files": [
+   "src/marshmallow/validate.py"
+  ],
+  "tests": [
+   "tests/test_validate.py"
+  ]
+ },
+ {
+  "repo": "pallets/werkzeug",
+  "fixed": "884437aef93e543ebaff3b9cdbe857ee47e7e00c",
+  "buggy": "1b00618e787f40dfb21eba29caf8f8be7c8e1d93",
+  "date": "2026-07-29",
+  "subject": "fix boolean logic for external url",
+  "license": "BSD-3-Clause",
+  "functions": [
+   "src/werkzeug/routing/map.py::MapAdapter.build"
+  ],
+  "constants": [],
+  "files": [
+   "src/werkzeug/routing/map.py"
+  ],
+  "tests": [
+   "tests/test_routing.py"
+  ]
+ },
+ {
+  "repo": "pallets/click",
+  "fixed": "7e2545f4d99bf0233020e6e1c04d2f4e2f46b259",
+  "buggy": "6ca1f700e9d8c79517b04f6b004d92f6271c9183",
+  "date": "2026-11-19",
+  "subject": "Fix name clash after normalization such that name becomes unreachable",
+  "license": "BSD-3-Clause",
+  "functions": [
+   "src/click/core.py::Command.parse_args"
+  ],
+  "constants": [],
+  "files": [
+   "src/click/core.py"
+  ],
+  "tests": [
+   "tests/test_options.py"
+  ]
+ },
+ {
+  "repo": "pallets/click",
+  "fixed": "c53d3732b98c764932e146c007146ad402acb229",
+  "buggy": "bb695aaecdef95832d167fc1d508921745aa824e",
+  "date": "2026-10-06",
+  "subject": "Fix `show_envvar` output for a sequence or an empty `envvar`",
+  "license": "BSD-3-Clause",
+  "functions": [
+   "src/click/core.py::Option.get_error_hint",
+   "src/click/core.py::Option.get_help_extra"
+  ],
+  "constants": [],
+  "files": [
+   "src/click/core.py"
+  ],
+  "tests": [
+   "tests/test_options.py"
+  ]
+ },
+ {
+  "repo": "pallets-eco/wtforms",
+  "fixed": "467eb9ad6a94de5027d1553e0f91071305832446",
+  "buggy": "0d84299adf5a2dd55ae7d06984f8d3173815f2e4",
+  "date": "2026-11-01",
+  "subject": "fix: render lazy labels in shorthand dict choices",
+  "license": "BSD-3-Clause",
+  "functions": [
+   "src/wtforms/fields/choices.py::SelectFieldBase._is_shorthand_dict"
+  ],
+  "constants": [],
+  "files": [
+   "src/wtforms/fields/choices.py"
+  ],
+  "tests": [
+   "tests/fields/test_select.py"
+  ]
+ },
+ {
+  "repo": "pallets-eco/wtforms",
+  "fixed": "153f171f600a715f7a64a32138cbd9945e14915d",
+  "buggy": "4969b4fa394e628c7315dd150a80d6bfc94a583b",
+  "date": "2026-11-01",
+  "subject": "fix: keep the parent index when a nested FieldList appends entries after renumbering",
+  "license": "BSD-3-Clause",
+  "functions": [
+   "src/wtforms/fields/list.py::FieldList.__init__",
+   "src/wtforms/fields/list.py::FieldList._add_entry"
+  ],
+  "constants": [],
+  "files": [
+   "src/wtforms/fields/list.py"
+  ],
+  "tests": [
+   "tests/fields/test_list.py"
+  ]
+ },
+ {
+  "repo": "andialbrecht/sqlparse",
+  "fixed": "bb3c50a52dc2f267c786f0d99c27b25519f9331f",
+  "buggy": "60cdc649726bf1bc4f1b336050560b336da715ec",
+  "date": "2026-10-20",
+  "subject": "fix: escape dollar signs in PHP output format (CVE-2026-112307)",
+  "license": "BSD-3-Clause",
+  "functions": [
+   "sqlparse/filters/output.py::OutputPHPFilter._process"
+  ],
+  "constants": [],
+  "files": [
+   "sqlparse/filters/output.py"
+  ],
+  "tests": [
+   "tests/test_format.py"
+  ]
+ },
+ {
+  "repo": "andialbrecht/sqlparse",
+  "fixed": "f66d12c245412f28c58f045b646eb53c0e691b8b",
+  "buggy": "df8e28495a87954a9d52de70c33ef7225c53b28f",
+  "date": "2026-07-25",
+  "subject": "Fix get_real_name for names with more than two dotted parts (#332)",
+  "license": "BSD-3-Clause",
+  "functions": [
+   "sqlparse/sql.py::NameAliasMixin.get_real_name"
+  ],
+  "constants": [],
+  "files": [
+   "sqlparse/sql.py"
+  ],
+  "tests": [
+   "tests/test_parse.py"
+  ]
+ },
+ {
+  "repo": "pypa/packaging",
+  "fixed": "cf2cdf099375f7e208168cd2d8880699aeef0583",
+  "buggy": "f91ea7931fa551eb498ca2cdf5644dbbf20bcbc6",
+  "date": "2026-11-19",
+  "subject": "fix: free-threaded wheel tags when a generic ABI comes first (#1555)",
+  "license": "NOASSERTION",
+  "functions": [
+   "src/packaging/tags.py::_is_threaded_cpython"
+  ],
+  "constants": [
+   "__lazy_modules__"
+  ],
+  "files": [
+   "src/packaging/tags.py"
+  ],
+  "tests": [
+   "tests/test_tags.py"
+  ]
+ },
+ {
+  "repo": "pypa/packaging",
+  "fixed": "5a7d3386d2777180a381eb947f21293124ce8df5",
+  "buggy": "a00861f4cb12f5705a95e277862cdcd7387abfde",
+  "date": "2026-11-13",
+  "subject": "fix(requirements): parse === followed by a spaced specifier (#1531)",
+  "license": "NOASSERTION",
+  "functions": [
+   "src/packaging/_parser.py::_try_parse_specifier_set"
+  ],
+  "constants": [],
+  "files": [
+   "src/packaging/_parser.py"
+  ],
+  "tests": [
+   "tests/test_requirements.py"
+  ]
+ },
+ {
+  "repo": "python-poetry/tomlkit",
+  "fixed": "cb9cb4c4a434463891592479e1c01cabe5d68e06",
+  "buggy": "ce90030aad6f76495469a308547111dd3e5c770e",
+  "date": "2026-12-04",
+  "subject": "fix: write the underlying characters of str subclasses in dumps() (#726)",
+  "license": "MIT",
+  "functions": [
+   "tomlkit/_utils.py::escape_string"
+  ],
+  "constants": [],
+  "files": [
+   "tomlkit/_utils.py"
+  ],
+  "tests": [
+   "tests/test_utils.py"
+  ]
+ },
+ {
+  "repo": "python-poetry/tomlkit",
+  "fixed": "ce90030aad6f76495469a308547111dd3e5c770e",
+  "buggy": "0bfd751461c52701425905bda7ad28d5a806dd7f",
+  "date": "2026-12-04",
+  "subject": "fix: decode bytes strictly as UTF-8 when parsing (#721)",
+  "license": "MIT",
+  "functions": [
+   "tomlkit/parser.py::Parser.__init__"
+  ],
+  "constants": [],
+  "files": [
+   "tomlkit/parser.py"
+  ],
+  "tests": [
+   "tests/test_api.py",
+   "tests/test_toml_tests.py"
+  ]
+ },
+ {
+  "repo": "python-babel/babel",
+  "fixed": "fcead2cc43a5a07027259abedc469cdd94c651e8",
+  "buggy": "b15eb7bd3af46d93d568d41cd46812eb7338c856",
+  "date": "2026-11-24",
+  "subject": "Fix compact decimal plural selection after rounding (#1430)",
+  "license": "BSD-3-Clause",
+  "functions": [
+   "babel/numbers.py::_get_compact_format"
+  ],
+  "constants": [],
+  "files": [
+   "babel/numbers.py"
+  ],
+  "tests": [
+   "tests/test_numbers.py",
+   "tests/test_numbers_format_decimal.py"
+  ]
+ },
+ {
+  "repo": "python-babel/babel",
+  "fixed": "19e8571f82a27491486d62ab50fcfadfcfc73201",
+  "buggy": "fc63c11cf3f941d6122780467f69f242788d151a",
+  "date": "2026-11-24",
+  "subject": "Merge: Fix crash when no compendium is given",
+  "license": "BSD-3-Clause",
+  "functions": [
+   "babel/messages/frontend.py::MergeCatalog.finalize_options"
+  ],
+  "constants": [],
+  "files": [
+   "babel/messages/frontend.py"
+  ],
+  "tests": [
+   "tests/messages/frontend/test_merge.py"
+  ]
+ },
+ {
+  "repo": "collective/icalendar",
+  "fixed": "a8aaee0fbe7f13b076839212aefa5d601da1515d",
+  "buggy": "629df40312cb31349f5ea7ce046de02c8b9c2449",
+  "date": "2026-11-23",
+  "subject": "fix(prop): reject a zero-length period (#2103)",
+  "license": "BSD-2-Clause",
+  "functions": [
+   "src/icalendar/prop/dt/period.py::vPeriod.__init__",
+   "src/icalendar/prop/dt/period.py::vPeriod.from_xcal"
+  ],
+  "constants": [],
+  "files": [
+   "src/icalendar/prop/dt/period.py"
+  ],
+  "tests": [
+   "src/icalendar/tests/prop/test_vPeriod.py",
+   "src/icalendar/tests/rfc_6321_xcal/prop/test_period.py",
+   "src/icalendar/tests/test_issue_1633.py"
+  ]
+ },
+ {
+  "repo": "collective/icalendar",
+  "fixed": "2eb6c1d9afeec9ba53338cda730f0ac00fe18e99",
+  "buggy": "ddc477c42522be997590e542d8e02eca730da03c",
+  "date": "2026-11-14",
+  "subject": "remove invalid XML characters from vCalAddress xCal output (#1969)",
+  "license": "BSD-2-Clause",
+  "functions": [
+   "src/icalendar/parser/xcal/string.py::_to_valid_xml_string",
+   "src/icalendar/prop/cal_address.py::vCalAddress.to_xcal"
+  ],
+  "constants": [],
+  "files": [
+   "src/icalendar/parser/xcal/string.py",
+   "src/icalendar/prop/cal_address.py"
+  ],
+  "tests": [
+   "src/icalendar/tests/rfc_6321_xcal/test_text_escape.py"
+  ]
+ },
+ {
+  "repo": "networkx/networkx",
+  "fixed": "2fbfa1447c2780e80d357df01e5c940186356a05",
+  "buggy": "7bae4cac876598a7f4a2b624f7948fea12ee785e",
+  "date": "2026-12-01",
+  "subject": "FIX: Validate chordality in chordal_graph_cliques (#9037)",
+  "license": "NOASSERTION",
+  "functions": [
+   "networkx/algorithms/chordal.py::chordal_graph_cliques"
+  ],
+  "constants": [],
+  "files": [
+   "networkx/algorithms/chordal.py"
+  ],
+  "tests": [
+   "networkx/algorithms/tests/test_chordal.py"
+  ]
+ },
+ {
+  "repo": "networkx/networkx",
+  "fixed": "6855cd586982cc2e4710b8eb87251ccf56674bf1",
+  "buggy": "5f9d15fb7e40d00f75908760725fb0c7dc1f50d4",
+  "date": "2026-11-12",
+  "subject": "Fix: weisfeiler_lehman_graph_hash drops directed edge-label prefixes causing hash collisions (#8946)",
+  "license": "NOASSERTION",
+  "functions": [
+   "networkx/algorithms/graph_hashing.py::_neighborhood_aggregate_directed",
+   "networkx/algorithms/graph_hashing.py::weisfeiler_lehman_graph_hash",
+   "networkx/algorithms/graph_hashing.py::weisfeiler_lehman_subgraph_hashes"
+  ],
+  "constants": [],
+  "files": [
+   "networkx/algorithms/graph_hashing.py"
+  ],
+  "tests": [
+   "networkx/algorithms/tests/test_graph_hashing.py"
+  ]
+ },
+ {
+  "repo": "python-attrs/cattrs",
+  "fixed": "5bf7c972939248b8e48c9f750fbfd982e5c5b1f9",
+  "buggy": "bc34a466a878d3259d01d0169b3fb95420d7d50d",
+  "date": "2026-09-14",
+  "subject": "Escape the index note when structuring heterogeneous tuples",
+  "license": "MIT",
+  "functions": [
+   "src/cattrs/gen/__init__.py::make_hetero_tuple_structure_fn"
+  ],
+  "constants": [],
+  "files": [
+   "src/cattrs/gen/__init__.py"
+  ],
+  "tests": [
+   "tests/test_tuples.py"
+  ]
+ },
+ {
+  "repo": "python-attrs/cattrs",
+  "fixed": "f2e42f3c69dabd48dd1a5b8fb1aad9c1d39c339a",
+  "buggy": "82b02c07ca535a1ba656b935767d819eac9d383b",
+  "date": "2026-08-09",
+  "subject": "Improve TypedDict key quoting",
+  "license": "MIT",
+  "functions": [
+   "src/cattrs/gen/typeddicts.py::make_dict_unstructure_fn",
+   "src/cattrs/gen/typeddicts.py::make_dict_structure_fn"
+  ],
+  "constants": [],
+  "files": [
+   "src/cattrs/gen/typeddicts.py"
+  ],
+  "tests": [
+   "tests/test_typeddicts.py"
+  ]
+ },
+ {
+  "repo": "python-humanize/humanize",
+  "fixed": "318888db38ac12e5aaf3144546a11b8ebe60555d",
+  "buggy": "d16e6352c9785c5ab86de0133222bd22e89b0db2",
+  "date": "2026-11-12",
+  "subject": "Fix `OverflowError` in `naturaltime`/`precisedelta` for far-future dates (#479)",
+  "license": "MIT",
+  "functions": [
+   "src/humanize/time.py::_abs_timedelta"
+  ],
+  "constants": [],
+  "files": [
+   "src/humanize/time.py"
+  ],
+  "tests": [
+   "tests/test_time.py"
+  ]
+ },
+ {
+  "repo": "python-humanize/humanize",
+  "fixed": "392aef707c0e74341ab4a51420984e9ea6b566c5",
+  "buggy": "ca892b368a535a79cc5e2181d052245b94fd6652",
+  "date": "2026-09-16",
+  "subject": "Fix `naturaldelta` truncating years instead of rounding (#295)",
+  "license": "MIT",
+  "functions": [
+   "src/humanize/time.py::naturaldelta"
+  ],
+  "constants": [],
+  "files": [
+   "src/humanize/time.py"
+  ],
+  "tests": [
+   "tests/test_time.py"
+  ]
+ },
+ {
+  "repo": "Python-Markdown/markdown",
+  "fixed": "6c359afebabad18c6c4cc54b92f3c9787f2b19cc",
+  "buggy": "b818f419a14b871efc93f18249790456375646c6",
+  "date": "2026-11-27",
+  "subject": "Fix boolean fenced code attributes without codehilite",
+  "license": "BSD-3-Clause",
+  "functions": [
+   "markdown/extensions/fenced_code.py::FencedBlockPreprocessor.run"
+  ],
+  "constants": [],
+  "files": [
+   "markdown/extensions/fenced_code.py"
+  ],
+  "tests": [
+   "tests/test_syntax/extensions/test_fenced_code.py"
+  ]
+ },
+ {
+  "repo": "Python-Markdown/markdown",
+  "fixed": "2c96e36ba4750cf18583d62e2fcecff49e077419",
+  "buggy": "4177c1b8f38541b40111f0258919e000d1a76a50",
+  "date": "2026-11-17",
+  "subject": "Fix toc crash on a heading with a valueless data-toc-label",
+  "license": "BSD-3-Clause",
+  "functions": [
+   "markdown/extensions/toc.py::TocTreeprocessor.run"
+  ],
+  "constants": [],
+  "files": [
+   "markdown/extensions/toc.py"
+  ],
+  "tests": [
+   "tests/test_syntax/extensions/test_toc.py"
+  ]
+ },
+ {
+  "repo": "PyCQA/isort",
+  "fixed": "940b5ae134f031691c0e1b830439a27d4fde614d",
+  "buggy": "b5dd9dd96cec80b294b4207a58285f6daa963bb6",
+  "date": "2026-11-15",
+  "subject": "Respect comment_prefix for section headings and footers",
+  "license": "MIT",
+  "functions": [
+   "isort/output.py::sorted_imports",
+   "isort/settings.py::Config.section_comments",
+   "isort/settings.py::Config.section_comments_end"
+  ],
+  "constants": [],
+  "files": [
+   "isort/output.py",
+   "isort/settings.py"
+  ],
+  "tests": [
+   "tests/unit/test_isort.py",
+   "tests/unit/test_settings.py"
+  ]
+ },
+ {
+  "repo": "PyCQA/isort",
+  "fixed": "8f7d3268b17be7817938fe7f60df4bf43459edb2",
+  "buggy": "5283a334a7eabbd26a6b7ad502cae9e8311c6ce4",
+  "date": "2026-11-15",
+  "subject": "Fix isort skipping a line whose semicolon is followed by a comment",
+  "license": "MIT",
+  "functions": [
+   "isort/_parse_utils.py::skip_line",
+   "isort/parse.py::file_contents"
+  ],
+  "constants": [],
+  "files": [
+   "isort/_parse_utils.py",
+   "isort/parse.py"
+  ],
+  "tests": [
+   "tests/unit/test_isort.py"
+  ]
+ },
+ {
+  "repo": "marshmallow-code/apispec",
+  "fixed": "e916ed4179c9376ab10f7b3d5d69cd2eba511c0b",
+  "buggy": "bfac55c9bfbc4edbdde505d29d8c20c62133fc10",
+  "date": "2026-10-03",
+  "subject": "Fix field2choices to intersect OneOf and Equal choices (fixes #198)",
+  "license": "MIT",
+  "functions": [
+   "src/apispec/ext/marshmallow/field_converter.py::FieldConverterMixin.field2choices"
+  ],
+  "constants": [],
+  "files": [
+   "src/apispec/ext/marshmallow/field_converter.py"
+  ],
+  "tests": [
+   "tests/test_ext_marshmallow_field.py"
+  ]
+ }
+]
