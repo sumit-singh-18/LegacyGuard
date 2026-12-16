@@ -84,7 +84,7 @@ not fail before the fix and pass after it is removed and listed.
 - **No fix in the window:** jinja (newest candidate December 2024).
 - **parso 512e78c1a:** changes only on Python 3.15. **pint:** needs Python 3.13 or later.
 - **Speed only:** markdown 182bde121 and 3d2c99c92, icalendar d13fe01d8.
-- **No existing function changed:** icalendar d7b4ec408 (new property).
+- **No existing function changed:** icalendar d7b4ec408 (new property), sqlparse a194d3187 (a keyword table).
 - **Needs the machine or files:** packaging 17517100c (asks the operating system).
 - **Needs extra packages:** networkx a9e038d3c (matplotlib) and 892de25b3 (numpy), cattrs 354a1419f (msgspec).
 - **No steady result to compare:** cattrs bc34a466a (set order), packaging f91ea7931 (shows only if the argument changes later).
