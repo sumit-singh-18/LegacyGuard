@@ -1360,7 +1360,8 @@ def _note_threads() -> None:
 
 def env_snapshot() -> dict:
     _note_threads()
-    out = {"pid": _REAL["getpid"](), "ppid": _REAL["getppid"](), "threads": sorted(_SEEN_THREADS),
+    out = {"pid": _REAL["getpid"](), "ppid": _REAL["getppid"](), "masked": sorted([n, label] for n, label in lg_codec.PIDS.items()),
+           "threads": sorted(_SEEN_THREADS),
            "clocks": {k: [_ENV_START[k], _REAL[k]()] for k in _ENV_CLOCKS},
            "paths": [p for p in (SCRATCH.get("dir"), SCRATCH.get("temp")) if p],
            "heap": [id(object()), id(sys), id(_SEEN_THREADS)],

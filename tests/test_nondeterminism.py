@@ -690,3 +690,51 @@ def test_value_numbers_reads_built_values():
             self.n, self.tag = 4980, "id-12345"
     got = lg_codec.value_numbers([[-2974, 7], {"k": 1500.5}, Thing(), b"x9999", True, None])
     assert got == {2974, 1500, 4980, 12345, 9999}
+
+
+# ---- pid collisions of computed values: no input number to anchor to, so the run's own ids settle it ----
+
+def _ran_as(value, pid, ppid=1001, also=()):
+    with _pids(pid, ppid, also=also):
+        enc = lg_codec.canon(value)
+        return {"status": "ran", "results": [{"outcome": "return", "value": enc}], "executed": [], "clock_reads": [],
+                "env": {"pid": pid, "ppid": ppid, "masked": sorted([n, label] for n, label in lg_codec.PIDS.items())}}
+
+
+def _compare_runs(old_a, old_b, new):
+    from runner import diff
+    t = diff.Target("m.py", "f", "function", [], "h")
+    return diff.compare_one(t, [{"source": "examples", "args": {}}], old_a, old_b, new, True)
+
+
+def test_computed_value_equal_to_a_pid_is_not_a_difference():
+    # CI flake 2026-12-16: double(x) gave 2 * x equal to one worker's pid, so one side read <pid>, the other the number.
+    for value in (54320, [1, 54320], "order 54320 done", {"n": 54320}):
+        for pids in ((54320, 54400, 54500), (54400, 54500, 54320), (54400, 54320, 54500)):
+            r = _compare_runs(*[_ran_as(value, p) for p in pids])
+            assert not r.differences and r.inputs_compared == 1 and not r.dropped_nondeterministic, (value, pids, r.differences)
+    r = _compare_runs(_ran_as(54320, 54400, 54320), _ran_as(54320, 54500), _ran_as(54320, 54600))  # the parent's pid
+    assert not r.differences
+    # both old runs are children of one warm server, and the value equals that server's id
+    r = _compare_runs(_ran_as(54000, 54400, also=(54000,)), _ran_as(54000, 54401, also=(54000,)), _ran_as(54000, 54500, also=(54100,)))
+    assert not r.differences
+
+
+def test_real_changes_next_to_a_computed_collision_are_found():
+    assert _compare_runs(_ran_as(54320, 54320), _ran_as(54320, 54400), _ran_as(54321, 54500)).differences
+    assert _compare_runs(_ran_as(54321, 54400), _ran_as(54321, 54401), _ran_as(54320, 54320)).differences
+    assert _compare_runs(_ran_as("id 54320", 54320), _ran_as("id 54320", 54400), _ran_as("id 54322", 54500)).differences
+    # os.getpid() replaced by a constant that is no run's pid, and by the parent's pid
+    assert _compare_runs(_ran_as(54320, 54320), _ran_as(54400, 54400), _ran_as(54999, 54500)).differences
+    assert _compare_runs(_ran_as(54320, 54320), _ran_as(54400, 54400), _ran_as(1001, 54500)).differences
+    # getpid() became getpid() + 1, and the new worker's id is one below an old one (workers started together)
+    assert _compare_runs(_ran_as(54320, 54320), _ran_as(54321, 54321), _ran_as(54320, 54319)).differences
+    # a genuine pid still agrees across the three processes
+    assert not _compare_runs(_ran_as(54320, 54320), _ran_as(54400, 54400), _ran_as(54500, 54500)).differences
+
+
+def test_worker_reports_the_ids_it_masks(run_worker, tmp_path):
+    root = write_tree(tmp_path / "p", {"m.py": "def f():\n    return 1\n"})
+    env = run_worker(root, [{"module": "m", "qualname": "f", "inputs": [call()]}])["m:f"]["env"]
+    want = {n for n in (env["pid"], env["ppid"]) if n >= lg_codec.PID_MASK_MIN}
+    assert {n for n, _ in env["masked"]} == want

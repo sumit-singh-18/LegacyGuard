@@ -89,10 +89,11 @@ def parse_example(qualname: str, params: list[str], example: dict) -> dict:
     return {"args": args, "source": "declared", "expect": expect, "call": text}
 
 
-def matches(expect: dict, outcome: dict) -> bool:
+def matches(expect: dict, outcome: dict, masked: list | None = None) -> bool:
+    """masked: the process ids the run wrote as labels, so a declared number equal to one still matches."""
     if expect["k"] == "raise":
         return outcome.get("outcome") == "raise" and outcome.get("type") == expect["type"]
-    return outcome.get("outcome") == "return" and lg_codec.same(outcome.get("value"), expect["v"])
+    return outcome.get("outcome") == "return" and lg_codec.same_run(outcome.get("value"), expect["v"], masked)
 
 
 def describe(expect: dict) -> str:

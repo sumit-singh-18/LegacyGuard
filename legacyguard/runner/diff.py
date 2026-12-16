@@ -622,12 +622,13 @@ def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | Non
         r.self_placeholder = n.get("self_recipe") or a.get("self_recipe") or "a placeholder instance"
     self_mismatch = weak_self and a.get("self_recipe") != n.get("self_recipe")
     reads_a, reads_n = a.get("clock_reads") or [], n.get("clock_reads") or []
+    ids_a, ids_b, ids_n = _masked(a), _masked(b), _masked(n)
     for i, (item, oa, on, ob) in enumerate(zip(items, a["results"], n["results"], (b or {"results": a["results"]})["results"])):
         if item.get("expect") is not None:
             # A declared example: the new code is checked against what was declared, not against the old code.
             from guardlib import intent
             r.declared_checked += 1
-            if not intent.matches(item["expect"], on):
+            if not intent.matches(item["expect"], on, ids_n):
                 r.declared_failures.append({"call": item.get("call", show_call(target, item)), "expected": intent.describe(item["expect"]),
                                             "got": intent.got_text(on)})
             continue
@@ -652,9 +653,10 @@ def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | Non
             # If new code accepts what old code rejected, that is a real change and stays.
             r.dropped_invalid += 1
             continue
+        cb = None
         if use_self_diff:
             cb = _comparable(ob)
-            if cb is None or not lg_codec.same(ca, cb):
+            if cb is None or not lg_codec.same_run(ca, cb, ids_a, ids_b):
                 r.dropped_nondeterministic += 1
                 _note_disagreement(r, ca, cb, a.get("env"), (b or {}).get("env"))
                 continue
@@ -665,10 +667,12 @@ def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | Non
             r.inputs_with_io += 1
         if ca["k"] == "return":
             r.inputs_completed += 1
-        if not lg_codec.same(ca, cn):
-            # lg_codec.same: an input number that equals a live pid on one side is written as a token there, and is
+        ids_o = _excusable(ca, cb, ids_a, ids_b)
+        if not lg_codec.same_run(ca, cn, ids_o, ids_n):
+            # lg_codec.same_run: an input number that equals a live pid on one side is written as a token there, and is
             # equal to the pid label or the number in that position.
-            same_state = lg_codec.same(ca.get("s") or {}, cn.get("s") or {}) and lg_codec.same({"x": ca.get("io")}, {"x": cn.get("io")})
+            same_state = (lg_codec.same_run(ca.get("s") or {}, cn.get("s") or {}, ids_o, ids_n)
+                          and lg_codec.same_run({"x": ca.get("io")}, {"x": cn.get("io")}, ids_o, ids_n))
             r.differences.append({"call": show_call(target, item, oa), "before": _show_outcome(ca, cn), "after": _show_outcome(cn, ca), "source": item["source"],
                                   **({"recipe": oa.get("recipe"), "harness": item["harness"]} if item.get("harness") else {}),
                                   **({"base": item["base"]} if item.get("base") else {}), "args": item["args"], "has_self": item.get("has_self", False), "before_raw": ca, "after_raw": cn,
@@ -1653,6 +1657,21 @@ def _wants_second_pass(t: Target, r: Result) -> bool:
             and r.reason.startswith(REACH_REASONS))
 
 
+def _masked(run: dict | None) -> list:
+    """The process ids one run wrote as "<pid>"/"<parent pid>" ([[number, label], ...])."""
+    return ((run or {}).get("env") or {}).get("masked") or []
+
+
+def _excusable(ca: dict, cb: dict | None, ids_a: list, ids_b: list) -> list:
+    """The old run's ids a label in `ca` may stand for when the new run shows a number there. Two old runs that agree
+    as they are, each with its own id, hold a real process id, not a computed number, so only ids both runs share count
+    (a warm server's). Workers started together have neighbouring ids: without this, getpid() and getpid() + 1 could
+    read as equal."""
+    if cb is None or not lg_codec.same(ca, cb):
+        return ids_a
+    return [m for m in ids_a if m in ids_b]
+
+
 def _merge_run(first: dict | None, second: dict | None, keep: list | None = None) -> dict | None:
     """One function's first-pass run with its second-pass run appended: outcomes and per-input facts in order, traced
     lines joined. The first run stands alone when the second did not run the same way (status, or `self` built
@@ -1677,6 +1696,8 @@ def _merge_run(first: dict | None, second: dict | None, keep: list | None = None
         else:
             counted = set()
         out["lines"] = sorted(set(first["lines"]) | counted)
+    if _masked(first) or _masked(second):  # two processes, so two sets of masked ids
+        out["env"] = {**(first.get("env") or {}), "masked": _masked(first) + [m for m in _masked(second) if m not in _masked(first)]}
     if first.get("gate_lines") is not None and second.get("gate_lines") is not None:
         out["gate_lines"] = sorted(set(first["gate_lines"]) | set(second["gate_lines"]))
     return out
@@ -2271,7 +2292,8 @@ def shrink_harness_differences(cfg, py: str, baseline_root: str, work_root: str,
             except (KeyError, IndexError, TypeError):
                 return False
             ca, cn, cb = _comparable(oa), _comparable(on), _comparable(ob)
-            if ca is None or cn is None or cb is None or not lg_codec.same(ca, cb) or lg_codec.same(ca, cn):
+            if ca is None or cn is None or cb is None or not lg_codec.same_run(ca, cb, _masked(ra), _masked(rb)) \
+                    or lg_codec.same_run(ca, cn, _excusable(ca, cb if use_self else None, _masked(ra), _masked(rb)), _masked(rn)):
                 return False
             drawn = oa.get("recipe") or log
             seen[json.dumps(drawn, default=str)] = (item, oa, ca, cn)

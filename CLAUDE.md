@@ -213,7 +213,7 @@ Plan in docs/ROADMAP.md section 3d. Success metric: the unchecked share on both 
   scrub from nesting tokens; sets and dict keys sort by literal form only under a collision; worker-side `_same` and
   `_effect` stay `==` (one process, one item). A 500-character cut raise message is compared as a prefix, allowing
   only the token growth of the matched part (per direction) plus a cut-off token fragment. `noise` names "process
-  ids" for these. Limits: a derived value (`x + 1`) equal to a pid still collides; a real pid and a colliding input in
+  ids" for these. Limits: a derived value (`x + 1`) equal to a pid collided until 2026-12-16 (`same_run`, see M3); a real pid and a colliding input in
   one set can sort apart; route body messages and fallback reprs (also cut) use full matching; on a colliding input
   the last few characters (up to the allowance) of a cut raise message are not compared; a cut raise message whose
   one side ends inside a number the other side shows whole as a token reads different (about 0.2-0.3% of random cut
@@ -966,7 +966,11 @@ Plan: docs/research/2026-12-04-m3-plan.md (run directly; user decisions D2-D6 (a
   `<parent pid>` on one side only, because `lg_codec.input_numbers` reads `item["args"]` and harness items build their
   arguments in the worker. `_call_once` now adds `lg_codec.value_numbers` of the built arguments and `self` (ints by
   absolute value, digit runs in text, containers, instance `__dict__` via `object.__getattribute__`; no project code
-  runs) for harness items. Limit: a derived value (a sum) equal to a pid still collides, as before.
+  runs) for harness items.
+  **Derived values (fixed 2026-12-16, CI flake on 7fed435, `2 * x` equal to a pid):** each run reports the ids it masks
+  (`env["masked"]`) and `lg_codec.same_run` lets a plain `<pid>` on one side equal the number on the other only when it
+  was that run's id (one side anchored at a time). `diff._excusable`: when the two old runs agree, each on its own id, the
+  value is a real pid and only ids they share count (neighbouring ids would hide `getpid()` -> `getpid() + 1`). Limits: sets and dicts whose order the label changes, worker-side `_same`.
   Tests: `test_nondeterminism.py::test_harness_drawn_number_equal_to_a_pid_is_input_anchored` (fails without the fix),
   `test_value_numbers_reads_built_values`.
 - **Fix (2026-12-08, found in M4's Claude-author column on ansible-5; held-out numbers not re-run):** a function whose

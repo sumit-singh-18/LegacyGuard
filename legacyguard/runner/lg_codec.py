@@ -10,6 +10,7 @@ import datetime as dt
 import decimal
 import enum
 import importlib
+import itertools
 import json
 import math
 import pickle
@@ -471,6 +472,49 @@ def same(a, b) -> bool:
         return bool(_same_tree(a, b))
     except Exception:  # noqa: BLE001
         return False
+
+
+_PLAIN_LABEL = re.compile(r"<(?:parent )?pid>")
+MAX_ANCHORINGS = 16
+
+
+def _anchorings(masked) -> list:
+    """{label: number} choices for one run's masked ids ([[number, label], ...]): one number per label at a time."""
+    by: dict = {}
+    for n, label in masked or []:
+        if type(n) is int and isinstance(label, str):
+            by.setdefault(label, []).append(n)
+    if not by:
+        return []
+    return [dict(zip(by, combo)) for combo in itertools.islice(itertools.product(*by.values()), MAX_ANCHORINGS)]
+
+
+def _anchor(x, numbers: dict):
+    """x with every plain pid label written as a token carrying the number it stood for in that run."""
+    if isinstance(x, dict):
+        if x.get("t") == "procid" and "or" not in x and x.get("v") in numbers:
+            return {**x, "or": numbers[x["v"]]}
+        return {k: _anchor(v, numbers) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_anchor(v, numbers) for v in x]
+    if isinstance(x, str):
+        return _PLAIN_LABEL.sub(lambda m: f"{m.group(0)[:-1]} or {numbers[m.group(0)]}>" if m.group(0) in numbers else m.group(0), x)
+    return x
+
+
+def same_run(a, b, masked_a=None, masked_b=None) -> bool:
+    """`same`, for two values from two processes whose masked ids are known (env "masked"). A value computed from the
+    input can equal one process's id: that side then reads "<pid>" and the other the number. They are equal when the
+    number is that process's id. One side is anchored at a time, so a real pid still equals the other side's."""
+    if same(a, b):
+        return True
+    try:
+        for x, y, masked in ((a, b, masked_a), (b, a, masked_b)):
+            if masked and _PLAIN_LABEL.search(_key(x)) and any(same(_anchor(x, numbers), y) for numbers in _anchorings(masked)):
+                return True
+    except Exception:  # noqa: BLE001 - fails closed, as same does
+        pass
+    return False
 
 
 def _cut_token(x) -> bool:
