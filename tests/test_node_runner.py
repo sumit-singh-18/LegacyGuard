@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import write_tree
+
 NODE = shutil.which("node")
 REPO = Path(__file__).resolve().parents[1]
 RUNNER = REPO / "legacyguard" / "runners" / "node" / "runner.mjs"
@@ -84,3 +86,46 @@ def test_canon_tags_js_only_values(tmp_path):
     assert [x["v"] for x in got[5]["v"]] == [1, 3]
     assert got[6] == {"t": "js_date", "v": "1970-01-01T00:00:00.000Z"}
     assert got[7]["t"] == "typed"
+
+
+def test_imports_used_only_as_types_are_dropped_as_the_compiler_does(tmp_path):
+    from runner import node_diff
+    write_tree(tmp_path, {
+        "package.json": '{"type": "module"}',
+        "src/types.ts": "export interface Opts { n: number }\nexport type Id = string;\ninterface Local { x: 1 }\nexport { Local };\n"
+                        "export default interface Def { a: 1 }\nexport const real = 2;\n",
+        "src/index.ts": 'export { Opts, real } from "./types";\n',
+        "src/a.ts": '// Opts and Id in a comment do not count\nimport { Opts, real, Id } from "./index2";\nimport { Local } from "./types";\n'
+                    'import { Missing } from "no-such-package";\nimport type { Id as I2 } from "./types";\n'
+                    'export function f(o: Opts, id?: Id, l?: Local, m?: Missing, i?: I2): string {\n'
+                    '  const u = "http://x".replace(/^.*\\/\\//, "");\n  return u + o.n * real;\n}\n',
+        "src/index2.ts": 'import { Opts, Id } from "./types";\nexport { Opts, real } from "./index";\nexport { Id };\n'})
+    (o,) = node_diff.run_tree(str(tmp_path), "src/a.ts", "f", [{"id": 0, "args": [{"n": 4}]}])
+    assert (o["k"], o.get("v")) == ("return", {"t": "v", "v": "x8"}), o
+    assert o["lines"] == [7, 8] or set(o["lines"]) >= {7, 8}
+
+
+def test_constructors_symbol_keys_urls_and_minified_modules(tmp_path):
+    from runner import node_diff
+    write_tree(tmp_path, {
+        "package.json": "{}",
+        "src/min.ts": "/* one line */ const a = 1; export function inc(n: number) { return n + a }",
+        "src/a.ts": 'import { inc } from "./min";\nexport class P { n: number; constructor(n: number) { this.n = inc(n); } }\n'
+                    'export function tagged(u: string) { return { [Symbol.for("k")]: 1, url: new URL(u) }; }\n'})
+    (o,) = node_diff.run_tree(str(tmp_path), "src/a.ts", "P.constructor", [{"id": 0, "args": [4]}])
+    assert o["k"] == "return" and o["v"]["cls"] == "P" and o["v"]["state"]["v"][0][1] == {"t": "v", "v": 5}, o
+    (o,) = node_diff.run_tree(str(tmp_path), "src/a.ts", "tagged", [{"id": 0, "args": ["http://x/y"]}])
+    assert "http://x/y" in json.dumps(o["v"]) and '"symbol"' in json.dumps(o["v"]), o
+
+
+def test_an_endless_loop_costs_one_limit_not_one_per_input(tmp_path):
+    import time
+    from runner import node_diff
+    write_tree(tmp_path, {"a.ts": "export function f(n: number) { while (n < 0) {} return n; }\n"})
+    items = [{"id": i, "args": [n]} for i, n in enumerate([1, -1, 2, -2, 3, 4, 5, 6])]
+    began = time.monotonic()
+    got = node_diff.run_tree(str(tmp_path), "a.ts", "f", items, item_timeout_s=1.0)
+    assert [o["k"] for o in got] == ["return", "timeout", "return", "timeout"] + ["return"] * 4
+    assert time.monotonic() - began < 12
+    got = node_diff.run_tree(str(tmp_path), "a.ts", "f", items, deadline=time.monotonic())
+    assert {o["k"] for o in got} == {"not_run"}

@@ -186,12 +186,49 @@ def has_errors(source: str | bytes, dialect: str = "typescript") -> bool:
 
 # ---------------------------------------------------------------- the diff
 
+_TYPE_NODES = {"type_annotation", "type_parameters", "type_arguments", "asserts_annotation", "type_predicate_annotation",
+               "implements_clause", "type_alias_declaration", "interface_declaration", "abstract_method_signature",
+               "method_signature", "function_signature", "override_modifier"}
+_PARAMS = ("required_parameter", "optional_parameter")
+
+
+def _is_type(n) -> bool:
+    """A node that only the type checker reads: it is gone when the code runs."""
+    if n.type in _TYPE_NODES:
+        return True
+    p = n.parent
+    if p is None:
+        return False
+    if n.type in ("accessibility_modifier", "readonly"):
+        return p.type not in _PARAMS  # `constructor(private x)` assigns a field
+    if n.type in ("?", "!"):
+        return p.type in ("optional_parameter", "public_field_definition", "variable_declarator", "non_null_expression")
+    if p.type in ("as_expression", "satisfies_expression"):
+        return n.start_byte != p.children[0].start_byte
+    return False
+
+
+def erase_types(source: str, dialect: str) -> str:
+    """The source with everything only the type checker reads replaced by spaces (line numbers kept)."""
+    data = bytearray(source.encode("utf-8"))
+    stack = [parse(source, dialect).root_node]
+    while stack:
+        n = stack.pop()
+        if _is_type(n):
+            for i in range(n.start_byte, n.end_byte):
+                if data[i] not in (10, 13):
+                    data[i] = 32
+        else:
+            stack.extend(n.children)
+    return data.decode("utf-8")
+
+
 def _tokens(node) -> list[str]:
-    """Leaf texts without comments: the code apart from comments and whitespace."""
+    """Leaf texts without comments and types: the code that runs, apart from whitespace."""
     out = []
 
     def walk(n):
-        if n.type == "comment":
+        if n.type == "comment" or _is_type(n):
             return
         if n.child_count == 0:
             out.append(text(n))
@@ -237,11 +274,17 @@ def _code_line(line: str) -> bool:
     return bool(line.strip()) and not _NOISE_LINE.match(line)
 
 
-def changed_lines(b: Symbol, a: Symbol) -> tuple[list[int], list[int]]:
-    """(old lines, new lines) that a line diff of the function's text marks as changed, code lines only."""
-    old, new = b.node_text.split("\n"), a.node_text.split("\n")
+def changed_lines(b: Symbol, a: Symbol, before: str, after: str, dialect: str) -> tuple[list[int], list[int]]:
+    """(old lines, new lines) that a line diff of the function's text marks as changed, code lines only. Types are left
+    out: a line whose types alone changed runs the same."""
+    def lines(source, sym):
+        whole, bare = source.split("\n"), erase_types(source, dialect).split("\n")
+        span = slice(sym.line_start - 1, sym.line_end)
+        return bare[span], [x.strip() if x == w else re.sub(r"\s*([^\w\s])\s*", r"\1", x.strip())
+                            for x, w in zip(bare[span], whole[span])]
+    (old, old_keys), (new, new_keys) = lines(before, b), lines(after, a)
     o_out, n_out = [], []
-    sm = difflib.SequenceMatcher(None, [x.strip() for x in old], [x.strip() for x in new], autojunk=False)
+    sm = difflib.SequenceMatcher(None, old_keys, new_keys, autojunk=False)
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
             continue
@@ -260,6 +303,52 @@ def targetable(qualname: str, kind: str, by_name: dict) -> bool:
     return False
 
 
+def _module_constants(source: str, dialect: str) -> dict:
+    """{name: (tokens of its value, names the value reads)} for the module's own variables that are not functions."""
+    out = {}
+    for n in parse(source, dialect).root_node.named_children:
+        if n.type == "export_statement":
+            n = n.child_by_field_name("declaration") or n
+        if n.type not in ("lexical_declaration", "variable_declaration"):
+            continue
+        for d in n.named_children:
+            name, value = d.child_by_field_name("name"), d.child_by_field_name("value")
+            if d.type == "variable_declarator" and name is not None and name.type == "identifier" and value is not None \
+                    and value.type not in FUNC_NODES:
+                out[text(name)] = (_tokens(value), set(_names_read(value)))
+    return out
+
+
+def _names_read(node) -> dict:
+    """{name: lines it is read on} in `node`, types left out."""
+    out: dict = {}
+    stack = [node]
+    while stack:
+        n = stack.pop()
+        if _is_type(n):
+            continue
+        if n.type in ("identifier", "shorthand_property_identifier"):
+            out.setdefault(text(n), set()).add(n.start_point[0] + 1)
+        stack.extend(n.children)
+    return out
+
+
+def changed_constants(before: str, after: str, dialect: str) -> set[str]:
+    """Module constants in both versions whose value changed, or that read one that did."""
+    old, new = _module_constants(before, dialect), _module_constants(after, dialect)
+    changed = {k for k in old.keys() & new.keys() if old[k][0] != new[k][0]}
+    while True:
+        more = {k for k in old.keys() & new.keys() if k not in changed and new[k][1] & changed}
+        if not more:
+            return changed
+        changed |= more
+
+
+def _lines_reading(source: str, dialect: str, sym: Symbol, names: set[str]) -> set[int]:
+    read = _names_read(parse(source, dialect).root_node) if names else {}
+    return {ln for k in names for ln in read.get(k, ()) if sym.line_start <= ln <= sym.line_end}
+
+
 def changed_targets(rel: str, before: str | None, after: str | None, dialect: str) -> list:
     from runner.diff import Target
     if before is None or after is None:
@@ -267,16 +356,21 @@ def changed_targets(rel: str, before: str | None, after: str | None, dialect: st
     old_syms = {s.qualname: s for s in extract(before, dialect)[0]}
     new_syms = {s.qualname: s for s in extract(after, dialect)[0]}
     out = []
+    consts = changed_constants(before, after, dialect)
     for q, a in new_syms.items():
         b = old_syms.get(q)
         if b is None or not targetable(q, a.kind, new_syms) or b.kind != a.kind:
             continue
-        if b.body_hash == a.body_hash or same_code(before, after, b, a, dialect):
-            continue
-        o_lines, n_lines = changed_lines(b, a)
+        o_lines, n_lines = [], []
+        if b.body_hash != a.body_hash and not same_code(before, after, b, a, dialect):
+            o_lines, n_lines = changed_lines(b, a, before, after, dialect)
+        # a function that reads a changed module constant: judged on the lines that read it
+        o_read, n_read = _lines_reading(before, dialect, b, consts), _lines_reading(after, dialect, a, consts)
+        o_lines, n_lines = sorted({*o_lines, *o_read}), sorted({*n_lines, *n_read})
         if not o_lines and not n_lines:
             continue
-        out.append(Target(rel, q, a.kind, b.params, sha(a.node_text), old_gate=[[ln, ln] for ln in o_lines],
+        out.append(Target(rel, q, a.kind, b.params, sha(a.node_text + ("|constants|" + repr(sorted(
+            (k, _module_constants(after, dialect)[k][0]) for k in consts)) if o_read or n_read else "")), old_gate=[[ln, ln] for ln in o_lines],
                           new_gate=[[ln, ln] for ln in n_lines], source=b.node_text, source_start=b.line_start,
                           new_source=a.node_text, new_source_start=a.line_start))
     return sorted(out, key=lambda t: t.qualname)

@@ -19,6 +19,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -65,19 +67,26 @@ def _sandboxed(cmd: list[str], binary: str, writable: list[str], readonly: list[
     return build(cmd, [p for p in writable if os.path.exists(p)], [p for p in readonly if os.path.exists(p)], False)
 
 
-MAX_RESTARTS = 3
+MAX_RESTARTS = 5
+AFTER_TIMEOUT_S = 1.0  # (guess) per input once one input of the same function has timed out
+CHECK_S = 60.0  # (as the Python check's timeout_s) all functions of one check together
 
 
 def run_tree(root: str, file: str, qualname: str, items: list[dict], *, sandbox: str = "auto",
              item_timeout_s: float = ITEM_TIMEOUT_S, binary: str | None = None, source: str | None = None,
-             gate_file: str | None = None) -> list[dict]:
-    """Runner processes on one tree. A process killed on a timeout or crashed marks its first missing input
-    "timeout"/"crash"; a fresh process then runs the rest (at most MAX_RESTARTS times), else they are "not_run"."""
+             gate_file: str | None = None, restarts: int = MAX_RESTARTS, deadline: float | None = None) -> list[dict]:
+    """Runner processes on one tree. An input that loops for ever is marked "timeout" by the runner's watchdog, which
+    ends the process (a crash marks the first missing input "crash"); a fresh process then runs the rest (at most
+    `restarts` times and until `deadline`, time.monotonic()), else they are "not_run"."""
     out: list[dict] = []
     rest = list(items)
-    for attempt in range(MAX_RESTARTS + 1):
+    for attempt in range(restarts + 1):
+        if deadline is not None and deadline - time.monotonic() < 0.5:
+            break
         got = _run_once(root, file, qualname, rest, sandbox=sandbox, item_timeout_s=item_timeout_s, binary=binary,
-                        source=source, gate_file=gate_file)
+                        source=source, gate_file=gate_file, deadline=deadline)
+        if any(o.get("k") == "timeout" for o in got):
+            item_timeout_s = min(item_timeout_s, AFTER_TIMEOUT_S)
         cut = next((i for i, o in enumerate(got) if o.get("k") == "not_run"), len(got))
         out += got[:cut]
         rest = rest[cut:]
@@ -87,7 +96,8 @@ def run_tree(root: str, file: str, qualname: str, items: list[dict], *, sandbox:
 
 
 def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox: str, item_timeout_s: float,
-              binary: str | None, source: str | None = None, gate_file: str | None = None) -> list[dict]:
+              binary: str | None, source: str | None = None, gate_file: str | None = None,
+              deadline: float | None = None) -> list[dict]:
     binary = binary or node()
     if not binary:
         return [{"id": it["id"], "k": "setup_failed", "error": "node not installed"} for it in items]
@@ -105,7 +115,10 @@ def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox
         env.update({"TZ": "UTC", "LANG": "C", "LC_ALL": "C"})
         err = ""
         try:
-            res = os_sandbox.run(cmd, timeout=STARTUP_S + item_timeout_s * max(1, len(items)), cwd=work, env=env,
+            limit = STARTUP_S + item_timeout_s * max(1, len(items))
+            if deadline is not None:
+                limit = min(limit, max(0.5, deadline - time.monotonic()))
+            res = os_sandbox.run(cmd, timeout=limit, cwd=work, env=env,
                                  capture_output=True, text=True)
             if res.returncode:
                 err = ((res.stderr or "").strip().splitlines() or [f"exit {res.returncode}"])[-1]
@@ -119,7 +132,7 @@ def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox
                     got[o["id"]] = o
                 except (ValueError, KeyError):
                     continue
-        outcomes, missing = [], False
+        outcomes, missing = [], any(o.get("error") == "timeout" for o in got.values())  # the watchdog ended the process
         for it in items:
             if it["id"] in got:
                 outcomes.append(got[it["id"]])
@@ -188,6 +201,8 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
     miss_old = sorted(set(changed_old) - set(reached_old))
     miss_new = sorted(set(changed_new) - set(reached_new))
     if diffs:
+        # shown first: a call the repository really makes, else the shortest input
+        diffs.sort(key=lambda d: (d["input"].get("source") not in ("literal", "table"), len(json.dumps(d["input"].get("args") or []))))
         d = diffs[0]
         it = d["input"]
         what = it.get("args") if "args" in it else f"harness seed {it.get('seed')}"
@@ -203,7 +218,9 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
         elif noisy:
             res.reason = f"non-deterministic: old code disagreed with itself on {noisy} of {len(items)} inputs"
         else:
-            res.reason = "no input could be run (set-up failed or timed out)"
+            errors = Counter(str(o.get("error") or o.get("k")) for o in [*old_a, *new] if o.get("k") in ("setup_failed", "timeout", "crash"))
+            why = errors.most_common(1)[0][0].replace("\n", " ")[:200] if errors else "set-up failed or timed out"
+            res.reason = f"no input could be run ({why})"
         return res
     total = len(changed_old) + len(changed_new)
     if miss_old or miss_new:
@@ -218,12 +235,12 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
 
 def check(old_root: str, new_root: str, file: str, qualname: str, items: list[dict], changed_old: list[int],
           changed_new: list[int], *, sandbox: str = "auto", item_timeout_s: float = ITEM_TIMEOUT_S,
-          gate_file: str | None = None) -> NodeResult:
+          gate_file: str | None = None, deadline: float | None = None) -> NodeResult:
     """OLD-A, OLD-B and NEW in parallel, then compare. `gate_file`: the file the changed lines are in, when it is not
     the target's (a caller of an edited function)."""
     with ThreadPoolExecutor(3) as pool:
         futs = [pool.submit(run_tree, root, file, qualname, items, sandbox=sandbox, item_timeout_s=item_timeout_s,
-                            gate_file=gate_file)
+                            gate_file=gate_file, deadline=deadline)
                 for root in (old_root, old_root, new_root)]
         old_a, old_b, new = (f.result() for f in futs)
     res = compare(old_a, old_b, new, items, changed_old, changed_new, qualname)
@@ -369,7 +386,7 @@ def mutants(source: str, lines: list[int], k: int = MUTANTS_K) -> list[dict]:
 
 def mutant_score(old_root: str, file: str, qualname: str, items: list[dict], old_outcomes: list[dict],
                  changed_old: list[int], *, k: int = MUTANTS_K, sandbox: str = "auto",
-                 item_timeout_s: float = ITEM_TIMEOUT_S, plan: list | None = None) -> dict:
+                 item_timeout_s: float = AFTER_TIMEOUT_S, plan: list | None = None, deadline: float | None = None) -> dict:
     """{"killed", "total", "survivors"}: a mutant is killed when some input whose OLD-A outcome was a return or a raise
     gets another outcome on it (a planted bug that throws, hangs or changes a value counts)."""
     if plan is None:
@@ -382,13 +399,16 @@ def mutant_score(old_root: str, file: str, qualname: str, items: list[dict], old
     base = [comparable(old_outcomes[i]) for i in usable]
 
     def one(m):
-        got = run_tree(old_root, file, qualname, sub, sandbox=sandbox, item_timeout_s=item_timeout_s, source=m["source"])
+        got = run_tree(old_root, file, qualname, sub, sandbox=sandbox, item_timeout_s=item_timeout_s, source=m["source"],
+                       restarts=0, deadline=deadline)
+        if got and got[0].get("k") == "not_run":
+            return None  # out of time: not a verdict
         return any(comparable(g) != b for g, b in zip(got, base))
 
     with ThreadPoolExecutor(4) as pool:
         kills = list(pool.map(one, plan))
-    survivors = [{k2: m[k2] for k2 in ("line", "col", "from", "to")} for m, dead in zip(plan, kills) if not dead]
-    return {"killed": sum(kills), "total": len(plan), "survivors": survivors}
+    survivors = [{k2: m[k2] for k2 in ("line", "col", "from", "to")} for m, dead in zip(plan, kills) if dead is False]
+    return {"killed": sum(bool(x) for x in kills), "total": sum(x is not None for x in kills), "survivors": survivors}
 
 
 # ---------------------------------------------------------------- the check for the hooks (M5 step 4)
@@ -467,9 +487,18 @@ def call_text(t, item: dict, args_canon=None) -> str:
         return f"{name}(...{js_display(args_canon) if args_canon else '?'}) [harness, seed {item.get('seed')}]"
     args = ", ".join(input_text(a) for a in item.get("args") or [])
     recv = ""
+    if name == "constructor":
+        return f"new {t.qualname.split('.')[0]}({args})"
     if "construct" in item:
         recv = f"new {t.qualname.split('.')[0]}({', '.join(input_text(a) for a in item['construct'])})."
     return f"{recv}{name}({args})"
+
+
+def _read(root: str, rel: str) -> str | None:
+    try:
+        return (Path(root) / rel).read_text()
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
@@ -481,6 +510,8 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
     sandbox = str(bd.get("os_sandbox", "auto"))
     k = int(bd.get("mutants", MUTANTS_K))
     support = typescript_support()
+    total_s = min(CHECK_S, float(bd.get("timeout_s", CHECK_S)))
+    deadline = time.monotonic() + total_s
     out = []
     for t in targets[: differ.MAX_FUNCTIONS]:
         r = differ.Result(t.file, t.qualname, differ.UNTESTED, t.code_hash)
@@ -498,8 +529,11 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
         if t.kind not in ("function", "method"):
             r.reason = "only functions and methods are run"
             continue
+        if deadline - time.monotonic() < 1:
+            r.reason = f"not run: the check's {total_s:.0f} s limit was used by the functions before it"
+            continue
         try:
-            items = stored_harness_items(cfg, t) + ts_inputs.build(baseline_root, t)
+            items = stored_harness_items(cfg, t) + ts_inputs.build(baseline_root, t, _read(work_root, t.file))
         except Exception as exc:  # noqa: BLE001 - fail open with a reason
             items, r.reason = [], f"inputs could not be built ({type(exc).__name__})"
         for i, it in enumerate(items):
@@ -512,7 +546,7 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
         old_lines = [ln for a, b in og for ln in range(a, b + 1)]
         new_lines = [ln for a, b in ng for ln in range(a, b + 1)]
         res = check(baseline_root, work_root, t.file, t.qualname, items, old_lines, new_lines, sandbox=sandbox,
-                    gate_file=t.callee_file if t.via else None)
+                    gate_file=t.callee_file if t.via else None, deadline=deadline)
         r.inputs_tried = len(items)
         r.inputs_compared = res.compared
         r.dropped_nondeterministic = res.noisy
@@ -559,7 +593,7 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
                 src = (Path(baseline_root) / t.file).read_text()
                 plan = lang.for_path(t.file).mutants(t.source, t.source_start, t.old_gate, k, module_source=src)
                 score = mutant_score(baseline_root, t.file, t.qualname, items, res.outcomes["old_a"], old_lines,
-                                     sandbox=sandbox, plan=plan)
+                                     sandbox=sandbox, plan=plan, deadline=deadline)
                 r.mutants_total, r.mutants_killed = score["total"], score["killed"]
                 r.mutants_survived = [f"line {m['line']}: {m['from']} -> {m['to'] or '(removed)'}"
                                       for m in score["survivors"]]

@@ -4,14 +4,15 @@
 // - The target file gets one line appended that hands its function or class to the runner, exported or not:
 //   ESM `export { NAME as __lg_target__ };`, CommonJS `module.exports.__lg_target__ = NAME;`. Appending at the end
 //   keeps every byte offset (and so the coverage) in place.
-// - TypeScript (D2 a): the target file is stripped in place by Node (types become spaces, so every byte offset and so
-//   the coverage stays exact); a target strip mode refuses (enum, namespace, parameter properties) arrives already
-//   transformed by the runner, which maps coverage back through the source map. Other TS files (harnesses, project modules) are transformed with Node's own
-//   stripTypeScriptTypes(mode "transform"); their line numbers are not used.
+// - TypeScript (D2 a): every file is stripped in place (types become spaces, so every byte offset and so the coverage
+//   stays exact); a file strip mode refuses (enum, namespace, parameter properties) is transformed, the target by the
+//   runner, which maps coverage back through the source map. Then elide.mjs drops imports used only as types.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, resolve as resolvePath } from "node:path";
 import { stripTypeScriptTypes } from "node:module";
+import { Script } from "node:vm";
+import { dirname, resolve as resolvePath } from "node:path";
+import { elideTypeImports, toJs, typeExports } from "./elide.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 let ROOT = null;
@@ -101,7 +102,12 @@ function isCommonJs(path, source) {
     }
     dir = dir.slice(0, dir.lastIndexOf("/"));
   }
-  return !/^\s*(import\s|import\{|export\s|export\{)/m.test(source);
+  if (/^\s*(import\s|import\{|export\s|export\{)/m.test(source)) return false;
+  let code = source;
+  if (isTs(path)) { try { code = stripTypeScriptTypes(source, { mode: "transform" }); } catch { /* V8 says what is wrong */ } }
+  try { new Script(`(function (exports, require, module) {${code}\n})`); return true; } catch (e) {
+    return !/import statement|import\.meta|'export'|await is only valid/.test(String(e?.message)); // minified ESM
+  }
 }
 
 const isTs = (path) => /\.[mc]?ts$/.test(path);
@@ -112,24 +118,22 @@ export async function load(url, context, next) {
     const path = fileURLToPath(url);
     if (!isTs(path)) return next(url, context);
     const raw = readFileSync(path, "utf8");
-    if (url === GATE_URL) {
-      const cjsGate = isCommonJs(path, raw);
-      if (GATE_TRANSFORMED !== null) return { format: cjsGate ? "commonjs" : "module", source: GATE_TRANSFORMED, shortCircuit: true };
-      return { format: cjsGate ? "commonjs-typescript" : "module-typescript", source: raw, shortCircuit: true };
-    }
-    const code = stripTypeScriptTypes(raw, { mode: "transform", sourceUrl: url });
-    return { format: isCommonJs(path, raw) ? "commonjs" : "module", source: code, shortCircuit: true };
+    const cjs = isCommonJs(path, raw);
+    const done = url === GATE_URL && GATE_TRANSFORMED !== null;
+    const source = done ? (cjs ? GATE_TRANSFORMED : elideTypeImports(GATE_TRANSFORMED) + typeExports(raw, GATE_TRANSFORMED)) : toJs(raw, url, cjs);
+    return { format: cjs ? "commonjs" : "module", source, shortCircuit: true };
   }
   const path = fileURLToPath(url);
   const ts = /\.[mc]?ts$/.test(path);
   const raw = SOURCE_OVERRIDE ?? readFileSync(path, "utf8");
   const cjs = isCommonJs(path, raw);
   let source = TRANSFORMED ?? raw;
+  if (ts && TRANSFORMED !== null && !cjs) source = elideTypeImports(TRANSFORMED) + typeExports(raw, TRANSFORMED);
+  else if (ts && TRANSFORMED === null) source = toJs(raw, url, cjs);
   if (TARGET_NAME !== "default") source += cjs ? `\n;module.exports.__lg_target__ = ${TARGET_NAME};\n` : `\n;export { ${TARGET_NAME} as __lg_target__ };\n`;
   for (const n of EXTRA) {
     source += cjs ? `\n;module.exports.__lg_c_${n} = ${n};\n` : `\n;export { ${n} as __lg_c_${n} };\n`;
   }
-  const asTs = ts && TRANSFORMED === null;
-  const format = cjs ? (asTs ? "commonjs-typescript" : "commonjs") : (asTs ? "module-typescript" : "module");
+  const format = cjs ? "commonjs" : "module";
   return { format, source, shortCircuit: true };
 }

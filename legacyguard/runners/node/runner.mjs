@@ -9,12 +9,13 @@
 //         {id, harness: "/abs/h.ts", seed: N, log?}  a harness recipe (generate(rng)); log replays a recipe
 //         {id, harness: "/abs/h.ts", example: i}     the i-th record of the harness's examples()
 // Outcome: {id, k: return|raise|blocked|setup_failed, v?, then?, error?, state: {args, self}, lines, blocks, recipe?,
-//           args_canon, ms}. A timeout is written by the guard when the process is killed (a synchronous endless loop
-//           cannot be cut from inside one thread).
+//           args_canon, ms}. An endless synchronous loop cannot be cut from inside its own thread: a watchdog
+//           thread writes the input's "timeout" line and kills the process (the guard starts a new one for the rest).
 
 import { readFileSync, appendFileSync } from "node:fs";
 import { register, stripTypeScriptTypes, syncBuiltinESMExports } from "node:module";
 import { pathToFileURL } from "node:url";
+import { Worker } from "node:worker_threads";
 import { Session } from "node:inspector";
 import { Rng } from "./lgrand.mjs";
 import { canon, decode } from "./lgcanon.mjs";
@@ -27,6 +28,20 @@ const [OWNER, ...REST] = spec.qualname.split(".");
 const METHOD = REST.join(".");
 const LIMIT = spec.timeout_ms ?? 5000;
 const write = (o) => appendFileSync(spec.out, JSON.stringify(o, (k, v) => (typeof v === "bigint" ? v.toString() : v)) + "\n");
+
+// The watchdog: BEAT[0] goes up when an input starts and when it ends (odd: one is running), BEAT[1] is its position.
+const BEAT = new Int32Array(new SharedArrayBuffer(8));
+new Worker(`
+  const { workerData: { beat, out, limit, ids } } = require("node:worker_threads");
+  const { appendFileSync } = require("node:fs");
+  for (;;) {
+    const seen = Atomics.load(beat, 0);
+    if (Atomics.wait(beat, 0, seen, seen % 2 ? limit : Infinity) === "timed-out") {
+      appendFileSync(out, JSON.stringify({ id: ids[Atomics.load(beat, 1)], k: "timeout", error: "timeout", blocks: [] }) + "\\n");
+      process.kill(process.pid, "SIGKILL");
+    }
+  }`, { eval: true, execArgv: [], workerData: { beat: BEAT, out: spec.out, limit: LIMIT + 500, ids: spec.items.map((it) => it.id) } }).unref();
+const beat = () => { Atomics.add(BEAT, 0, 1); Atomics.notify(BEAT, 0); };
 
 // The target's text as V8 will see it. TypeScript that strips cleanly keeps every offset (types become spaces); syntax
 // strip mode refuses (parameter properties, enums, namespaces) is transformed here with a source map, and coverage is
@@ -218,6 +233,11 @@ const SOURCE = GATE.gen;
 const GATE_MAP = GATE.map;
 const LINE_STARTS = [0];
 for (let i = 0; i < SOURCE.length; i++) if (SOURCE[i] === "\n") LINE_STARTS.push(i + 1);
+function lineOf(offset) {
+  let lo = 0, hi = LINE_STARTS.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (LINE_STARTS[mid] <= offset) lo = mid; else hi = mid - 1; }
+  return lo;
+}
 function linesRun() {
   const res = post("Profiler.takePreciseCoverage");
   const script = res?.result?.find((s) => s.url === GATE_URL);
@@ -226,12 +246,15 @@ function linesRun() {
   const fns = [...script.functions].sort((a, b) => a.ranges[0].startOffset - b.ranges[0].startOffset
     || b.ranges[0].endOffset - a.ranges[0].endOffset);
   for (const f of fns) for (const r of f.ranges) counts.fill(r.count, r.startOffset, Math.min(r.endOffset, SOURCE.length));
+  // A function that was entered ran the line its own text starts on: "export function f(" begins outside f's range.
+  const entered = new Set();
+  for (const f of fns) if (f.ranges[0].count > 0 && f.ranges[0].startOffset > 0) entered.add(lineOf(f.ranges[0].startOffset));
   const out = [];
   for (let ln = 0; ln < LINE_STARTS.length; ln++) {
     let i = LINE_STARTS[ln];
     const end = ln + 1 < LINE_STARTS.length ? LINE_STARTS[ln + 1] : SOURCE.length;
     while (i < end && /\s/.test(SOURCE[i])) i++;
-    if (!(i < end && counts[i] > 0)) continue;
+    if (!(i < end && (counts[i] > 0 || entered.has(ln)))) continue;
     if (!GATE_MAP) { out.push(ln + 1); continue; }
     const col = i - LINE_STARTS[ln];
     const segs = GATE_MAP[ln] || [];
@@ -269,6 +292,7 @@ for (const [from, cls] of NEW_TAGS) {
 }
 
 function resolveTarget(self) {
+  if (METHOD === "constructor") return { fn: (...a) => new OWNER_VALUE(...a), self: OWNER_VALUE }; // the result is the instance
   if (!METHOD) return { fn: OWNER_VALUE, self: undefined };
   const isStatic = typeof OWNER_VALUE[METHOD] === "function" && !(METHOD in (OWNER_VALUE.prototype ?? {}));
   if (isStatic) return { fn: OWNER_VALUE[METHOD], self: OWNER_VALUE };
@@ -293,7 +317,10 @@ function recordShape(rec) {
   return { args: [rec], self: undefined };
 }
 
-for (const item of spec.items) {
+for (const [position, item] of spec.items.entries()) {
+  if (Atomics.load(BEAT, 0) % 2) beat(); // the last input ended
+  Atomics.store(BEAT, 1, position);
+  beat();
   reset();
   const began = perfNow();
   const out = { id: item.id, blocks: [] };
@@ -326,7 +353,7 @@ for (const item of spec.items) {
   const { fn, self: receiver } = resolveTarget(self);
   if (typeof fn !== "function") { write({ ...out, k: "setup_failed", error: `${spec.qualname} is not a function` }); continue; }
   if (METHOD && receiver === undefined) { write({ ...out, k: "setup_failed", error: "no receiver for a method" }); continue; }
-  out.args_canon = receiver === undefined || !METHOD ? canon(args) : canon({ args, self: receiver });
+  out.args_canon = receiver === undefined || !METHOD || METHOD === "constructor" ? canon(args) : canon({ args, self: receiver });
   reset();
   linesRun(); // drop the counts of building the input
   const deadline = perfNow() + LIMIT;
@@ -353,7 +380,7 @@ for (const item of spec.items) {
   }
   if (BLOCKS.length) { out.k = "blocked"; out.blocks = [...new Set(BLOCKS)]; }
   out.lines = linesRun();
-  out.state = { args: canon(args), self: receiver === undefined || !METHOD ? null : canon(receiver) };
+  out.state = { args: canon(args), self: receiver === undefined || !METHOD || METHOD === "constructor" ? null : canon(receiver) };
   out.ms = Math.round(perfNow() - began);
   write(out);
 }

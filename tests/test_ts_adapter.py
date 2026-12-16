@@ -1,5 +1,7 @@
 """M5 step 2: the TypeScript/JavaScript adapter (lang/typescript.py): symbols, changed targets and gates, guard
 chains, planted bugs, and the literal/grid inputs (runner/ts_inputs.py). Pure Python, no Node."""
+import json
+
 import pytest
 
 pytest.importorskip("tree_sitter_typescript")
@@ -140,3 +142,68 @@ def test_relative_imports_read_every_clause(tmp_path):
     got = [n for n, _ in ts_inputs.relative_imports(str(tmp_path), "y.ts", src)]
     assert got == [{"b": "a", "d": "default"}, {"ns": "*"}]
     assert len(ts_inputs.relative_imports(str(tmp_path), "y.ts", src, types=True)) == 4
+
+
+def test_strings_from_tests_and_rest_parameters(tmp_path):
+    (tmp_path / "test").mkdir()
+    (tmp_path / "test" / "a.test.ts").write_text(
+        'import { join } from "../src/a";\ndescribe("x", () => { const t = { "//h/p": 1, \'it\\\'s\': "q\\"d" }; for (const k of t) join(k); });\n'
+        'describe("other", () => { const u = "not this"; });\n')
+    got = ts_inputs.test_strings(str(tmp_path), "join")
+    assert {"//h/p", "it's", 'q"d'} <= set(got) and "not this" not in got
+    rest = [{"name": "base", "annotation": "string", "default": None, "optional": False},
+            {"name": "...input", "annotation": "string[]", "default": None, "optional": False}]
+    ts_inputs.TEST_STRINGS.clear()
+    assert {len(r) for r in ts_inputs.grid(rest, [])} == {1, 2, 3, 4}
+    opts = [{"name": "{ strict }", "annotation": "{ strict: boolean }", "default": "{}", "optional": True}]
+    assert len(ts_inputs.grid(opts, [])) > 1
+
+
+def test_types_alone_are_not_an_edit():
+    old = "export function f(a: string, b = 1): string {\n  const x = a as string;\n  return x!.trim();\n}\n"
+    new = "export function f<T>(a?: string | T, b = 1): Out<T> {\n  const x = a as unknown as string;\n  return x.trim();\n}\n"
+    assert T.changed_targets("a.ts", old, new, "typescript") == []
+    (t,) = T.changed_targets("a.ts", old, new.replace(".trim()", ".trimEnd()"), "typescript")
+    assert t.new_gate == [[3, 3]]
+    p = "class A { constructor(x: number) {\n  g(x);\n} }"  # `private x` assigns a field: that is an edit
+    assert T.changed_targets("a.ts", p, p.replace("x: number", "private x: number"), "typescript")
+
+
+def test_strings_aim_at_the_edit():
+    got = ts_inputs.edit_strings(["m(/([^/?]*)/)"], ["m(/([^/?#]*)/)"], ["//h.com/p", "a/b"])
+    assert "//h.com/p#" in got and "#a/b" in got and got.index("//h.com/p#") < 8
+    assert "A/B" in ts_inputs.edit_strings(["m(/x/)"], ["m(/x/i)"], ["a/b"])
+
+
+def test_regex_samples_and_named_constants():
+    assert any(s.startswith("/") and ":" in s for s in ts_inputs.regex_samples(r"\/(?=[A-Za-z]:)"))
+    assert ts_inputs.regex_samples("(") == []
+    src = 'const SLASH_RE = /\\//g;\nexport const N = 7;\nconst other = /z/;\n'
+    assert ts_inputs.named_constants(src, "typescript", ["x.replace(SLASH_RE, N)"]) == [r"/\//g", "7"]
+
+
+def test_related_rows_tables_and_tested_values(tmp_path):
+    (tmp_path / "test").mkdir()
+    (tmp_path / "test" / "a.test.ts").write_text(
+        'const tests = [{ base: "/api", input: "/api?x", out: "?" }, { base: "/b", out: 1 }];\n'
+        "for (const t of tests) expect(cut(t.input, t.base)).toBe(t.out);\n")
+    params = [{"name": "input", "annotation": "string", "default": None, "optional": False},
+              {"name": "base", "annotation": "string", "default": None, "optional": False}]
+    assert ts_inputs.table_rows(str(tmp_path), "cut", params) == [["/api?x", "/api"]]
+    rows = ts_inputs.related_rows(params, ["/"])
+    assert any(a != b and a.startswith(b) for a, b in rows) and any(a != b and b.startswith(a) for a, b in rows)
+    assert ts_inputs.related_rows(params[:1], []) == []
+    got = ts_inputs.edit_values("val", ["if (typeof val === 'boolean' || val !== 0) {"])
+    assert [json.dumps(v) for v in got] == ["true", "false", "0"]
+    assert ts_inputs._pool("Record<string, string | string[]>", None, [])[0] == {}
+    assert any([] in o.values() for o in ts_inputs._pool("Record<string, string | string[]>", None, []))
+
+
+def test_readers_of_a_changed_constant_are_targets():
+    old = ('const RE = /^a/;\nexport const ALL = [RE];\nconst f0 = () => 1;\n'
+           'export function f(s: string) {\n  const y = 1;\n  return RE.test(s);\n}\n'
+           'export function g(s: string) {\n  return ALL.some((r) => r.test(s));\n}\nexport function h() { return 2; }\n')
+    got = T.changed_targets("a.ts", old, old.replace("/^a/", "/^a/i"), "typescript")
+    assert [(t.qualname, t.old_gate, t.new_gate) for t in got] == [("f", [[6, 6]], [[6, 6]]), ("g", [[9, 9]], [[9, 9]])]
+    assert got[0].code_hash != T.changed_targets("a.ts", old, old.replace("/^a/", "/^b/"), "typescript")[0].code_hash
+    assert T.changed_targets("a.ts", old, old.replace("/^a/;", "/^a/ as RegExp; // note"), "typescript") == []

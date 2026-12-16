@@ -1052,10 +1052,18 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
 - **Aliases, own tests, re-checks:** `runner/ts_config.py` reads tsconfig `paths`/`baseUrl` (the loader gets the table in
   its data). `runner/node_tests.py` runs the project's `node:test` files that import the edited file (at most 8; failed
   twice = regression; no vitest/jest). `engine._ts_rechecks` re-runs open TS differences so a revert clears them.
-- Limits: JSX/TSX not run; no routes, vitest or jest for TS; callers by name, receiver types only from the caller's own text; gates are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
-  (older: untested with a reason); no real TS project run yet (D7 a follow-up); Linux bubblewrap with Node first in CI.
-- Tests: `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (6), `tests/test_node_diff.py` (14),
-  `tests/test_ts_adapter.py` (9), `tests/test_ts_check.py` (12), `tests/test_ts_project.py` (6); Node tests skip without Node's type stripping. CI sets
+- **Real project (2026-12-16, ufo, a tuning project; `docs/validation/2026-12-16-m5-ufo.md`, `tools/ts_replay.py`):** 54 of 65
+  behaviour-changing commits found (3 before the fixes), 7 wrongly verified, no false alarm found. Added: `elide.mjs`
+  (imports used only as types dropped, as compilers do); a watchdog thread in `runner.mjs` (an endless loop costs one
+  limit; then 1 s per input, at most 5 restarts; `CHECK_S`=60 s for all functions of a check); `erase_types`/`_is_type`
+  (type-only edits are no edits); `changed_constants` (readers of a changed module constant are targets, gated on the
+  lines that read it); constructors, `URL` and symbol keys compared; inputs aimed at the edit (`edit_strings`,
+  `regex_samples`, `named_constants`, `related_rows`, `table_rows`, `edit_values`, `test_strings`), grid up to
+  `MAX_GRID`=200. Inputs come from the baseline tree; only the edited lines and their constants from the edit.
+- Limits: constants imported from another file are not followed; JSX/TSX not run; no routes, vitest or jest for TS; callers by name, receiver types only from the caller's own text; gates are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
+  (older: untested with a reason); no held-out TS project yet.
+- Tests: `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (9), `tests/test_node_diff.py` (14),
+  `tests/test_ts_adapter.py` (15), `tests/test_ts_check.py` (12), `tests/test_ts_project.py` (6); Node tests skip without Node's type stripping. CI sets
   up Node 24.
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph

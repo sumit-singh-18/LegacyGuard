@@ -18,11 +18,13 @@ from runner import ts_config
 
 MAX_FILES = 400          # (guess) files scanned for literal calls
 MAX_LITERAL = 30         # (guess)
+MAX_GRID = 200           # (guess) the grid grows to the longest value list, up to this
 GRID_ITEMS = 40          # (guess, plan) annotation grid size
 EXTS = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
 
 NUMBERS = [0, 1, -1, 2, 10, 100, 0.5, -3.5, 1000000]
-STRINGS = ["", "a", "abc", " ", "A-1", "hello world", "0", "x/y"]
+STRINGS = ["", "a", "abc", " ", "A-1", "hello world", "0", "x/y",
+           "a+b=c%20d&e=%2F&e=f#g?h\\i", "https://user:pw@example.com:8080/a/b?x=1&y=2#z"]  # text with every common separator
 NONE = {"t": "undefined"}
 # a plain day, leap day, the end and start of a year, the epoch (the runner's clock starts at 2026-01-01T12:00Z)
 DATES = ["2026-01-15T09:30:00.000Z", "2024-02-29T00:00:00.000Z", "2025-12-31T23:59:59.000Z", "2026-01-01T00:00:00.000Z",
@@ -168,6 +170,96 @@ def object_types(source: str, dialect: str = "typescript") -> dict:
                 fields.append((T.text(f.child_by_field_name("name")) or "()", "=>", "?" in T.text(f).split("(")[0]))
         out[T.text(name)] = fields
     return out
+
+
+TEST_STRINGS: list = []  # set by build(): strings the project's tests use next to the target's name
+TEST_FILE = re.compile(r"(^|/)(tests?|__tests__)/|\.(test|spec)\.")
+MAX_TEST_STRINGS = 80  # (guess)
+
+
+def test_strings(root: str, name: str) -> list[str]:
+    """String literals (values and quoted keys) in the top-level statements of test files that mention `name`: what the
+    project itself feeds the function, also through tables and loops a literal call cannot show."""
+    out: dict = {}
+    for rel in _files(root):
+        if not TEST_FILE.search(rel):
+            break  # _files lists the tests first
+        try:
+            src = (Path(root) / rel).read_bytes()
+        except OSError:
+            continue
+        if name.encode() not in src:
+            continue
+        for stmt in T.parse(src, T.dialect_for(rel)).root_node.named_children:
+            if stmt.type == "import_statement" or not re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", T.text(stmt)):
+                continue
+            stack = [stmt]
+            while stack and len(out) < MAX_TEST_STRINGS:
+                n = stack.pop()
+                stack.extend(reversed(n.named_children))
+                if n.type == "string" and len(T.text(n)) <= 200 and T.text(n)[1:-1] != name:
+                    try:
+                        out.setdefault(json.loads('"' + re.sub(r"\\(['`])", r"\1", T.text(n)[1:-1]).replace('\\"', '"').replace('"', '\\"') + '"'))
+                    except ValueError:
+                        pass
+    return list(out)
+
+
+EDIT_STRINGS: list = []  # set by build(): test strings changed the way the edit changed the code
+MAX_EDIT_STRINGS = 100   # (guess)
+_REGEX = re.compile(r"(?<![\w)\]/])/(?![/*])((?:[^/\\\n\[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+)/([a-z]*)")
+
+
+def regex_samples(body: str, flags: str = "") -> list[str]:
+    """Strings a JavaScript regular expression matches (the Python walker; a lookahead's text is part of the sample);
+    none when Python cannot read the pattern."""
+    from runner.feedback import _regex_examples
+    pattern = re.sub(r"\(\?<(?=[A-Za-z_])", "(?P<", body.replace("\\/", "/")).replace("(?=", "(?:")
+    flag = (re.I if "i" in flags else 0) | (re.M if "m" in flags else 0) | (re.S if "s" in flags else 0)
+    return [s for s in _regex_examples(pattern, flag, "search") if s][:4]
+
+
+def named_constants(source: str, dialect: str, lines: list[str]) -> list[str]:
+    """The text of the module's own `const X = ...` (a regular expression, string or number) for every X on `lines`."""
+    used = set(re.findall(r"[A-Za-z_$][\w$]*", "\n".join(lines)))
+    out = []
+    for n in T.parse(source, dialect).root_node.named_children:
+        n = n.child_by_field_name("declaration") or n if n.type == "export_statement" else n
+        for d in n.named_children if n.type in ("lexical_declaration", "variable_declaration") else []:
+            value = d.child_by_field_name("value")
+            if value is not None and value.type in ("regex", "string", "number") and T.text(d.child_by_field_name("name")) in used:
+                out.append(T.text(value))
+    return out
+
+
+def edit_strings(old_lines: list[str], new_lines: list[str], bases: list[str]) -> list[str]:
+    """Strings aimed at an edit: strings its regular expressions match, the string constants and the literal characters of regular expressions on the changed
+    lines, put at the start, the end and next to the separators of strings the tests use; and those strings in upper
+    case when the edit adds or drops a regex `i` flag or a case conversion."""
+    def parts(lines):
+        text = "\n".join(lines)
+        words = {m.group(1) or m.group(2) for m in re.finditer(r"""\"([^\"\\\n]{1,20})\"|'([^'\\\n]{1,20})'""", text)}
+        regexes = _REGEX.findall(text)
+        marks = {c for body, _ in regexes for c in re.sub(r"\\[wWdDsSbBux0]", "", body) if not c.isalnum() and c not in "\\()[]|"}
+        words |= {s for body, flags in regexes for s in regex_samples(body, flags)}
+        case = sum("i" in flags for _, flags in regexes) + len(re.findall(r"to(?:Locale)?(?:Lower|Upper)Case", text))
+        return words | marks, case
+    (old, old_case), (new, new_case) = parts(old_lines), parts(new_lines)
+    tokens = sorted(old ^ new, key=lambda s: (-len(s), s)) + sorted(old & new)  # what the edit added or dropped first
+    out: dict = {}
+    for b in bases[:12] if old_case != new_case else []:
+        out.setdefault(b.upper())
+    step = max(1, len(bases) // 4)
+    rich = sorted(bases, key=lambda s: -len({c for c in s if not c.isalnum()}))[:4]  # strings with the most structure
+    picked = list(dict.fromkeys([*rich, *bases[::step], *([] if bases else ["a", "a/b", STRINGS[-1]])]))[:8]
+    for token in tokens:
+        for b in picked:
+            cut = next((i for i in range(len(b) * 2 // 3, len(b)) if not b[i].isalnum()), len(b) // 2)
+            for s in (token, token + b, b + token, b[:cut] + token + b[cut:], b + token + "a"):
+                out.setdefault(s)
+        if len(out) >= MAX_EDIT_STRINGS:
+            break
+    return list(out)[:MAX_EDIT_STRINGS]
 
 
 TYPES: dict = {}  # set by build(): object types and aliases of the target's file and the files it imports
@@ -443,13 +535,13 @@ def _pool(ann: str | None, default: str | None, consts: list, depth: int = 0) ->
     nums = list(dict.fromkeys([c for c in consts if isinstance(c, (int, float)) and not isinstance(c, bool)]
                               + [c + d for c in consts if isinstance(c, int) and not isinstance(c, bool) for d in (-1, 1)]
                               + NUMBERS))
-    strs = list(dict.fromkeys([c for c in consts if isinstance(c, str)] + STRINGS))
+    strs = list(dict.fromkeys([c for c in consts if isinstance(c, str)] + STRINGS + EDIT_STRINGS + TEST_STRINGS))
     a = (ann or "").strip()
     if depth > 6 or ("=>" in a and not a.startswith("{")):
         return []  # a function (or a type that names itself)
     union = _split(a, "|")
     if len(union) > 1:
-        return [v for part in union for v in _pool(part, None, consts, depth + 1)[:4]]
+        return [v for part in union for v in _pool(part, None, consts, depth + 1)[:max(8, 60 // len(union))]]
     while a.startswith("(") and a.endswith(")"):
         a = a[1:-1].strip()
         if len(_split(a, "|")) > 1:
@@ -509,6 +601,15 @@ def _pool(ann: str | None, default: str | None, consts: list, depth: int = 0) ->
         return [None]
     if a in ("undefined", "void"):
         return [NONE]
+    record = re.fullmatch(r"Record<(.*)>", a, re.S)
+    if record and len(_split(record.group(1), ",")) == 2 and depth < 4:
+        ks, vs = (_pool(x, None, consts, depth + 1) for x in _split(record.group(1), ","))
+        ks = [k for k in ks if isinstance(k, str) and k not in ("", "t", "v", "__proto__")] or ["a", "key"]
+        if vs:
+            step = max(1, len(vs) // 24)
+            picked = vs[::step]
+            return [{}, *({ks[i % min(len(ks), 3)]: v} for i, v in enumerate(picked)),
+                    *({"a": picked[i], "b": picked[(i * 3 + 1) % len(picked)], "c": "x"} for i in range(min(8, len(picked))))]
     if a.startswith("Record<") or a == "object" or a.startswith("{"):
         return [{}, {"a": 1}, {"key": "x"}]
     if a == "Date":
@@ -533,9 +634,19 @@ def _pool(ann: str | None, default: str | None, consts: list, depth: int = 0) ->
 
 def grid(params: list[dict], consts: list, n: int = GRID_ITEMS, depth: int = 0) -> list[list]:
     pools = []
+    rest = False
     for p in params:
-        if p["name"].startswith("...") or p["name"].startswith("{") or p["name"].startswith("["):
-            break  # rest and destructured parameters: stop here (later parameters get their defaults)
+        if p["name"].startswith("..."):
+            ann = (p.get("annotation") or "").strip()
+            one = _pool(ann[:-2] if ann.endswith("[]") else None, None, consts, depth)
+            if one:
+                size = len(one)
+                pools.append([[], *([v] for v in one), *([one[i], one[(i * 3 + 1) % size]] for i in range(size)),
+                              *([one[i], one[(i + 1) % size], one[(i * 5 + 2) % size]] for i in range(size))])
+                rest = True
+            break
+        if p["name"].startswith(("{", "[")) and not p.get("annotation"):
+            break  # a destructured parameter with no type: it and the later ones get their defaults
         pool = _pool(p.get("annotation"), p.get("default"), consts, depth)
         if p.get("optional") and pool:
             pool = pool + [NONE]
@@ -546,9 +657,13 @@ def grid(params: list[dict], consts: list, n: int = GRID_ITEMS, depth: int = 0) 
         pools.append(pool)
     if not pools:
         return [[]]
+    if n == GRID_ITEMS:  # every value of the longest pool at least once
+        n = min(MAX_GRID, max(n, *map(len, pools)))
     out, seen = [], set()
     for i in range(n * 3):
         row = [pool[(i + j * (i // len(pool) + 1)) % len(pool)] for j, pool in enumerate(pools)]
+        if rest:
+            row = [*row[:-1], *row[-1]]
         key = json.dumps(row, sort_keys=True)
         if key not in seen:
             seen.add(key)
@@ -556,6 +671,86 @@ def grid(params: list[dict], consts: list, n: int = GRID_ITEMS, depth: int = 0) 
         if len(out) >= n:
             break
     return out
+
+
+MAX_RELATED = 60  # (guess)
+
+
+def related_rows(params: list[dict], consts: list) -> list[list]:
+    """Rows where one string argument is built from another (the same, or it plus more text): what code that compares,
+    strips or joins its arguments tells apart, and what independent values almost never give."""
+    at = [i for i, p in enumerate(params) if not p["name"].startswith(("{", "[", "...")) and
+          "string" in _split(p.get("annotation") or ("string" if (p.get("default") or "")[:1] in "\"'" and p.get("default") else ""), "|")]
+    if len(at) < 2:
+        return []
+    others = [_pool(p.get("annotation"), p.get("default"), consts)[:1] or ([NONE] if p.get("optional") else []) for p in params
+              if not p["name"].startswith("...")]
+    if any(not o for o in others):
+        return []
+    bases = [s for s in dict.fromkeys(TEST_STRINGS + STRINGS) if s.strip() and len(s) <= 40][:6]
+    marks = [c for c in dict.fromkeys(c for s in [*(x for x in consts if isinstance(x, str)), *TEST_STRINGS] for c in s if not c.isalnum())][:8]
+    tails = list(dict.fromkeys(["", "x", *(m + "x" for m in marks), *(m * 2 + "x" for m in marks), *marks]))
+    out = []
+    for tail in tails:
+        for b in bases:
+            for j, k in ((at[0], at[1]), (at[1], at[0])):
+                row = [o[0] for o in others]
+                row[k], row[j] = b, b + tail
+                out.append(row)
+    step = max(1, len(out) // MAX_RELATED)
+    return out[::step][:MAX_RELATED]
+
+
+def table_rows(root: str, name: str, params: list[dict], limit: int = 60) -> list[list]:
+    """Rows from the tables of tests that mention `name`: object literals with the parameters' names as keys
+    (`{ input: "/a", base: "/b", out: "/" }`)."""
+    names = [p["name"] for p in params]
+    need = [p["name"] for p in params if not p.get("optional")] or names[:1]
+    if not names or any(not re.fullmatch(r"[\w$]+", n) for n in need):
+        return []
+    out = []
+    for rel in _files(root):
+        if not TEST_FILE.search(rel) or len(out) >= limit:
+            break
+        try:
+            src = (Path(root) / rel).read_bytes()
+        except OSError:
+            continue
+        if not re.search(rb"(?<![\w$])" + re.escape(name).encode() + rb"(?![\w$])", src):
+            continue
+        stack = [T.parse(src, T.dialect_for(rel)).root_node]
+        while stack and len(out) < limit:
+            n = stack.pop()
+            stack.extend(reversed(n.named_children))
+            if n.type != "object":
+                continue
+            got = {}
+            for c in n.named_children:
+                if c.type == "pair":
+                    k = c.child_by_field_name("key")
+                    try:
+                        got[T.text(k).strip("\"'")] = literal(c.child_by_field_name("value"))
+                    except _NotLiteral:
+                        pass
+            if all(x in got for x in need):
+                row = [got.get(x, NONE) for x in names]
+                while row and row[-1] == NONE:
+                    row.pop()
+                out.append(row)
+    return out
+
+
+def edit_values(name: str, lines: list[str]) -> list:
+    """Values the edited lines test a parameter against: `typeof x === "boolean"`, `x !== 0`, `Array.isArray(x)`."""
+    text, n = "\n".join(lines), re.escape(name)
+    samples = {"boolean": [True, False], "number": [0, 1, 2.5], "string": ["", "a"], "undefined": [NONE], "object": [None, {"a": 1}],
+               "bigint": [{"t": "bigint", "v": "1"}]}
+    out = [v for k in re.findall(rf"typeof\s+{n}\s*[!=]==?\s*[\"'](\w+)[\"']", text) for v in samples.get(k, [])]
+    for raw in re.findall(rf"(?<![\w$.]){n}\s*(?:[!=]==?|[<>]=?)\s*(-?\d+(?:\.\d+)?|null|undefined|true|false)(?![\w.])", text):
+        out.append(NONE if raw == "undefined" else json.loads(raw))
+    if re.search(rf"isArray\({n}\)", text):
+        out += [[], ["a"], ["a", "b"]]
+    return [json.loads(x) for x in dict.fromkeys(json.dumps(v) for v in out)]
 
 
 def constants(source_lines: list[str]) -> list:
@@ -578,9 +773,18 @@ def build(root: str, t, after_source: str | None = None) -> list[dict]:
     new_lines = (t.new_source or "").split("\n")
     edit_lines = [new_lines[ln - t.new_source_start] for ln in changed if 0 <= ln - t.new_source_start < len(new_lines)]
     old_lines = (t.source or "").split("\n")
+    new_edit = list(edit_lines)
     edit_lines += [old_lines[ln - t.source_start] for a, b in t.old_gate for ln in range(a, b + 1)
                    if 0 <= ln - t.source_start < len(old_lines)]
-    consts = constants(edit_lines)
+    old_edit = edit_lines[len(new_edit):]
+    dialect = T.dialect_for(t.file)
+    try:  # constants the edited lines name: the module before the edit, and after it for the new lines
+        before = (Path(root) / t.file).read_text()
+    except (OSError, UnicodeDecodeError):
+        before = ""
+    old_edit += named_constants(before, dialect, old_edit)
+    new_edit += named_constants(after_source or before, dialect, new_edit)
+    consts = constants(new_edit + old_edit)
     TYPES.clear()
     CLASSES.clear()
     _NEWS.clear()
@@ -589,10 +793,20 @@ def build(root: str, t, after_source: str | None = None) -> list[dict]:
     types, classes = project_types(root, t.file)
     TYPES.update(types)
     CLASSES.update(classes)
-    rows = [(a, "literal") for a in literal_calls(root, name)]
+    ctor_target = name == "constructor"
+    owner = t.qualname.split(".")[0]
+    TEST_STRINGS[:] = test_strings(root, owner if ctor_target else name)
+    EDIT_STRINGS[:] = edit_strings(old_edit, new_edit, TEST_STRINGS) if edit_lines else []
+    rows = [(a, "literal") for a in literal_calls(root, owner if ctor_target else name, constructor=ctor_target)]
+    rows += [(a, "table") for a in table_rows(root, name, t.params)] if not ctor_target else []
+    for i, p in enumerate(t.params):
+        head = [_pool(q.get("annotation"), q.get("default"), consts)[1:2] for q in t.params[:i]]
+        if all(head):
+            rows += [([h[0] for h in head] + [v], "edit") for v in edit_values(p["name"], old_edit + new_edit)]
+    rows += [(a, "edit") for a in related_rows(t.params, consts)]
     rows += [(a, "grid") for a in grid(t.params, consts)]
     receivers: list = [None]
-    if t.kind == "method":
+    if t.kind == "method" and not ctor_target:
         cls = t.qualname.split(".")[0]
         ctor = None
         try:
@@ -607,7 +821,7 @@ def build(root: str, t, after_source: str | None = None) -> list[dict]:
     items, seen = [], set()
     for i, (args, src) in enumerate(rows):
         item = {"args": args, "source": src}
-        if t.kind == "method":
+        if t.kind == "method" and not ctor_target:
             item["construct"] = receivers[i % len(receivers)]
         key = json.dumps(item, sort_keys=True)
         if key in seen:

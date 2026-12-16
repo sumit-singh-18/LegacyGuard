@@ -59,13 +59,14 @@ export function canon(value, depth = 0, seen = new Set()) {
   if (value instanceof Set) {
     return { t: "set", v: sortBy([...value].slice(0, MAX_ITEMS).map(next), keyText) };
   }
+  if (value instanceof URL || value instanceof URLSearchParams) return { t: "obj", cls: className(value), state: { t: "v", v: String(value) } };
   if (value instanceof RegExp) return { t: "regexp", v: String(value) };
   const own = Object.keys(value).sort().slice(0, MAX_ITEMS);
+  const symbols = Object.getOwnPropertySymbols(value).filter((k) => Object.prototype.propertyIsEnumerable.call(value, k));
+  const pairs = [...own.map((k) => [{ t: "v", v: k }, next(value[k])]), ...sortBy(symbols.map((k) => [next(k), next(value[k])]), (kv) => keyText(kv[0]))];
   const proto = Object.getPrototypeOf(value);
-  if (proto === Object.prototype || proto === null) {
-    return { t: "dict", v: own.map((k) => [{ t: "v", v: k }, next(value[k])]) };
-  }
-  const state = { t: "dict", v: own.map((k) => [{ t: "v", v: k }, next(value[k])]) };
+  if (proto === Object.prototype || proto === null) return { t: "dict", v: pairs };
+  const state = { t: "dict", v: pairs };
   return { t: "obj", cls: className(value), state };
 }
 
