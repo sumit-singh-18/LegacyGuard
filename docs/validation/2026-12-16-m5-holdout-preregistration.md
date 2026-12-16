@@ -17,3 +17,12 @@ Written and committed before the guard or the project's tests were run on the pr
   the guard says untested. BROKEN is counted apart.
 - **False alarms:** in commits where the tests ran and show no change, the first difference of every function reported DIFFERENT is read by hand.
 - Commits whose tests do not run at all are reported apart and not scored.
+
+## Oracle result and exclusions (decided from the diffs, before the replay)
+
+`vite` had to be installed next to vitest first (a peer dependency skipped by `--legacy-peer-deps`). The tests ran on 64
+of 82 commits (the other 18, ee70e00 to 94bd1c0~1, import from `@jest/globals` and are not scored). 25 show a behaviour change.
+
+Excluded, only new functions or exports: 5961a65 (`toRgbRatio`), 49ed578 (`getAlpha`), 0a1630c (`tinycolor`), 77e86de
+(`tint`, `shade`), 2bb0462 (the first implementation; the file held nothing to compare). That leaves **20**. Kept although the old function is moved, removed or
+renamed rather than changed: a8c7db8, 533723d, 3fbcc40, 4deb83d; f643159 (adds `random`, and edits one line elsewhere).
