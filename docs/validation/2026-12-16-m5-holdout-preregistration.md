@@ -1,0 +1,19 @@
+# Pre-registration: M5 on a held-out TypeScript project (2026-12-16)
+
+Written and committed before the guard or the project's tests were run on the project.
+
+- **Project:** `scttcper/tinycolor` (MIT), clone at 4e07401e9c649920e55077204e8141c3d3fcb7b9. Chosen by Claude for being
+  unlike the tuning project (other author; numbers, objects and a class instead of URLs), small, TypeScript, and
+  tested with vitest. Before this was written only the file list, `package.json`, line counts and the commit count were read.
+- **Guard:** the code of commit e5044d7 in `legacyguard/`, default config. It is not changed until the numbers are written down, whatever
+  they show. This project is never tuned on first and quoted as held-out after.
+- **Commits:** every non-merge commit that modifies `src/*.ts` (82), through `tools/ts_replay.py`.
+- **Oracle:** `tools/ts_oracle.py`: the commit's own tests on its source and on the parent's source.
+- **Denominator:** commits with a test that passes on the new and not on the old source, minus those that only add new
+  functions or exports. The exclusions are decided from the diffs, listed one by one, before the replay is run. The
+  figure without exclusions is reported too.
+- **Per commit:** *found* = DIFFERENT on at least one function, callers included; *wrongly quiet* = not found, and nothing
+  says it was not checked (every edited function verified, or no function checked at all); *unchecked* = the rest, where
+  the guard says untested. BROKEN is counted apart.
+- **False alarms:** in commits where the tests ran and show no change, the first difference of every function reported DIFFERENT is read by hand.
+- Commits whose tests do not run at all are reported apart and not scored.
