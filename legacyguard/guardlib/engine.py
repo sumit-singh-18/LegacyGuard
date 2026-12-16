@@ -817,6 +817,16 @@ def targets_for(cfg, rel: str, data: dict, skipped: list | None = None) -> list[
         # functions (same file, or importing it by a relative path); routes and declarations are Python only.
         own = list(targets.values())[: differ.MAX_FUNCTIONS]
         room = differ.MAX_FUNCTIONS - len(own)
+        if room > 0 and before is not None and after is not None:
+            try:  # functions in other files that import a constant this edit changed
+                from runner import ts_inputs
+                readers = ts_inputs.constant_readers(str(cfg.root), str(baseline.baseline_dir(cfg)), rel, before, after,
+                                                     {(t.file, t.qualname) for t in own}, min(room, ts_inputs.MAX_CALLERS))
+            except Exception:  # noqa: BLE001 - fail open: the edited file's functions alone
+                readers = []
+        else:
+            readers = []
+        room -= len(readers)
         if room > 0 and own:
             try:
                 from runner import ts_inputs
@@ -824,6 +834,7 @@ def targets_for(cfg, rel: str, data: dict, skipped: list | None = None) -> list[
                                          min(room, ts_inputs.MAX_CALLERS))
             except Exception:  # noqa: BLE001 - fail open: the edited functions alone
                 pass
+        own += [r for r in readers if (r.file, r.qualname) not in {(t.file, t.qualname) for t in own}]
         return (_ts_rechecks(cfg, rel, data, own, before, after) + own)[: differ.MAX_FUNCTIONS]
     own = list(targets)
     room = differ.MAX_FUNCTIONS - len(targets)

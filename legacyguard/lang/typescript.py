@@ -319,6 +319,16 @@ def _module_constants(source: str, dialect: str) -> dict:
     return out
 
 
+def constant_texts(source: str, dialect: str, names: set[str]) -> list[str]:
+    out = []
+    for n in parse(source, dialect).root_node.named_children:
+        n = n.child_by_field_name("declaration") or n if n.type == "export_statement" else n
+        for d in n.named_children if n.type in ("lexical_declaration", "variable_declaration") else []:
+            if text(d.child_by_field_name("name")) in names:
+                out.append(text(d))
+    return out
+
+
 def _names_read(node) -> dict:
     """{name: lines it is read on} in `node`, types left out."""
     out: dict = {}

@@ -56,6 +56,7 @@ class Target:
     # edited functions whose edit only deleted code.
     callees: list = field(default_factory=list)    # the edited functions' qualnames
     callee_file: str = ""                          # their file
+    edit_text: tuple = ()  # TS: (old, new) text of the changed constants a reader in another file imports
     callee_old_gate: list = field(default_factory=list)
     callee_new_gate: list = field(default_factory=list)
     # Sprint 7.2a: the gate is the first body statement because only the decorators changed ("got past the decorators").

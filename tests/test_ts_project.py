@@ -117,3 +117,25 @@ def test_an_open_caller_difference_is_rechecked_after_a_revert(tmp_path, make_cf
     assert (t.file, t.qualname, t.via) == ("src/use.ts", "use", "calls apply")
     (r,) = node_diff.run_targets(cfg, str(cfg.state_dir / "baseline"), str(root), [t])
     assert r.status == differ.DONE and r.via == "calls apply", r.reason
+
+
+def test_functions_importing_a_changed_constant_are_checked(tmp_path, make_cfg):
+    files = {"src/re.ts": "export const PROTO = /^\\w+:/;\nexport const LIMIT = 3;\n",
+             "src/url.ts": 'import { PROTO as P, LIMIT } from "./re";\nexport function has(s: string): boolean {\n  return P.test(s);\n}\n'
+                           "export function cap(n: number): number {\n  return Math.min(n, LIMIT);\n}\n",
+             "src/ns.ts": 'import * as re from "./re";\nexport function many(s: string[]) {\n  return s.filter((x) => re.PROTO.test(x)).length;\n}\n'}
+    root = write_tree(tmp_path / "p", {**files, "src/re.ts": files["src/re.ts"].replace("\\w+:", "\\w{2,}:")})
+    cfg = make_cfg(root)
+    write_tree(cfg.state_dir / "baseline", files)
+    targets = engine.targets_for(cfg, "src/re.ts", {"findings": []})
+    assert {(t.file, t.qualname, t.via) for t in targets} == {
+        ("src/url.ts", "has", "reads the constant PROTO"), ("src/ns.ts", "many", "reads the constant PROTO")}
+    got = {r.qualname: r for r in node_diff.run_targets(cfg, str(cfg.state_dir / "baseline"), str(root), targets)}
+    assert got["has"].status == differ.DIFFERENT, got["has"].reason
+    assert got["has"].statements_reached and got["has"].via_file == "src/re.ts"
+    (root / "src/re.ts").write_text(files["src/re.ts"])
+    data = {"findings": [{"kind": "behavior_difference", "state": "open", "file": "src/url.ts", "item": "has",
+                          "via": "reads the constant PROTO", "via_file": "src/re.ts", "callees": ["PROTO"]}]}
+    (t,) = engine.targets_for(cfg, "src/re.ts", data)
+    (r,) = node_diff.run_targets(cfg, str(cfg.state_dir / "baseline"), str(root), [t])
+    assert t.qualname == "has" and r.status == differ.DONE, r.reason

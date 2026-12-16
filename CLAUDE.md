@@ -1060,10 +1060,12 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   lines that read it); constructors, `URL` and symbol keys compared; inputs aimed at the edit (`edit_strings`,
   `regex_samples`, `named_constants`, `related_rows`, `table_rows`, `edit_values`, `test_strings`), grid up to
   `MAX_GRID`=200. Inputs come from the baseline tree; only the edited lines and their constants from the edit.
-- Limits: constants imported from another file are not followed; JSX/TSX not run; no routes, vitest or jest for TS; callers by name, receiver types only from the caller's own text; gates are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
+- **Constants across files:** functions that import a changed constant are run too (`ts_inputs.constant_readers`, at most 4,
+  `via` "reads the constant X", gated on their own reading lines). Limits: re-exported constants are not followed.
+- Limits: JSX/TSX not run; no routes, vitest or jest for TS; callers by name, receiver types only from the caller's own text; gates are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
   (older: untested with a reason); no held-out TS project yet.
 - Tests: `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (9), `tests/test_node_diff.py` (14),
-  `tests/test_ts_adapter.py` (15), `tests/test_ts_check.py` (12), `tests/test_ts_project.py` (6); Node tests skip without Node's type stripping. CI sets
+  `tests/test_ts_adapter.py` (15), `tests/test_ts_check.py` (12), `tests/test_ts_project.py` (7); Node tests skip without Node's type stripping. CI sets
   up Node 24.
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph

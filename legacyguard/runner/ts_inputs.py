@@ -495,6 +495,55 @@ def callers(work_root: str, base_root: str, rel: str, edited: list, limit: int =
     return out
 
 
+def constant_readers(work_root: str, base_root: str, rel: str, before: str, after: str, taken: set,
+                     limit: int = MAX_CALLERS) -> list:
+    """Functions in other files that read a module constant of `rel` whose value the edit changed, through an import
+    (aliases and namespaces followed, re-exports not). Judged on their own lines that read it."""
+    from runner.diff import Target
+    dialect = T.dialect_for(rel)
+    changed = T.changed_constants(before, after, dialect)
+    if not changed or limit <= 0:
+        return []
+    load_aliases(work_root)
+    out = []
+    for f in _files(work_root):
+        if f == rel or TEST_FILE.search(f) or "node_modules/" in f or f.endswith((".tsx", ".jsx")):
+            continue
+        try:
+            new, old = (Path(work_root) / f).read_text(), (Path(base_root) / f).read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        local: dict = {}  # {name in f: the constant}
+        for names, target in relative_imports(work_root, f, new) if any(c in new for c in changed) else []:
+            if target == rel:
+                local.update({loc: orig for loc, orig in names.items() if orig in changed or orig == "*"})
+        if not local:
+            continue
+        d = T.dialect_for(f)
+        new_syms = {s.qualname: s for s in T.extract(new, d)[0]}
+        old_syms = {s.qualname: s for s in T.extract(old, d)[0]}
+        for q, a in new_syms.items():
+            b = old_syms.get(q)
+            if b is None or (f, q) in taken or b.kind != a.kind or not T.targetable(q, a.kind, new_syms):
+                continue
+            read = {c for loc, c in local.items() if c != "*" and T._lines_reading(new, d, a, {loc})}
+            stars = {loc for loc, c in local.items() if c == "*"}
+            read |= {c for c in changed for loc in stars if re.search(rf"(?<![\w$.]){re.escape(loc)}\s*\.\s*{re.escape(c)}(?![\w$])", a.node_text)}
+            if not read:
+                continue
+            names = {loc for loc, c in local.items() if c in read} | stars
+            gates = [[[ln, ln] for ln in sorted(T._lines_reading(src, d, s, names))] for src, s in ((old, b), (new, a))]
+            texts = tuple("\n".join(T.constant_texts(src, dialect, read)) for src in (before, after))
+            out.append(Target(f, q, a.kind, b.params, T.sha(a.node_text + "|constants|" + texts[1]), old_gate=gates[0],
+                              new_gate=gates[1], source=b.node_text, source_start=b.line_start, new_source=a.node_text,
+                              new_source_start=a.line_start, via="reads the constant " + ", ".join(sorted(read)), via_file=rel,
+                              callees=sorted(read), callee_file=f, callee_old_gate=gates[0], callee_new_gate=gates[1],
+                              edit_text=texts))
+            if len(out) >= limit:
+                return out
+    return out
+
+
 def _split(a: str, sep: str) -> list[str]:
     """Split a type at `sep` outside brackets and quotes."""
     out, depth, quote, cur = [], 0, "", ""
@@ -784,6 +833,9 @@ def build(root: str, t, after_source: str | None = None) -> list[dict]:
         before = ""
     old_edit += named_constants(before, dialect, old_edit)
     new_edit += named_constants(after_source or before, dialect, new_edit)
+    if t.edit_text:  # the changed constants are in another file
+        old_edit.append(t.edit_text[0])
+        new_edit.append(t.edit_text[1])
     consts = constants(new_edit + old_edit)
     TYPES.clear()
     CLASSES.clear()
