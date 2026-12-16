@@ -188,7 +188,7 @@ that number reflects tuning and does not predict unseen code. These numbers come
 
 ## What it does not do
 
-- **Python first.** TypeScript and JavaScript functions, methods and their callers are checked too (Node 22.18 or later), and so are the project's own `node:test` tests, but not vitest or jest tests, routes or JSX. On the one real TypeScript project tried, which was also used to tune it, the check found 54 of 65 commits that changed behaviour and wrongly passed 7 ([results](docs/validation/2026-12-16-m5-ufo.md)). Other languages are not checked.
+- **Python first.** TypeScript and JavaScript functions, methods and their callers are checked too (Node 22.18 or later), and so are the project's own `node:test` tests, but not vitest or jest tests, routes or JSX. On a real TypeScript project it had not been tuned on, the check found 9 of 20 commits that changed behaviour, said nothing on 6 and reported 5 as not checked ([results](docs/validation/2026-12-16-m5-holdout-tinycolor.md)). Other languages are not checked.
 - **"Checked" is not a proof.** It means old and new code gave the same results on the inputs tried, and at least one input ran the changed lines.
 - **Some code cannot be run.** Functions that need a database, the network or a logged-in user are reported as "not checked", with the reason.
 - **It compares results and in-memory changes, not outside effects.** A change to a list or object the function was given is compared. Writes to a database or a file are blocked and not compared.

@@ -1063,7 +1063,10 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
 - **Constants across files:** functions that import a changed constant are run too (`ts_inputs.constant_readers`, at most 4,
   `via` "reads the constant X", gated on their own reading lines). Limits: re-exported constants are not followed.
 - Limits: JSX/TSX not run; no routes, vitest or jest for TS; callers by name, receiver types only from the caller's own text; gates are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
-  (older: untested with a reason); no held-out TS project yet.
+  (older: untested with a reason).
+- **Held-out project (2026-12-16, tinycolor, guard e5044d7, pre-registered):** 9 of 20 found, 6 quiet (4 of them renamed or
+  removed functions), 5 unchecked; 3 of 39 no-change commits alarmed harmlessly. `docs/validation/2026-12-16-m5-holdout-tinycolor.md`;
+  oracle `tools/ts_oracle.py`. Now spent: any change made after reading it needs another project to be measured on.
 - Tests: `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (9), `tests/test_node_diff.py` (14),
   `tests/test_ts_adapter.py` (15), `tests/test_ts_check.py` (12), `tests/test_ts_project.py` (7); Node tests skip without Node's type stripping. CI sets
   up Node 24.
