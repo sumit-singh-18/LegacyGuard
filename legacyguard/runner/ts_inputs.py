@@ -544,6 +544,54 @@ def constant_readers(work_root: str, base_root: str, rel: str, before: str, afte
     return out
 
 
+def removed_note(root: str, rel: str, before: str | None, after: str | None) -> str | None:
+    """What the diff cannot compare: functions, methods and classes of `rel` that the edit removed or renamed, and the
+    files that still import a name `rel` no longer has."""
+    if before is None or after is None or T.has_errors(after, T.dialect_for(rel)):
+        return None
+    from guardlib import symbol_diff
+    then = {s.qualname: s for s in T.extract(before, T.dialect_for(rel))[0]}
+    gone = {c.qualname: c for c in symbol_diff.diff(before, after, rel) if c.kind in ("deleted", "renamed", "visibility_changed")
+            and (c.before.kind == "class" or T.targetable(c.qualname, c.before.kind, then))}
+    gone = {q: c for q, c in gone.items() if "." not in q or q.split(".")[0] not in gone}  # a removed class says it all
+    if not gone:
+        return None
+    # The name can live on: an import, a re-export, or a constant holding something other than a plain function.
+    bound = set(T._module_constants(after, T.dialect_for(rel)))
+    for m in IMPORT_RE.finditer(after):
+        bound |= set(re.findall(r"[\w$]+", m.group(3)))
+    stars = re.search(r"\bexport\s*\*\s*from\b", after) is not None
+    words = []
+    for q, c in gone.items():
+        if c.new_qualname:
+            words.append(f"`{q}` (now `{c.new_qualname}`)")
+        else:
+            words.append(f"`{q}`" + (" (the name is still there, but not as a function written in this file)" if q in bound else ""))
+    missing = {q for q in gone if "." not in q and q not in bound and q != "default"}
+    users: dict = {}
+    if missing and not stars:
+        load_aliases(root)
+        for f in _files(root):
+            if f == rel or "node_modules/" in f:
+                continue
+            try:
+                text = (Path(root) / f).read_text()
+            except (OSError, UnicodeDecodeError):
+                continue
+            if not any(q in text for q in missing):
+                continue
+            for names, target in relative_imports(root, f, text):
+                for orig in set(names.values()) & missing if target == rel else ():
+                    users.setdefault(orig, set()).add(f)
+    more = f", +{len(words) - 8} more" if len(words) > 8 else ""
+    out = (f"{rel} no longer has {', '.join(words[:8])}{more}. There is no old and new version to run side by side, so "
+           "nothing is known about this part of the edit.")
+    for q, files in sorted(users.items()):
+        shown = sorted(files)
+        out += f" Still importing `{q}` from it: {', '.join(shown[:5])}" + (f", +{len(shown) - 5} more" if len(shown) > 5 else "") + "."
+    return out
+
+
 def _split(a: str, sep: str) -> list[str]:
     """Split a type at `sep` outside brackets and quotes."""
     out, depth, quote, cur = [], 0, "", ""

@@ -331,3 +331,24 @@ export function unknown(x: any): number { return x.read(1); }
     cfg = make_cfg(root)
     write_tree(cfg.state_dir / "baseline", {"src/meter.ts": METER, "src/use.ts": use, "src/book.ts": other})
     assert [t.qualname for t in engine.targets_for(cfg, "src/meter.ts", {})] == ["Meter.read", "Meter.twice", "made", "given"]
+
+
+def test_removed_and_renamed_functions_are_named(tmp_path, make_cfg, monkeypatch):
+    new = PRICING.replace("export function discount(", "export function rebate(")
+    _common, post_edit, event, cfg = _hook(tmp_path, make_cfg, monkeypatch, new)
+    write_tree(tmp_path / "p", {"src/shop.ts": "import { discount as d } from './pricing';\nexport const pay = (n: number) => d(n, true);\n",
+                                "src/other.ts": "import { total } from './pricing';\n// discount\nexport const t = total;\n"})
+    note = post_edit.handle(event)["hookSpecificOutput"]["additionalContext"]
+    assert "src/pricing.ts no longer has `discount` (now `rebate`)" in note
+    assert "Still importing `discount` from it: " in note and "src/shop.ts" in note and "src/other.ts" not in note
+    assert post_edit.handle(event) is None  # said once
+
+
+def test_removed_note_rules(tmp_path):
+    from runner import ts_inputs
+    before = "export class A { m() { return 1; } }\nexport function f() { return 1; }\nexport function g() { return 2; }\n"
+    root = str(write_tree(tmp_path / "q", {"a.ts": before}))
+    note = ts_inputs.removed_note(root, "a.ts", before, "export function g() { return 2; }\nexport { f } from './b';\n")
+    assert "`A`" in note and "A.m" not in note and "`f` (the name is still there" in note and "`g`" not in note
+    assert ts_inputs.removed_note(root, "a.ts", before, before + "export function h() { return 3; }\n") is None
+    assert ts_inputs.removed_note(root, "a.ts", before, "export function g( {") is None

@@ -33,12 +33,23 @@ def handle(event: dict):
         base_cached = data.get("migration_drift_base")  # Sprint 7.6: read here, used outside the lock
         oas_state = data.get("app_openapi")  # Sprint 7.6 Part B: the code-first spec's summary, read here too
         data_snapshot = {"baseline_commit": data.get("baseline_commit")}
+        removed_text = None
+        if not rel.endswith(".py"):  # M5: removed or renamed TS/JS functions, which the diff cannot compare
+            try:
+                from guardlib import contract_tools
+                from runner import ts_inputs
+                removed_text = ts_inputs.removed_note(str(root), rel, baseline.read_baseline(cfg, rel), text)
+                if removed_text:
+                    removed_text = (contract_tools.take_notes(data, [("removed:" + removed_text, removed_text)]) or [None])[0]
+            except Exception as exc:  # noqa: BLE001 - hooks fail open
+                from _common import log_error
+                log_error(root, f"removed functions: {type(exc).__name__}: {exc}")
     from guardlib import app_openapi, migration_drift
     py_edit = rel.endswith(".py")  # M5: the drift and spec checks are Python only
     drift_wanted = py_edit and migration_drift.applies(cfg, rel, text)
     oas_wanted = py_edit and app_openapi.applies(cfg, rel, oas_state, data_snapshot)
     if not targets and not drift_wanted and not oas_wanted:
-        return None
+        return hook_output("PostToolUse", context=removed_text) if removed_text else None
     import time
     from runner import scratch
     drift = oas = None
@@ -116,7 +127,7 @@ def handle(event: dict):
             except Exception as exc:  # noqa: BLE001 - a test run that cannot start must not hide the diff's result
                 from _common import log_error
                 log_error(root, f"affected tests: {type(exc).__name__}: {exc}")
-    skipped_text = engine.skipped_note(skipped)
+    skipped_text = "\n".join(x for x in (engine.skipped_note(skipped), removed_text) if x)
     if oas_wake:  # Sprint 7.6 Part B (D3): a new breaking change in the generated spec wakes, with or without targets
         raise Wake("\n\n".join(texts + [app_openapi.wake_text(oas, oas_wake)]
                                 + [x for x in (harness_text, oas_text, drift_text, skipped_text) if x]))

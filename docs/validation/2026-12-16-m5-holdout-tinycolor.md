@@ -46,6 +46,11 @@ output, but not every one matters:
 
 So about 3 of 39 no-change commits would have interrupted for nothing useful.
 
+## Changed afterwards
+
+The guard now names removed and renamed TypeScript functions in a note, with the files still importing the old name. The
+table above is not re-scored: the note does not say whether behaviour changed, and this project is no longer held out.
+
 ## Limits
 
 18 of the 82 commits were not scored: their tests import `@jest/globals`, which is not installed. One project, one run.

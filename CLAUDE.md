@@ -1067,8 +1067,10 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
 - **Held-out project (2026-12-16, tinycolor, guard e5044d7, pre-registered):** 9 of 20 found, 6 quiet (4 of them renamed or
   removed functions), 5 unchecked; 3 of 39 no-change commits alarmed harmlessly. `docs/validation/2026-12-16-m5-holdout-tinycolor.md`;
   oracle `tools/ts_oracle.py`. Now spent: any change made after reading it needs another project to be measured on.
+- **Removed or renamed functions (2026-12-16, after the held-out run):** `ts_inputs.removed_note` names them once per
+  session as context (never a wake), with the files still importing the old name. Post-edit only: Stop and CI do not.
 - Tests: `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (9), `tests/test_node_diff.py` (14),
-  `tests/test_ts_adapter.py` (15), `tests/test_ts_check.py` (12), `tests/test_ts_project.py` (7); Node tests skip without Node's type stripping. CI sets
+  `tests/test_ts_adapter.py` (15), `tests/test_ts_check.py` (14), `tests/test_ts_project.py` (7); Node tests skip without Node's type stripping. CI sets
   up Node 24.
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
