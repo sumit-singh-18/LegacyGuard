@@ -577,7 +577,10 @@ def _cmp_values(c) -> list:
     return [v for v in _guard_values([c]) if v is not None or c is None][:6]
 
 
-def _regex_examples(pattern: str, flags: int, fn: str) -> list[str]:
+SHAPES = ((0, 0), (0, 1), (1, 0), (2, 0), (0, 2), (1, 1))
+
+
+def _regex_examples(pattern: str, flags: int, fn: str, shapes: tuple = SHAPES) -> list[str]:
     """Strings that `re.<fn>(pattern)` accepts, built by walking the parsed pattern (no Hypothesis, no child process):
     the first branch and the fewest repeats, then other branches and more repeats. Each is checked with re itself."""
     try:
@@ -596,7 +599,7 @@ def _regex_examples(pattern: str, flags: int, fn: str) -> list[str]:
     from runner.inputs import _RegexSlow, _time_limit
     longest = 200 if _timer_available() else OFF_MAIN_TEXT
     out = []
-    for branch, extra in ((0, 0), (0, 1), (1, 0), (2, 0), (0, 2), (1, 1)):
+    for branch, extra in shapes:
         try:
             s = _walk(parsed, branch, extra, {})
         except Exception:  # noqa: BLE001 - a construct the walker does not know
@@ -610,6 +613,11 @@ def _regex_examples(pattern: str, flags: int, fn: str) -> list[str]:
         if len(out) >= REGEX_SAMPLES:
             break
     return out
+
+
+def regex_texts(pattern: str, flags: int, fn: str) -> list[str]:
+    """As _regex_examples, with the shortest text the pattern accepts first: for `\\s*(am)$` both "am" and " am"."""
+    return _regex_examples(pattern, flags, fn, ((0, -1), (1, -1), (0, 0), (0, 1)))
 
 
 _CATEGORY_CHAR = {"CATEGORY_DIGIT": "1", "CATEGORY_NOT_DIGIT": "a", "CATEGORY_SPACE": " ", "CATEGORY_NOT_SPACE": "a",
@@ -649,7 +657,7 @@ def _walk(parsed, branch: int, extra: int, groups: dict) -> str:
             out.append(_in_char(av))
         elif name in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
             lo, hi, sub = av
-            n = max(lo, min(1, hi)) + extra
+            n = max(lo, min(1, hi) + extra) if extra < 0 else max(lo, min(1, hi)) + extra
             if hi is not None and isinstance(hi, int) and hi >= 0 and n > hi:
                 n = hi
             out.append("".join(_walk(sub, branch, extra, groups) for _ in range(min(n, 50))))

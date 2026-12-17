@@ -31,6 +31,7 @@ RUNNER = Path(__file__).resolve().parent
 PLUGIN_FILES = ("lg_codec.py", "lg_live.py", "lg_stubs.py", "lg_worker.py", "lgrand.py")
 DEFAULTS = {"enabled": True, "timeout_s": 40, "max_files": 8, "vary": True}
 MAX_BASES = 5
+SPARE_BASES = 7
 VARY_S = 5.0              # forked calls of one function in one tree
 OBSERVE_SHARE = 0.6
 MIN_LEFT_S = 3.0
@@ -118,21 +119,39 @@ def _chains(*texts: str) -> list[list[str]]:
             while isinstance(cur, ast.Attribute) and isinstance(cur.ctx, ast.Load):
                 chain.append(cur.attr)
                 cur = cur.value
-            if chain and len(chain) <= 2 and isinstance(cur, ast.Name) and cur.id in params:
+            if chain and len(chain) <= 3 and isinstance(cur, ast.Name) and cur.id in params:
                 key = (cur.id, *reversed(chain))
                 found[key] = min(found.get(key, 1), 0 if id(node) in guarded else 1)
     return [list(k) for k, _ in sorted(found.items(), key=lambda kv: kv[1])][:24]
+
+
+def _probed(*texts: str) -> list[list[str]]:
+    """[["annot", "__forward_arg__"], ...]: attributes the function asks a parameter for by name, with getattr or hasattr.
+    A value that has one takes another path than the plain values tests usually pass."""
+    out = []
+    for text in texts:
+        tree = examples._dedent_parse(text or "")
+        fn = next((n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))), None) if tree else None
+        if fn is None:
+            continue
+        params = {p.arg for p in [*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs]} - {"self", "cls"}
+        for n in ast.walk(fn):
+            if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("getattr", "hasattr") and len(n.args) > 1
+                    and isinstance(n.args[0], ast.Name) and n.args[0].id in params and isinstance(n.args[1], ast.Constant)
+                    and isinstance(n.args[1].value, str) and [n.args[0].id, n.args[1].value] not in out):
+                out.append([n.args[0].id, n.args[1].value])
+    return out[:4]
 
 
 def _pool(t, edit: dict | None) -> list:
     """What the edit itself mentions, encoded: its literals, changed text, numbers and compared constants."""
     if not edit:
         return []
-    values = [*edit.get("fragments", []), *edit.get("literals", []), *(n for pair in edit.get("numbers", []) for n in pair),
+    values = [*edit.get("matched", []), *edit.get("fragments", []), *edit.get("literals", []), *(n for pair in edit.get("numbers", []) for n in pair),
               *(c for g in edit.get("guards", []) for c in g["consts"])]
     out, seen = [], set()
     for v in values:
-        if isinstance(v, (str, bytes)) and len(v) > 60 or v is None:
+        if isinstance(v, (str, bytes)) and len(v) > 60 or v is None or any(v == p for p, _ in edit.get("patterns", [])):
             continue
         key = (type(v), v)
         if key not in seen:
@@ -156,7 +175,9 @@ def _watch(t, tree_root: str, old: bool, edit: dict | None) -> dict | None:
         return None
     gate = t.old_gate if old else t.new_gate
     return {"key": t.qualname, "file": t.file, "name": t.qualname.rsplit(".", 1)[-1], "first": found[0], "def": found[1],
-            "last": found[2], "gate": gate, "attrs": _chains(t.source, t.new_source), "pool": _pool(t, edit), "vary_s": VARY_S}
+            "last": found[2], "gate": gate, "attrs": _chains(t.source, t.new_source),
+            "patterns": (edit or {}).get("patterns") or [], "matched": (edit or {}).get("matched") or [],
+            "probed": _probed(t.source, t.new_source), "want": MAX_BASES, "pool": _pool(t, edit), "vary_s": VARY_S}
 
 
 # ---- one pytest run ----
@@ -185,16 +206,17 @@ def _run(cfg, tree_root: str, tests: list[str], watch: list[dict], mode: str, li
         env.pop("PYTEST_XDIST_WORKER", None)
         args = [str(Path(tree_root) / n) for n in tests]
         flag = affected_tests.cov_flag(cfg, env, probe=probe, root=tree_root)
-        no_xdist = ["-p", "no:xdist"] if probe and probe[1] else []
+        xdist = bool(probe and probe[1])
 
         def command(more: list[str], cov: list[str]) -> list[str]:
             cmd = [py, "-B", "-c", affected_tests.LAUNCH, "-q", "-p", "lg_live", "-p", "no:cacheprovider", "-p", "no:randomly",
-                   *no_xdist, "--no-header", "--tb=no", "--continue-on-collection-errors", *cov, *more, f"--basetemp={base}", f"--rootdir={tree_root}", *args]
+                   "-W", "ignore::pytest.PytestUnknownMarkWarning", "--no-header", "--tb=no", "--continue-on-collection-errors", *cov, f"--basetemp={base}", f"--rootdir={tree_root}", *more, *args]
             writable = [tempfile.gettempdir(), tmp] + ([cwd.path] if cwd.strategy != "off" else [])
             return os_sandbox.wrap(cmd, py, writable=writable, readonly=[str(cfg.root), tree_root],
                                    mode=str(cfg.behavioral_diff.get("os_sandbox", "auto")))
-        # Project options that need a plugin switched off here (-n 4), or a usage error of any kind: once more without them.
-        for more, cov in (([], flag), (["-o", "addopts="], [])):
+        # One process is needed. -n 0 first: a conftest may implement a hook of xdist, which fails when that is switched
+        # off. Then, after a usage error or a crash of pytest itself, without xdist and the project's own options.
+        for more, cov in ((["-n", "0"] if xdist else [], flag), ([*(["-p", "no:xdist"] if xdist else []), "-o", "addopts="], [])):
             left = limit - (time.monotonic() - began)
             if left < 1:
                 return None
@@ -208,7 +230,7 @@ def _run(cfg, tree_root: str, tests: list[str], watch: list[dict], mode: str, li
                 got = json.loads(out.read_text())
             except (OSError, ValueError):
                 got = None
-            if done is None or (got is not None and done.returncode != 4):
+            if done is None or (got is not None and done.returncode not in (3, 4)) or (got or {}).get("tests"):
                 return got
         return got
 
@@ -296,7 +318,7 @@ def _compare(name: str, a: dict, b: dict, n: dict, masks: tuple) -> dict:
 def _pick(bases: list[dict]) -> list[list]:
     """A few recorded calls to vary: first one per distinct set of changed lines run (most lines first), then others of
     different shape, short ones first."""
-    ranked = sorted(bases, key=lambda r: (-len(r["lines"]), len(r["call"]), r["test"], r["in"]))
+    ranked = sorted(bases, key=lambda r: (r["o"]["outcome"] != "return", -len(r["lines"]), len(r["call"]), r["test"], r["in"]))
     out, seen = [], set()
     for key in (lambda r: tuple(r["lines"]), lambda r: (tuple(r["lines"]), r["o"].get("type") or json.dumps(r["o"].get("value"))[:60])):
         for r in ranked:
@@ -304,12 +326,15 @@ def _pick(bases: list[dict]) -> list[list]:
             if k not in seen and len(out) < MAX_BASES and r not in out:
                 seen.add(k)
                 out.append(r)
+    # Spares, for calls that turn out too slow to repeat (a first call that fills a cache is slow in every fork).
+    out += [r for r in ranked if r not in out][:SPARE_BASES]
     return [[r["test"], r["in"], r["n"]] for r in out]
 
 
 def _compare_varied(name: str, a: dict, b: dict, n: dict, masks: tuple) -> dict:
     got = {"differences": [], "compared": 0, "returned": 0, "noisy": 0, "lines_old": set(), "lines_new": set(), "killed": 0, "total": 0,
            "survived": []}
+    from runner import diff
     ib, i_n = ({tuple(v["base"]): v for v in x["varied"]} for x in (b, n))
     caught: dict = {}
     for va in a["varied"]:
@@ -325,7 +350,7 @@ def _compare_varied(name: str, a: dict, b: dict, n: dict, masks: tuple) -> dict:
             ca, cb, cn = _comparable(oa), _comparable(ob), _comparable(on)
             if ca is None or cb is None or cn is None or not _same_depth(oa, on) or not _same_depth(oa, ob):
                 continue
-            if ca["k"] == cn["k"] == "raise":
+            if ca["k"] == cn["k"] == "raise" and not diff.rejection_changed(oa, on):
                 continue  # both reject a value nobody passed: two different rejections prove nothing
             if not lg_codec.same_run(ca, cb, masks[0], masks[1]):
                 got["noisy"] += 1
@@ -490,7 +515,7 @@ def run(cfg, conn, baseline_root: str, work_root: str, targets: list, results: d
         r = results[t.qualname]
         got = _compare_varied(t.qualname.rsplit(".", 1)[-1], *(x["records"][t.qualname] for x in (a, b, n)), masks)
         r.live_varied = got["compared"]
-        if got["total"] and not r.mutants_total:
+        if got["total"] and (not r.mutants_total or got["killed"] / got["total"] > r.mutants_killed / r.mutants_total):
             r.mutants_total, r.mutants_killed, r.mutants_survived = got["total"], got["killed"], got["survived"]
         _merge(t, r, got)
 

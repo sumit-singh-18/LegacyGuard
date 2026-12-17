@@ -501,7 +501,7 @@ REGEX_DRAW_S = 2.0        # Hypothesis drawing from one pair of patterns (the ch
 # The regex child gets at least this long, whatever is left of the seed budget: starting it (a fresh interpreter that
 # imports Hypothesis) alone takes about a second, more on a busy machine. The draw count is fixed (REGEX_DRAWS,
 # derandomized); the time limits are only hard caps against a pattern Hypothesis or re backtracks on.
-REGEX_CHILD_MIN_S = 3.0
+REGEX_CHILD_MIN_S = 8.0   # it needs under 1 s; a slow machine took more than 3 and the samples were lost (CI, 2026-12-17)
 
 
 class _RegexSlow(BaseException):
@@ -674,6 +674,21 @@ def _regex_samples(regexes: list[dict], state_dir: Path) -> list[str]:
         kept.sort(key=lambda t: (len(t), t))
         out += kept[:MAX_REGEX_SAMPLES]
     return list(dict.fromkeys(out))
+
+
+def swapped(value: str, patterns: list, text: str) -> list[str]:
+    """`value` with the part an edit's regex matches written another way the regex accepts: "12 am" as "12am"."""
+    out = []
+    longest = 200 if threading.current_thread() is threading.main_thread() else 16
+    for pattern, flags in patterns if len(value) <= longest else []:
+        try:
+            with _time_limit(REGEX_CALL_S):
+                m = re.search(pattern, value, flags)
+        except (Exception, _RegexSlow):  # noqa: BLE001
+            continue
+        if m and m.group() and m.group() != text:
+            out.append(value[: m.start()] + text + value[m.end():])
+    return out
 
 
 def _number_values(pairs: list) -> list:
@@ -934,6 +949,9 @@ def _edit_items(sym: dict, bases: list[dict], edit: dict | None, state_dir: Path
                 for tok in tokens:
                     for spliced in (tok + v, v + tok, v[:1] + tok + v[1:]):
                         variant(base, i, spliced, "splice")
+                for text in edit.get("matched") or []:
+                    for spliced in (*swapped(v, edit.get("patterns") or [], text), v + text, text, text + v):
+                        variant(base, i, spliced, "regex")
             elif t in ("bytes", "bytearray", "memoryview") and v is not None:
                 # The edit's bytes literals, and its text tokens as UTF-8, spliced the same way as into text.
                 raw, kind = bytes(lg_codec.decode(enc)), {"bytes": bytes, "bytearray": bytearray, "memoryview": memoryview}[t]

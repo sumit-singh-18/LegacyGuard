@@ -22,7 +22,7 @@ Usage:
     python tools/validate.py MANIFEST.yaml [MANIFEST2.yaml ...] [--workdir DIR] [--out DIR] [--only NAME ...]
                              [--fix-tests with|without|both] [--check-setup]
 
-Several manifests run as one (case names must be unique). A manifest's top-level `set` (tuning, holdout, holdout2, holdout3, mined, mined2, control) is
+Several manifests run as one (case names must be unique). A manifest's top-level `set` (tuning, holdout, holdout2, holdout3, mined, mined2, mined3, control) is
 the default for its cases: the report gives each set's detection rate apart, and a control case is reported on its own
 line and never counted. Per case: `score: outcome_type` credits only differences where one side raises and the other
 returns; `env` names a venv of its own; `direct_call_only` and `note` are shown in the report. --check-setup gets the
@@ -86,12 +86,12 @@ SETUP_TIMEOUT = 1800
 # Case sets. "tuning": the bugs the guard was developed against. "holdout": never used to tune it; its rate is the one to
 # publish. "control": a case with a known expected verdict that is reported on its own line and never counted in any rate.
 TUNING, HOLDOUT, HOLDOUT2, HOLDOUT3, CONTROL = "tuning", "holdout", "holdout2", "holdout3", "control"
-MINED, MINED2 = "mined", "mined2"  # recent fixes mined from GitHub (M4b D1 (b)); reported apart, never a gate number
+MINED, MINED2, MINED3 = "mined", "mined2", "mined3"  # recent fixes mined from GitHub (M4b D1 (b)); reported apart, never a gate number
 TYPEC_TUNING, TYPEC_HOLDOUT = "typec-tuning", "typec-holdout"  # M4: behaviour-preserving cases (tools/typec.py)
-SETS = (TUNING, HOLDOUT, HOLDOUT2, HOLDOUT3, MINED, MINED2, CONTROL, TYPEC_TUNING, TYPEC_HOLDOUT)
-SET_LABEL = {TUNING: "Tuning set", HOLDOUT: "Held-out set", HOLDOUT2: "Held-out set 2", HOLDOUT3: "Held-out set 3", MINED: "Mined set", MINED2: "Mined set 2", CONTROL: "Control",
+SETS = (TUNING, HOLDOUT, HOLDOUT2, HOLDOUT3, MINED, MINED2, MINED3, CONTROL, TYPEC_TUNING, TYPEC_HOLDOUT)
+SET_LABEL = {TUNING: "Tuning set", HOLDOUT: "Held-out set", HOLDOUT2: "Held-out set 2", HOLDOUT3: "Held-out set 3", MINED: "Mined set", MINED2: "Mined set 2", MINED3: "Mined set 3", CONTROL: "Control",
              TYPEC_TUNING: "Type C, tuning projects", TYPEC_HOLDOUT: "Type C, held-out projects"}
-HELD_OUT = (HOLDOUT, HOLDOUT2, HOLDOUT3, MINED, MINED2)  # each reported apart; none is ever tuned on
+HELD_OUT = (HOLDOUT, HOLDOUT2, HOLDOUT3, MINED, MINED2, MINED3)  # each reported apart; none is ever tuned on
 OUTCOME_TYPE = "outcome_type"   # case `score:` value: credit only differences where one side raises and the other returns
 
 
@@ -838,7 +838,7 @@ def metrics_by_mode(records: list[dict], modes: list[str]) -> dict:
     for mode in modes:
         rs = in_mode(records, mode)
         counted = [r for r in rs if r.get("set", TUNING) != CONTROL]
-        sets = [s for s in (TUNING, HOLDOUT, HOLDOUT2, HOLDOUT3, MINED, MINED2) if any(r.get("set", TUNING) == s for r in counted)]
+        sets = [s for s in (TUNING, HOLDOUT, HOLDOUT2, HOLDOUT3, MINED, MINED2, MINED3) if any(r.get("set", TUNING) == s for r in counted)]
         out[mode] = {**metrics(counted), "deciding_sources": deciding_sources(counted),
                      "by_set": {s: {**metrics([r for r in counted if r.get("set", TUNING) == s]),
                                     "deciding_sources": deciding_sources([r for r in counted if r.get("set", TUNING) == s])}
@@ -933,7 +933,7 @@ def comparison_table(by_mode: dict) -> list[str]:
             ("Mutation score", lambda m: f"{_pct(m['mutation']['score'])} ({m['mutation']['killed']} of {m['mutation']['total']})"),
             ("Time per case (median / p95 s)", lambda m: f"{m['seconds']['median']} / {m['seconds']['p95']}"),
             ("Detected cases by input source", lambda m: _sources_text(m.get("deciding_sources", {})))]
-    present = [s for s in (HOLDOUT, HOLDOUT2, HOLDOUT3, MINED, MINED2, TUNING) if all(s in (by_mode[x].get("by_set") or {}) for x in modes)]
+    present = [s for s in (HOLDOUT, HOLDOUT2, HOLDOUT3, MINED, MINED2, MINED3, TUNING) if all(s in (by_mode[x].get("by_set") or {}) for x in modes)]
     if len(present) > 1:
         def set_rate(s):
             return lambda m: (f"{_pct(m['by_set'][s]['detection']['rate'])} ({m['by_set'][s]['detection']['detected']} of "

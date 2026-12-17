@@ -485,7 +485,7 @@ def _wants(t, r) -> bool:
     if getattr(t, "entry_gate", False):  # only the decorators changed: no changed statement for a harness to aim at
         return False
     reason = r.reason or ""
-    return reason.startswith(diff.NO_INPUTS_REASON) or (reason.startswith(diff.REACH_REASONS) and bool(r.unreached_ranges))
+    return reason.startswith((diff.NO_INPUTS_REASON, diff.BLIND_REASON)) or (reason.startswith(diff.REACH_REASONS) and bool(r.unreached_ranges))
 
 
 def requests_for(cfg, data: dict, targets: list, results: list) -> list:

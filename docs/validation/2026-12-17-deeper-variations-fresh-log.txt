@@ -1,0 +1,132 @@
+Textualize/rich: kept 0
+  no candidate
+psf/requests: kept 0
+  no candidate
+encode/httpx: kept 0
+  no candidate
+encode/starlette: kept 0
+  no candidate
+aio-libs/yarl: kept 2
+  yarl-2f42e1c: 699 pass on the fix, 1 fail with the bug
+  yarl-63378ba: 221 pass on the fix, 8 fail with the bug
+mkdocs/mkdocs: kept 0
+  no candidate
+pallets/flask: kept 2
+  flask-7203fea: 133 pass on the fix, 1 fail with the bug
+  flask-de8429f: 26 pass on the fix, 1 fail with the bug
+tox-dev/filelock: kept 0
+  filelock-e9596dc: 0 pass on the fix, 0 fail with the bug
+  filelock-0493683: 0 pass on the fix, 0 fail with the bug
+  filelock-15027eb: 0 pass on the fix, 0 fail with the bug
+  filelock-150c279: 0 pass on the fix, 0 fail with the bug
+  filelock-1b0fb88: 0 pass on the fix, 0 fail with the bug
+  filelock-9a90fff: 0 pass on the fix, 0 fail with the bug
+tox-dev/platformdirs: kept 2
+  platformdirs-153ac43: 424 pass on the fix, 3 fail with the bug
+  platformdirs-385752b: 364 pass on the fix, 7 fail with the bug
+pypa/virtualenv: kept 2
+  virtualenv-9c53018: 144 pass on the fix, 2 fail with the bug
+  virtualenv-1b63f2b: 39 pass on the fix, 4 fail with the bug
+jazzband/tablib: kept 0
+  tablib-ff74eeb: 0 pass on the fix, 0 fail with the bug
+  tablib-234f434: 0 pass on the fix, 0 fail with the bug
+  tablib-163f5e1: 0 pass on the fix, 0 fail with the bug
+  tablib-9f31292: 0 pass on the fix, 0 fail with the bug
+python-openxml/python-docx: kept 0
+  no candidate
+jmcnamara/XlsxWriter: kept 2
+  XlsxWriter-cebaa71: 3 pass on the fix, 2 fail with the bug
+  XlsxWriter-088dc36: 4 pass on the fix, 1 fail with the bug
+simonw/sqlite-utils: kept 2
+  sqlite-utils-553b23a: 65 pass on the fix, 0 fail with the bug
+  sqlite-utils-9c4d8f5: 24 pass on the fix, 1 fail with the bug
+  sqlite-utils-0ad1dcc: 94 pass on the fix, 33 fail with the bug
+scrapy/parsel: kept 2
+  parsel-812222d: 249 pass on the fix, 1 fail with the bug
+  parsel-8f6f5f6: 168 pass on the fix, 2 fail with the bug
+scrapy/w3lib: kept 2
+  w3lib-c5d8a72: 343 pass on the fix, 16 fail with the bug
+  w3lib-f4ce2aa: 408 pass on the fix, 4 fail with the bug
+rthalley/dnspython: kept 2
+  dnspython-f4a4952: 17 pass on the fix, 1 fail with the bug
+  dnspython-a2868a8: 13 pass on the fix, 1 fail with the bug
+pytest-dev/pluggy: kept 2
+  pluggy-4d6b10d: 79 pass on the fix, 1 fail with the bug
+  pluggy-50585e0: 78 pass on the fix, 1 fail with the bug
+joke2k/faker: kept 2
+  faker-7313aa8: 0 pass on the fix, 0 fail with the bug
+  faker-e1d315d: 27 pass on the fix, 1 fail with the bug
+  faker-7e83173: 0 pass on the fix, 0 fail with the bug
+  faker-6856176: 8 pass on the fix, 2 fail with the bug
+python-cmd2/cmd2: kept 2
+  cmd2-60db80a: 691 pass on the fix, 4 fail with the bug
+  cmd2-47d3769: 627 pass on the fix, 3 fail with the bug
+prompt-toolkit/python-prompt-toolkit: kept 0
+  no candidate
+ipython/traitlets: kept 2
+  traitlets-feb65d0: 400 pass on the fix, 1 fail with the bug
+  traitlets-3ef7ba9: 48 pass on the fix, 1 fail with the bug
+jupyter/nbformat: kept 1
+  nbformat-a33c18a: 52 pass on the fix, 4 fail with the bug
+nedbat/coveragepy: kept 2
+  coveragepy-3f94a25: 90 pass on the fix, 1 fail with the bug
+  coveragepy-4dec1c0: 22 pass on the fix, 1 fail with the bug
+Pylons/webob: kept 1
+  webob-2d0505a: 15 pass on the fix, 3 fail with the bug
+falconry/falcon: kept 2
+  falcon-bd1cf94: 185 pass on the fix, 7 fail with the bug
+  falcon-5fd985e: 88 pass on the fix, 16 fail with the bug
+graphql-python/graphql-core: kept 0
+  graphql-core-3ada984: 0 pass on the fix, 0 fail with the bug
+  graphql-core-186ac98: 0 pass on the fix, 0 fail with the bug
+  graphql-core-38f73fc: 0 pass on the fix, 0 fail with the bug
+  graphql-core-7686c98: 0 pass on the fix, 0 fail with the bug
+  graphql-core-613c558: 0 pass on the fix, 0 fail with the bug
+  graphql-core-51814a9: 0 pass on the fix, 0 fail with the bug
+PyCQA/bandit: kept 0
+  no candidate
+asottile/pyupgrade: kept 2
+  pyupgrade-c44af8f: 20 pass on the fix, 2 fail with the bug
+  pyupgrade-e8b4f92: 12 pass on the fix, 1 fail with the bug
+mahmoud/glom: kept 0
+  no candidate
+pytoolz/toolz: kept 1
+  toolz-d2eba03: 51 pass on the fix, 1 fail with the bug
+tkem/cachetools: kept 2
+  cachetools-ec33a65: 49 pass on the fix, 1 fail with the bug
+  cachetools-e142483: 90 pass on the fix, 0 fail with the bug
+  cachetools-5af4208: no changed function
+  cachetools-163d67d: no changed function
+  cachetools-a14178f: no changed function
+  cachetools-e963102: 29 pass on the fix, 2 fail with the bug
+python-semver/python-semver: kept 2
+  python-semver-011d37a: 60 pass on the fix, 7 fail with the bug
+  python-semver-8232a8f: 30 pass on the fix, 1 fail with the bug
+google/python-fire: kept 0
+  no candidate
+fsspec/filesystem_spec: kept 2
+  filesystem_spec-8dcb7a4: 0 pass on the fix, 0 fail with the bug
+  filesystem_spec-53264a4: 193 pass on the fix, 2 fail with the bug
+  filesystem_spec-f515dd9: 33 pass on the fix, 4 fail with the bug
+python-validators/validators: kept 2
+  validators-31a670b: 31 pass on the fix, 3 fail with the bug
+  validators-3aa3b67: 15 pass on the fix, 3 fail with the bug
+oauthlib/oauthlib: kept 2
+  oauthlib-a34239c: 9 pass on the fix, 2 fail with the bug
+  oauthlib-14fc30c: 54 pass on the fix, 2 fail with the bug
+omry/omegaconf: kept 0
+  omegaconf-e4e3f3a: 0 pass on the fix, 0 fail with the bug
+  omegaconf-8a8d329: 0 pass on the fix, 0 fail with the bug
+  omegaconf-fb19cb7: 0 pass on the fix, 0 fail with the bug
+  omegaconf-cb52296: 0 pass on the fix, 0 fail with the bug
+  omegaconf-3a5f4c7: 0 pass on the fix, 0 fail with the bug
+  omegaconf-03a4891: 0 pass on the fix, 0 fail with the bug
+lepture/authlib: kept 1
+  authlib-6685feb: 0 pass on the fix, 0 fail with the bug
+  authlib-879973d: 0 pass on the fix, 0 fail with the bug
+  authlib-f1b5a97: 0 pass on the fix, 0 fail with the bug
+  authlib-7528412: 0 pass on the fix, 0 fail with the bug
+  authlib-2a9fd11: 0 pass on the fix, 0 fail with the bug
+  authlib-a98b2d4: 9 pass on the fix, 1 fail with the bug
+mozilla/bleach: kept 0
+  no candidate

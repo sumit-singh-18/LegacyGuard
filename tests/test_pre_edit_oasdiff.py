@@ -55,7 +55,8 @@ def test_hanging_tool_is_bounded(tmp_path, make_cfg, monkeypatch):
     out = pre_edit.handle(_event(root, "openapi.yaml", NO_PETS))
     took = time.perf_counter() - started
     print(f"pre_edit.handle with a hanging fake oasdiff: {took:.3f} s")
-    assert took < contract_tools.settings(cfg)["pre_edit_timeout_s"] + 0.5
+    # The fake hangs for 3 s. The margin above the 0.8 s limit is for a slow machine (1.39 s once in CI).
+    assert contract_tools.settings(cfg)["pre_edit_timeout_s"] <= took < 2.5
     hso = out["hookSpecificOutput"]
     assert "route removed: GET /pets" in hso["permissionDecisionReason"]  # the parser's result
     assert "oasdiff took longer than 0.8 s" in hso["additionalContext"]

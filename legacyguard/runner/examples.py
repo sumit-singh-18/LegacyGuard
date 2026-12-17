@@ -1256,6 +1256,8 @@ def _fragments(a: str, b: str) -> list[str]:
 
 
 MAX_GUARDS = 6
+MAX_PATTERNS = 3
+MAX_MATCHED = 6
 MAX_GUARD_CONSTS = 6
 # Words and strptime directives that say a function handles dates (Sprint 6 task 6.4): our heuristic for when the
 # date pool in inputs.py is worth trying.
@@ -1279,8 +1281,8 @@ def _edit_guards(text: str, changed: set[int]) -> list[tuple[str, list]]:
 
     `if unit_scale and unit_scale not in (True, 1):` gives ("unit_scale", [True, 1]); `if total:` gives ("total", []).
     Only plain names, not builtins, self or cls; the caller keeps those that are parameters. The cap applies after that
-    filter. A changed statement's own condition is left out (its
-    constants are already among the edit's literals)."""
+    filter. A changed statement's own condition counts too: for `if yearday > 59` edited to `if 59 < yearday < 366`, 366
+    is the one value that shows the edit, and a literal alone does not say which parameter it belongs to."""
     tree = _dedent_parse(text)
     if tree is None:
         return []
@@ -1294,6 +1296,9 @@ def _edit_guards(text: str, changed: set[int]) -> list[tuple[str, list]]:
     for node in ast.walk(tree):
         if not isinstance(node, ast.stmt) or not _in_spans(node, spans):
             continue
+        own = [node.test] if isinstance(node, (ast.If, ast.While, ast.Assert)) else [
+            n.test if isinstance(n, ast.IfExp) else n for n in ast.walk(node) if isinstance(n, (ast.IfExp, ast.Compare))] if not hasattr(node, "body") else []
+        tests += [x for x in own if x not in tests]
         child, parent = node, parents.get(id(node))
         while parent is not None and not isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             if isinstance(parent, (ast.If, ast.While)) and child is not parent.test and parent.test not in tests:
@@ -1326,7 +1331,8 @@ def edit_info(old_text: str, new_text: str) -> dict:
      "fragments": text one changed string literal has and its counterpart lacks,
      "numbers": [old, new] pairs of numeric constants that changed,
      "regexes": [{"fn", "old", "new", "flags"}] re calls whose pattern literal changed,
-     "guards": [{"name", "consts"}] names tested by the if/elif/while conditions enclosing a changed statement, with the
+     "patterns", "matched": [pattern, flags] and strings accepted by a regex in the changed statements that has no counterpart in the other version,
+     "guards": [{"name", "consts"}] names tested by the if/elif/while conditions of or around a changed statement, with the
                constants they are compared to (Sprint 6 task 6.4),
      "dates": whether either version looks like it handles dates (DATE_LIKE, a heuristic)}"""
     old_lines = old_text.splitlines()
@@ -1360,10 +1366,18 @@ def edit_info(old_text: str, new_text: str) -> dict:
         if a["pattern"] != b["pattern"]:
             # The semantics come from the new call (the same as the old one unless the edit changed both).
             regexes.append({"fn": b["fn"], "old": a["pattern"], "new": b["pattern"], "flags_old": a["flags"], "flags_new": b["flags"]})
+    paired = {p for r in regexes for p in (r["old"], r["new"])}
+    matched: list[str] = []
+    alone = [r for r in old_res + new_res if r["pattern"] not in paired][:MAX_PATTERNS]
+    for r in alone:
+        from runner import feedback
+        matched += feedback.regex_texts(r["pattern"], r["flags"], r["fn"])
     guards: dict[str, list] = {}
     for name, consts in _edit_guards(old_text, changed_old) + _edit_guards(new_text, changed_new):
         have = guards.setdefault(name, [])
         have += [c for c in consts if not any(type(c) is type(h) and c == h for h in have)]
     return {"literals": literals, "fragments": _unique(fragments)[:MAX_FRAGMENTS], "numbers": numbers[:6], "regexes": regexes[:4],
+            "patterns": [[r["pattern"], r["flags"]] for r in alone],
+            "matched": _unique([m for m in matched if 0 < len(m) <= 40])[:MAX_MATCHED],
             "guards": [{"name": n, "consts": c[:MAX_GUARD_CONSTS]} for n, c in list(guards.items())[:MAX_GUARDS]],
             "dates": bool(DATE_LIKE.search(old_text) or DATE_LIKE.search(new_text))}

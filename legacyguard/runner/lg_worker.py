@@ -3211,6 +3211,25 @@ def _binding(module: str, qualname: str):
     return None
 
 
+_RAISE = dis.opmap["RAISE_VARARGS"]
+
+
+def deliberate(exc) -> bool:
+    """Whether the project's own code raised this with a `raise` statement: a rejection somebody wrote, unlike the
+    TypeError any function gives on a value of the wrong kind. Not an assert, which compiles to the same instruction:
+    it states what callers never pass, so a guessed value failing one means nothing."""
+    if isinstance(exc, AssertionError):
+        return False
+    tb = exc.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    if tb is None or tb.tb_lasti < 0:
+        return False
+    code, root = tb.tb_frame.f_code, PROJECT["root"]
+    name = os.path.realpath(code.co_filename)
+    return bool(root) and name.startswith(root.rstrip(os.sep) + os.sep) and "site-packages" not in name and code.co_code[tb.tb_lasti] == _RAISE
+
+
 def _raise_facts(exc) -> dict:
     """Characterize mode: the exception class as module:qualname, whether that name imports back to the same class,
     its errno (OSError only), and whether a traceback frame is the target's own code (None: the target has no code)."""
@@ -3331,6 +3350,8 @@ def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> 
             outcome = {"outcome": "exit", "detail": type(exc).__name__}
         else:
             outcome = {"outcome": "raise", "type": type(exc).__name__, "message": lg_codec._scrub(str(exc))[:500]}
+            if deliberate(exc):
+                outcome["deliberate"] = True
             if CHAR["on"]:
                 outcome.update(_raise_facts(exc))
     if watch:

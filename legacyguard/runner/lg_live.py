@@ -15,6 +15,7 @@ record, never a test.
 from __future__ import annotations
 
 import _thread
+import copy
 import dis
 import gc
 import hashlib
@@ -24,6 +25,7 @@ import itertools
 import json
 import os
 import random
+import re
 import select
 import signal
 import sys
@@ -47,6 +49,11 @@ READ_NODES = 400000        # containers read for one function over the whole run
 READ_PER_TEST = 12000      # and within one test, so that the first tests do not use it all up
 BANK_PER_SLOT = 8
 VARIANTS_PER_BASE = 48
+LEAF_VARIANTS = 32         # more, of values inside the arguments
+MAX_LEAVES = 24
+LEAF_NODES = 200
+MAX_SWAPPED = 16           # longest text an edit's regex is tried on: this runs in the test process, which nothing interrupts
+SLOW_FORK_S = 0.25         # a repeated call slower than this gives its place to a spare one
 VARIANT_S = 1.0
 _VARARGS, _VARKW = 0x04, 0x08
 _GEN = inspect.CO_GENERATOR | inspect.CO_ASYNC_GENERATOR
@@ -195,6 +202,8 @@ def _outcome(kind: str, value, code, args, forms, yields=None) -> dict:
             out["opaque"] = True
     else:
         out = {"outcome": "raise", "type": type(value).__name__, "message": lg_codec._scrub(str(value))[:500]}
+        if lg_worker.deliberate(value):
+            out["deliberate"] = True
     state, depths = _left(code, args, forms)
     if state:
         out["state"] = state
@@ -241,7 +250,10 @@ def _slots(args: dict, target) -> list:
         value = args[chain[0]]
         try:
             for part in chain[1:]:
-                value = inspect.getattr_static(value, part) if part not in getattr(value, "__dict__", {}) else value.__dict__[part]
+                if CFG["mode"] == "vary":
+                    value = getattr(value, part)  # properties too. Not while observing: reading one can change the object
+                else:
+                    value = inspect.getattr_static(value, part) if part not in getattr(value, "__dict__", {}) else value.__dict__[part]
         except Exception:  # noqa: BLE001
             continue
         if isinstance(value, _PLAIN + (list, tuple, dict, set, frozenset)):
@@ -252,6 +264,7 @@ def _slots(args: dict, target) -> list:
 def _bank(rec: dict, args: dict, target) -> None:
     """Remember plain values seen in each slot: another call's value has the right kind for this one."""
     for path, value in _slots(args, target):
+        value = _bare(value)
         if _plain(value):
             have = rec["bank"].setdefault(".".join(path), [])
             enc = lg_codec.encode_input(value)
@@ -267,20 +280,120 @@ def _texts(v: str, pool: list) -> list:
         if len(v) > 1 and w:
             mid = len(v) // 2
             out.append(v[:mid] + w + v[mid:])
-    return out + ["", v + " ", v + v[:1], v.swapcase()]
+    return out + ["", v + " ", v + v[:1], v.swapcase(), *([f"{v.capitalize()} {v.lower()}"] if v.isalpha() else [])]
+
+
+def _bare(value):
+    """A value of a project's own str, number, list or dict class as the plain kind; _like turns the changed one back."""
+    for kind in (str, int, float, bytes, list, tuple, dict):
+        if isinstance(value, kind) and type(value) is not kind and not isinstance(value, bool):
+            if kind is dict:
+                return {k: dict.__getitem__(value, k) for k in dict.keys(value)}
+            return kind.__add__(value, kind(0)) if kind in (int, float) else kind.__getitem__(value, slice(None))
+    return value
+
+
+def _like(old, new):
+    """`new` as an object of old's own class, when that is a subclass of a plain kind. In the child only: it runs the
+    class's code."""
+    cls = type(old)
+    if cls is type(new) or old is None or new is None or cls in _PLAIN + (list, tuple, dict, set, frozenset):
+        return new
+    if isinstance(old, (dict, list)) and isinstance(new, (dict, list)):
+        made = copy.copy(old)
+        made.clear()
+        (made.update if isinstance(old, dict) else made.extend)(new)
+        return made
+    if isinstance(old, tuple) and hasattr(cls, "_fields"):
+        return cls(*new)
+    return cls(new) if isinstance(old, _PLAIN + (tuple,)) else new
+
+
+def _leaves(args: dict) -> list:
+    """(path, value) of plain values inside the arguments, nearest first: the text of a token's child, a flag of a
+    node in a list. A count bounds the search, so every tree finds the same ones."""
+    out, seen, left = [], set(), LEAF_NODES
+    queue = [((n,), v, 0) for n, v in args.items() if n not in ("self", "cls")]
+    while queue and len(out) < MAX_LEAVES and left > 0:
+        path, value, depth = queue.pop(0)
+        left -= 1
+        if isinstance(value, _PLAIN):
+            if depth and value is not None and _plain(_bare(value)):
+                out.append((path, value))
+            continue
+        if depth >= 4 or id(value) in seen or isinstance(value, (type, types.ModuleType, types.FunctionType, types.MethodType)):
+            continue
+        seen.add(id(value))
+        if isinstance(value, dict):
+            inside = [(("k", k), dict.__getitem__(value, k)) for k in list(dict.keys(value))[:12] if isinstance(k, (str, int))]
+        elif isinstance(value, (list, tuple)):
+            inside = [(("i", i), v) for i, v in enumerate(list(value)[:8])]
+        else:
+            inside = [(("a", k), v) for k, v in list(getattr(value, "__dict__", {}).items())[:20]]
+            inside += [(("a", k), getattr(value, k)) for k, _ in lg_codec.slots_of(type(value))[:20] if hasattr(value, k)]
+        queue += [((*path, step), v, depth + 1) for step, v in inside if not (isinstance(value, tuple) and isinstance(v, _PLAIN))]
+    return out
+
+
+def _leaf_values(value, pool: list) -> list:
+    value = _bare(value)
+    if isinstance(value, bool):
+        return [not value]
+    if isinstance(value, (int, float)):
+        return [p for p in pool if isinstance(p, (int, float)) and not isinstance(p, bool) and p != value][:4] + [0, value + 1]
+    if isinstance(value, str):
+        mid = len(value) // 2
+        return [x for w in pool if isinstance(w, str) and w for x in (value[:mid] + w + value[mid:], w)][:8] + [""]
+    return []
+
+
+def _path_text(path: tuple) -> str:
+    return "".join(p if isinstance(p, str) and i == 0 else f".{p}" if isinstance(p, str) else f".{p[1]}" if p[0] == "a" else f"[{p[1]!r}]"
+                   for i, p in enumerate(path))
+
+
+def _set_attr(owner, name: str, value) -> None:
+    """Give an object this attribute value, also where it is a property or the object is frozen. In the child only."""
+    try:
+        setattr(owner, name, value)
+        return
+    except Exception:  # noqa: BLE001
+        pass
+    if name in getattr(owner, "__dict__", {}):
+        object.__setattr__(owner, name, value)
+        return
+    cls = type(owner)
+    owner.__class__ = type(cls.__name__, (cls,), {name: value, "__slots__": (), "__module__": cls.__module__, "__qualname__": cls.__qualname__})
+
+
+def _put(args: dict, path: tuple, value) -> None:
+    """Change the value at `path` in this process's own copy of the arguments."""
+    if len(path) == 1:
+        args[path[0]] = _like(args[path[0]], value)
+        return
+    steps = [("a", p) if isinstance(p, str) else p for p in path[1:]]
+    owner = args[path[0]]
+    for kind, key in steps[:-1]:
+        owner = getattr(owner, key) if kind == "a" else owner[key]
+    kind, key = steps[-1]
+    if kind == "a":
+        _set_attr(owner, key, _like(getattr(owner, key), value))
+    else:
+        owner[key] = _like(owner[key], value)
 
 
 def _others(value, pool: list, bank: list, depth: int = 0) -> list:
     """Other values of the same kind as this one: what the edit mentions first, then values seen in other calls, then
     simple neighbours. None appears only when some real call passed it."""
     out: list = []
+    value = _bare(value)
     if isinstance(value, bool):
         out = [not value]
     elif value is None:
         out = [b for b in bank if b is not None] + [p for p in pool if p is not None][:6]
     elif isinstance(value, (int, float)):
         near = [p for p in pool if isinstance(p, (int, float)) and not isinstance(p, bool)]
-        out = [x for p in near for x in (p, p + 1, p - 1)] + [value + 1, value - 1, 0, -value]
+        out = [x for p in near for x in (p, p + 1, p - 1)] + [value + 1, value - 1, 0, -value, value + 1000]
     elif isinstance(value, str):
         out = _texts(value, pool)
     elif isinstance(value, bytes):
@@ -299,6 +412,9 @@ def _others(value, pool: list, bank: list, depth: int = 0) -> list:
         if depth == 0:
             for k in list(value)[:6]:
                 out.append({a: b for a, b in value.items() if a != k})
+            for k in [p for p in pool if isinstance(p, str) and p and p not in value][:4] if value and all(isinstance(k, str) for k in value) else []:
+                out.append({**value, k: True})  # an option the edit asks for
+            for k in list(value)[:6]:
                 if _plain(value[k]):
                     out += [{**value, k: x} for x in _others(value[k], pool, [], 1)[:6]]
     elif type(value) in (set, frozenset):
@@ -313,6 +429,36 @@ def _others(value, pool: list, bank: list, depth: int = 0) -> list:
     return kept
 
 
+def _swapped(value, target) -> list:
+    """A text with the part an edit's regex matches written the other ways it accepts: "12 am" as "12am"."""
+    if not isinstance(value, str) or len(value) > MAX_SWAPPED:
+        return []
+    value, out = _bare(value), []
+    for pattern, flags in target.get("patterns") or []:
+        m = re.search(pattern, value, flags)
+        out += [value[: m.start()] + t + value[m.end():] for t in target.get("matched") or [] if t != m.group()] if m and m.group() else []
+    return out
+
+
+class _Holder(types.SimpleNamespace):
+    """A stand-in object with one attribute."""
+    def __init__(self, name, value):
+        super().__init__(**{name: value})
+
+    def __repr__(self):
+        return "<an object with " + ", ".join(f"{k}={v!r}" for k, v in vars(self).items()) + ">"
+
+
+def _turns(lists: list, limit: int) -> list:
+    """One of each list, then a second of each, so none is starved."""
+    out = []
+    for turn in itertools.zip_longest(*lists):
+        out += [v for v in turn if v is not None]
+        if len(out) >= limit:
+            break
+    return out[:limit]
+
+
 def variants(args: dict, target) -> list:
     """[(description, path, new value)] for one live call, taking turns between the slots so none is starved."""
     pool = target.get("pool_values") or []
@@ -321,18 +467,24 @@ def variants(args: dict, target) -> list:
         name = ".".join(path)
         bank = [lg_codec.decode(e) for e in (target.get("bank") or {}).get(name, [])]
         try:
-            lists.append([(name, path, x) for x in _others(value, pool, bank)])
+            lists.append([(name, path, x) for x in [*_swapped(value, target), *_others(value, pool, bank)]])
         except Exception:  # noqa: BLE001
             continue
-    out = []
-    for turn in itertools.zip_longest(*lists):
-        out += [v for v in turn if v is not None]
-        if len(out) >= VARIANTS_PER_BASE:
-            break
+        for param, attr in target.get("probed") or []:
+            if path == (param,) and not hasattr(value, attr):
+                # The function asks this parameter for an attribute by name: a value that has it.
+                lists.append([(name, path, _Holder(attr, x)) for x in [value, *bank][:4] if _plain(x)])
+    try:
+        leaves = [[(_path_text(p), p, x) for x in _leaf_values(v, pool)] for p, v in _leaves(args)]
+    except Exception:  # noqa: BLE001
+        leaves = []
+    out = _turns(lists, VARIANTS_PER_BASE)
+    known = {name for name, _, _ in out}
+    out += _turns([v for v in leaves if v and v[0][0] not in known], LEAF_VARIANTS)
     done = []
-    for name, path, x in out[:VARIANTS_PER_BASE]:
-        text = repr(x)
-        done.append((f"{name}={text if len(text) <= 120 else text[:119] + '…'}#{digest([name, repr(x)])[:6]}", path, x))
+    for name, path, x in out:
+        text = repr(x) if isinstance(x, _Holder) else lg_codec.display(snap(x, "bare")[0])
+        done.append((f"{name}={text if len(text) <= 120 else text[:119] + '…'}#{digest([name, text])[:6]}", path, x))
     return done
 
 
@@ -370,22 +522,16 @@ def _child(fn, code, args: dict, change, target, body, fd) -> None:
         os.dup2(null, 1)
         os.dup2(null, 2)
         args = dict(args)
+        random.seed(0)
+        lg_worker.install_blocks()
+        lg_worker._IN_CALL["active"] = True
         if change is not None:
-            path, value = change
-            if len(path) == 1:
-                args[path[0]] = value
-            else:
-                owner = args[path[0]]
-                for part in path[1:-1]:
-                    owner = getattr(owner, part)
-                setattr(owner, path[-1], value)
+            _put(args, *change)  # behind the blocks: a setter or a constructor of the project may run
         _, forms = _entry(code, args)
         if body is not None:
             fn.__code__ = body
         pos, kw = _call_args(code, args)
         random.seed(0)
-        lg_worker.install_blocks()
-        lg_worker._IN_CALL["active"] = True
         lines: set = set()
         gate = target["gate_lines"]
 
@@ -484,6 +630,13 @@ def _vary(frame, target, args: dict, base: list) -> None:
     out = RECORDS[key]["varied"]
     if threading.active_count() > 1 or _clock() > STATE["deadline"] or RECORDS[key]["spent"] > target["vary_s"]:
         return
+    # The best calls first; a spare only in place of one that was too slow.
+    rec = RECORDS[key]
+    spare = rec["bases"].index(base) >= rec["want"]
+    rec["spares"] -= spare
+    if spare and rec["owed"] <= 0:
+        return
+    rec["owed"] -= spare
     began = _clock()
     code = frame.f_code
     fn = _function(code, frame.f_locals)
@@ -492,6 +645,10 @@ def _vary(frame, target, args: dict, base: list) -> None:
     end = min(STATE["deadline"], began + target["vary_s"] - RECORDS[key]["spent"])
     shown = _shown(args)
     same = _forked(fn, code, args, None, target)
+    if _clock() - began > SLOW_FORK_S and rec["spares"] > rec["owed"]:
+        rec["owed"] += 1
+        rec["spent"] += _clock() - began
+        return
     got = {"base": base, "call": shown, "same": same, "variants": {}, "mutants": {}}
     out.append(got)
     for text, path, value in variants(args, target):
@@ -519,7 +676,7 @@ def _full(rec) -> bool:
     """Nothing more is recorded for this function. In the vary round only its own time limit counts: the calls to vary
     were recorded within the first round's limits."""
     if CFG["mode"] == "vary":
-        return len(rec["varied"]) >= len(rec["bases"])
+        return len(rec["varied"]) >= min(len(rec["bases"]), rec["want"])
     return rec["calls"] >= CALLS_PER_KEY or len(rec["kept"]) >= KEPT_PER_KEY or rec["read"] > READ_NODES
 
 
@@ -677,7 +834,8 @@ def _load() -> None:
         t["pool_values"] = [lg_codec.decode(e) for e in t.get("pool") or []]
         by_file.setdefault(os.path.realpath(os.path.join(CFG["root"], t["file"])), []).append(t)
         RECORDS[t["key"]] = {"kept": [], "tests": {}, "calls": 0, "skipped": 0, "unreadable": 0, "bank": {}, "varied": [], "spent": 0.0,
-                             "read": 0, "bases": t["bases"]}
+                             "read": 0, "bases": t["bases"], "want": t.get("want", len(t["bases"])),
+                             "spares": max(0, len(t["bases"]) - t.get("want", len(t["bases"]))), "owed": 0}
     CFG["by_file"] = by_file
 
 

@@ -1,10 +1,10 @@
-"""Build the second mined set by script alone (2026-12-17): no row is chosen or dropped by reading it.
+"""Build a fresh mined set by script alone (2026-12-17): no row is chosen or dropped by reading it.
 
 Input: the candidates tools/mine_fixes.py found (newest first per project). Per project, in that order, a candidate is
 confirmed when the project's own test files pass on the fix and at least one of those tests fails with the bug's source
 files put back, and the bug changes a function that exists before and after. The first two confirmed ones are kept.
 
-    .venv-dev/bin/python tools/mined_fresh.py candidates.json
+    .venv-dev/bin/python tools/mined_fresh.py candidates.json [mined2|mined3]
 """
 from __future__ import annotations
 
@@ -25,8 +25,11 @@ from runner import diff  # noqa: E402
 W = Path.home() / "lg-validation"
 OUT = W / "fresh"
 PER_PROJECT = 2
+SET = sys.argv[2] if len(sys.argv) > 2 else "mined2"
+PREREG = {"mined2": "2026-12-17-live-replay-preregistration.md", "mined3": "2026-12-17-deeper-variations-preregistration.md"}
 # PyPI name where it differs from the repository's, and the same test tools for every project.
-DIST = {"markdown-it-py": "markdown-it-py[linkify,plugins]", "python-poetry/poetry-core": "poetry-core", "hatch": "hatchling"}
+DIST = {"markdown-it-py": "markdown-it-py[linkify,plugins]", "python-poetry/poetry-core": "poetry-core", "hatch": "hatchling",
+        "filesystem_spec": "fsspec", "python-prompt-toolkit": "prompt-toolkit", "coveragepy": "coverage", "python-semver": "semver", "python-fire": "fire"}
 TOOLS = ["pytest", "pytest-benchmark", "pytest-mock", "pytest-xdist", "pytest-subtests", "pytest-timeout", "hypothesis", "freezegun",
          "pyyaml", "pytz", "tzdata", "cryptography", "trustme", "parameterized", "setuptools", "packaging", "typing-extensions", "sh", "requests", "click", "virtualenv", "trio", "pillow"]
 
@@ -106,7 +109,7 @@ def project(entry: dict) -> tuple[str, list[dict], list[str]]:
                 roots = [str(Path(src).parent)] if str(Path(src).parent) != "." else []
                 rows.append({"name": tag, "note": f"{c['subject']} ({', '.join(changed[:4])}) {c['date']}", "repo": f"https://github.com/{repo}",
                              "kind": "bug", "buggy": c["buggy"], "fixed": c["fixed"], "files": files, "fail_to_pass": len(f2p), "expect": "detected",
-                             "set": "mined2", "source_roots": roots, "python": f"~/lg-validation/fresh/envs/{name}/bin/python",
+                             "set": SET, "source_roots": roots, "python": f"~/lg-validation/fresh/envs/{name}/bin/python",
                              "setup": [generated(src, name)]})
         except Exception as exc:  # noqa: BLE001
             log.append(f"{tag}: {type(exc).__name__} {str(exc)[-160:]}")
@@ -122,10 +125,10 @@ def main() -> int:
             rows += got
             report.append(f"{repo}: kept {len(got)}\n" + "".join(f"  {x}\n" for x in log))
             print(report[-1], end="", flush=True)
-    head = ("# Second mined set (2026-12-17), built by tools/mined_fresh.py: the newest confirmed fixes of projects never used to\n"
-            "# validate the guard. Pre-registration: docs/validation/2026-12-17-live-replay-preregistration.md\n")
-    (R / "tools/validation/mined2.yaml").write_text(head + yaml.safe_dump({"cases": rows}, sort_keys=False, width=200, allow_unicode=True))
-    (OUT / "confirm.txt").write_text("".join(report))
+    head = (f"# {SET} (2026-12-17), built by tools/mined_fresh.py: the newest confirmed fixes of projects never used to\n"
+            f"# validate the guard. Pre-registration: docs/validation/{PREREG[SET]}\n")
+    (R / f"tools/validation/{SET}.yaml").write_text(head + yaml.safe_dump({"cases": rows}, sort_keys=False, width=200, allow_unicode=True))
+    (OUT / f"confirm-{SET}.txt").write_text("".join(report))
     print(len(rows), "bugs from", len({r["repo"] for r in rows}), "projects")
     return 0
 

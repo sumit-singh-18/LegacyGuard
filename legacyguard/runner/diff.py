@@ -654,6 +654,29 @@ def _note_disagreement(r: Result, ca: dict, cb: dict | None, env_a: dict | None,
         r.nondeterministic_detail[label] = r.nondeterministic_detail.get(label, 0) + 1
 
 
+def rejection_changed(old: dict, new: dict) -> bool:
+    """Both versions raised, the old one by the project's own `raise` statement, and the type is another one now. Code
+    that catches the old error no longer does, so this counts even on a value nobody passed. A changed message, or an
+    error the old code did not raise on purpose, does not."""
+    return bool(old.get("deliberate")) and old.get("type") != new.get("type")
+
+
+BLIND_PLANTED = 3  # with this many planted bugs and none noticed, a pass says nothing (guess; none of 25 harmless edits with this many was like that)
+BLIND_REASON = "the inputs ran the changed lines but would not notice a bug there"
+
+
+def drop_blind_passes(targets: list, results: dict) -> None:
+    """An edited function whose inputs noticed none of the bugs planted in its changed lines is not verified: the same
+    inputs would have passed a broken edit too."""
+    for t in targets:
+        r = results.get(t.qualname)
+        if (r is None or r.status != DONE or t.via or t.kind == "route" or not t.file.endswith(".py")
+                or r.mutants_total < BLIND_PLANTED or r.mutants_killed):
+            continue
+        r.status = UNTESTED
+        r.reason = f"{BLIND_REASON}: none of {r.mutants_total} bugs planted in them changed a result"
+
+
 def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | None, n: dict | None, use_self_diff: bool) -> Result:
     r = Result(target.file, target.qualname, UNTESTED, target.code_hash, inputs_tried=len(items))
     if a is None or n is None or (use_self_diff and b is None):
@@ -716,9 +739,11 @@ def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | Non
         ca, cn = _comparable(oa), _comparable(on)
         if ca is None or cn is None:
             continue
-        if (item.get("weak") or on_placeholder) and ca["k"] == "raise" and cn["k"] == "raise":
+        if (item.get("weak") or on_placeholder) and ca["k"] == "raise" and cn["k"] == "raise" and (
+                on_placeholder or not rejection_changed(oa, on)):
             # Both versions reject a guessed value: it was never a valid call, so two different rejections prove nothing.
-            # If new code accepts what old code rejected, that is a real change and stays.
+            # If new code accepts what old code rejected, that is a real change and stays, and so is an error the old
+            # code raised on purpose that became one of another type.
             r.dropped_invalid += 1
             continue
         cb = None
@@ -1227,7 +1252,7 @@ def _merged_edit(edits: list[dict]) -> dict | None:
     if not edits:
         return None
     out: dict = {}
-    for part in ("literals", "fragments", "numbers", "regexes"):
+    for part in ("literals", "fragments", "numbers", "regexes", "patterns", "matched"):
         seen, values = set(), []
         for e in edits:
             for v in e.get(part) or []:
@@ -2149,6 +2174,7 @@ def _run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest
     except Exception:  # noqa: BLE001 - without live calls the other inputs' results stand
         if os.environ.get("LG_LIVE_DEBUG"):
             raise
+    drop_blind_passes(targets, results)
     for r in results.values():
         with contextlib.suppress(Exception):
             name_hidden_differences(r)
