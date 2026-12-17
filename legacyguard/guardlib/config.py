@@ -15,7 +15,9 @@ DEFAULTS = {
     "source_roots": [], "contracts": {}, "frozen": [],
     "behavioral_diff": {"network": "blocked", "max_inputs": 500, "timeout_s": 60, "self_diff": True, "env": {},
                         "deterministic": True, "os_sandbox": "auto", "mutants": 8, "io": "stub",
-                        "cwd_mode": "auto", "cwd": None},
+                        "cwd_mode": "auto", "cwd": None,
+                        # Live replay (runner/live.py): watch the edited functions while the project's own tests run.
+                        "live": {"enabled": True, "timeout_s": 40, "max_files": 8, "vary": True}},
     "affected_tests": {"enabled": True, "max_tests": 25, "timeout_s": 60},
     # Sprint 7.6: oasdiff: auto (PATH) | false | a path; makemigrations: auto (when django_settings is set) | false;
     # openapi_from_app (Part B): auto (when app: is set and the app has openapi()) | false.

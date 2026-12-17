@@ -1,0 +1,143 @@
+python-attrs/attrs: kept 1
+  attrs-5aa76a4: no changed function
+  attrs-97f8d17: 48 pass on the fix, 1 fail with the bug
+more-itertools/more-itertools: kept 2
+  more-itertools-50c9b14: 146 pass on the fix, 0 fail with the bug
+  more-itertools-c629214: 626 pass on the fix, 2 fail with the bug
+  more-itertools-fbd5513: 622 pass on the fix, 2 fail with the bug
+pyparsing/pyparsing: kept 2
+  pyparsing-cd15b71: 1994 pass on the fix, 6 fail with the bug
+  pyparsing-1e7d5bc: 1958 pass on the fix, 0 fail with the bug
+  pyparsing-51560ca: 1922 pass on the fix, 36 fail with the bug
+lark-parser/lark: kept 2
+  lark-b974cae: 988 pass on the fix, 3 fail with the bug
+  lark-7d106df: 25 pass on the fix, 1 fail with the bug
+mahmoud/boltons: kept 2
+  boltons-d885f05: 95 pass on the fix, 7 fail with the bug
+  boltons-4e5faa3: 88 pass on the fix, 6 fail with the bug
+python-jsonschema/jsonschema: kept 1
+  jsonschema-4f7d9e7: 7313 pass on the fix, 4 fail with the bug
+pygments/pygments: kept 2
+  pygments-8549c5a: 30 pass on the fix, 1 fail with the bug
+  pygments-bc57a65: no test module
+  pygments-82e3442: no test module
+  pygments-2f0d713: 3 pass on the fix, 1 fail with the bug
+Textualize/rich: kept 0
+  no candidate
+tobymao/sqlglot: kept 2
+  sqlglot-e56e68a: no test module
+  sqlglot-e257220: 84 pass on the fix, 1 fail with the bug
+  sqlglot-dae69ec: 35 pass on the fix, 1 fail with the bug
+PyCQA/pycodestyle: kept 0
+  no candidate
+PyCQA/pyflakes: kept 0
+  pyflakes-fe3a2cf: 0 pass on the fix, 0 fail with the bug
+PyCQA/flake8: kept 0
+  no candidate
+psf/requests: kept 0
+  no candidate
+encode/httpx: kept 0
+  no candidate
+urllib3/urllib3: kept 0
+  urllib3-fdbc9b7: 0 pass on the fix, 0 fail with the bug
+  urllib3-2aa7e9c: 0 pass on the fix, 0 fail with the bug
+  urllib3-a164d79: 0 pass on the fix, 0 fail with the bug
+  urllib3-cd770b0: 0 pass on the fix, 0 fail with the bug
+  urllib3-0716e31: 0 pass on the fix, 0 fail with the bug
+lepture/mistune: kept 2
+  mistune-847d51a: no test module
+  mistune-b3aa5b9: 71 pass on the fix, 1 fail with the bug
+  mistune-18af19b: 42 pass on the fix, 30 fail with the bug
+miyuchina/mistletoe: kept 2
+  mistletoe-6864a7b: no changed function
+  mistletoe-bc3c295: 46 pass on the fix, 2 fail with the bug
+  mistletoe-ae8543f: no changed function
+  mistletoe-17749a9: no changed function
+  mistletoe-73704d5: no changed function
+  mistletoe-1ff9806: 12 pass on the fix, 6 fail with the bug
+executablebooks/markdown-it-py: kept 2
+  markdown-it-py-9aa1aae: 5 pass on the fix, 3 fail with the bug
+  markdown-it-py-2542e66: no test module
+  markdown-it-py-cb36d3a: no test module
+  markdown-it-py-01d077a: 21 pass on the fix, 12 fail with the bug
+python-poetry/poetry-core: kept 2
+  poetry-core-d213296: 0 pass on the fix, 0 fail with the bug
+  poetry-core-2d23cb5: 37 pass on the fix, 4 fail with the bug
+  poetry-core-43d08bf: 26 pass on the fix, 3 fail with the bug
+pypa/wheel: kept 1
+  wheel-d7d625d: 14 pass on the fix, 1 fail with the bug
+theskumar/python-dotenv: kept 2
+  python-dotenv-0b28805: 156 pass on the fix, 1 fail with the bug
+  python-dotenv-7914148: 202 pass on the fix, 11 fail with the bug
+mozilla/bleach: kept 0
+  no candidate
+scrapinghub/dateparser: kept 2
+  dateparser-8fcf67f: 1660 pass on the fix, 2 fail with the bug
+  dateparser-737299f: 1178 pass on the fix, 7 fail with the bug
+dateutil/dateutil: kept 2
+  dateutil-2283058: 2702 pass on the fix, 4 fail with the bug
+  dateutil-d23ff76: 92 pass on the fix, 2 fail with the bug
+keleshev/schema: kept 0
+  no candidate
+alecthomas/voluptuous: kept 2
+  voluptuous-56e992c: 197 pass on the fix, 16 fail with the bug
+  voluptuous-44593ce: 181 pass on the fix, 1 fail with the bug
+pyeve/cerberus: kept 0
+  no candidate
+jpadilla/pyjwt: kept 2
+  pyjwt-9efc7a7: 177 pass on the fix, 1 fail with the bug
+  pyjwt-7bf3252: 201 pass on the fix, 4 fail with the bug
+hynek/structlog: kept 0
+  no candidate
+Delgan/loguru: kept 2
+  loguru-0c9c814: 172 pass on the fix, 1 fail with the bug
+  loguru-5a371fa: 240 pass on the fix, 6 fail with the bug
+astanin/python-tabulate: kept 0
+  no candidate
+prettytable/prettytable: kept 0
+  prettytable-bb5107c: no changed function
+jaraco/inflect: kept 2
+  inflect-30cc087: 10 pass on the fix, 1 fail with the bug
+  inflect-3db76f5: 176 pass on the fix, 2 fail with the bug
+pallets/jinja: kept 0
+  no candidate
+pallets/itsdangerous: kept 0
+  no candidate
+sphinx-doc/sphinx: kept 2
+  sphinx-5aff16e: 81 pass on the fix, 1 fail with the bug
+  sphinx-378a332: 14 pass on the fix, 0 fail with the bug
+  sphinx-9af5b46: 20 pass on the fix, 2 fail with the bug
+mkdocs/mkdocs: kept 0
+  no candidate
+python-openapi/openapi-core: kept 0
+  no candidate
+gorakhargosh/watchdog: kept 2
+  watchdog-7f0ab89: 0 pass on the fix, 0 fail with the bug
+  watchdog-00a8d5e: 32 pass on the fix, 1 fail with the bug
+  watchdog-e5777ce: 21 pass on the fix, 1 fail with the bug
+pypa/build: kept 2
+  build-3596ade: 0 pass on the fix, 0 fail with the bug
+  build-c27fe68: 0 pass on the fix, 0 fail with the bug
+  build-cfb444f: 93 pass on the fix, 2 fail with the bug
+  build-c24dd58: 0 pass on the fix, 0 fail with the bug
+  build-43e283e: 91 pass on the fix, 1 fail with the bug
+pypa/setuptools: kept 0
+  setuptools-6d07b8d: 0 pass on the fix, 0 fail with the bug
+pypa/hatch: kept 0
+  hatch-d5f7bfe: 0 pass on the fix, 0 fail with the bug
+  hatch-af5339a: 0 pass on the fix, 0 fail with the bug
+agronholm/anyio: kept 2
+  anyio-f94ec6b: 78 pass on the fix, 2 fail with the bug
+  anyio-5e31794: 0 pass on the fix, 0 fail with the bug
+  anyio-5a4ee36: 30 pass on the fix, 4 fail with the bug
+beetbox/beets: kept 2
+  beets-6dfbade: 52 pass on the fix, 2 fail with the bug
+  beets-10afa46: 5 pass on the fix, 1 fail with the bug
+rst2pdf/rst2pdf: kept 0
+  rst2pdf-70f16bb: no test module
+  rst2pdf-94a166a: no test module
+pdfminer/pdfminer.six: kept 0
+  pdfminer.six-0bd9253: no changed function
+py-pdf/pypdf: kept 2
+  pypdf-327d953: 105 pass on the fix, 1 fail with the bug
+  pypdf-4321e4f: 89 pass on the fix, 7 fail with the bug

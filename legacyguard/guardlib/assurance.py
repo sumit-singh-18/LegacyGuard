@@ -130,6 +130,9 @@ def should_stop(gate: bool, u_hat: float | None, n: int) -> bool:
     return bool(gate) and u_hat is not None and u_hat <= DELTA and n >= N_MIN
 
 
+MIN_PLANTED = 4
+
+
 def strength(gate: bool, m: float | None, u_hat: float | None, n: int) -> str | None:
     """strong | moderate | weak for a result with no difference; None when the gate does not hold (never verified).
     D4: without generator samples Û is None and only M counts (never strong); without planted bugs only Û counts."""
@@ -161,9 +164,10 @@ def record(samples: list, gate: bool, mutants_killed: int = 0, mutants_total: in
     n, distinct, f1, f2 = counts(samples)
     u = good_turing(n, f1)
     m = (mutants_killed / mutants_total) if mutants_total else None
+    enough = mutants_total >= MIN_PLANTED  # one bug of one caught says nearly nothing
     return {"samples": "harness" if n else "none", "n": n, "species": distinct, "f1": f1, "f2": f2,
             "u_hat": _r(u), "u_cj": _r(chao_jost(n, f1, f2)), "p95": _r(rule_of_three(n)), "p95_exact": _r(exact_p95(n)),
-            "m": _r(m), "gate": bool(gate), "strength": strength(gate, m, u, n), "stop": should_stop(gate, u, n)}
+            "m": _r(m), "gate": bool(gate), "strength": strength(gate, m if enough else None, u, n), "stop": should_stop(gate, u, n)}
 
 
 def _r(x):

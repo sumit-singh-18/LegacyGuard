@@ -22,7 +22,7 @@ Usage:
     python tools/validate.py MANIFEST.yaml [MANIFEST2.yaml ...] [--workdir DIR] [--out DIR] [--only NAME ...]
                              [--fix-tests with|without|both] [--check-setup]
 
-Several manifests run as one (case names must be unique). A manifest's top-level `set` (tuning, holdout, holdout2, holdout3, mined, control) is
+Several manifests run as one (case names must be unique). A manifest's top-level `set` (tuning, holdout, holdout2, holdout3, mined, mined2, control) is
 the default for its cases: the report gives each set's detection rate apart, and a control case is reported on its own
 line and never counted. Per case: `score: outcome_type` credits only differences where one side raises and the other
 returns; `env` names a venv of its own; `direct_call_only` and `note` are shown in the report. --check-setup gets the
@@ -86,12 +86,12 @@ SETUP_TIMEOUT = 1800
 # Case sets. "tuning": the bugs the guard was developed against. "holdout": never used to tune it; its rate is the one to
 # publish. "control": a case with a known expected verdict that is reported on its own line and never counted in any rate.
 TUNING, HOLDOUT, HOLDOUT2, HOLDOUT3, CONTROL = "tuning", "holdout", "holdout2", "holdout3", "control"
-MINED = "mined"  # recent fixes mined from GitHub (M4b D1 (b)); reported apart, never a gate number
+MINED, MINED2 = "mined", "mined2"  # recent fixes mined from GitHub (M4b D1 (b)); reported apart, never a gate number
 TYPEC_TUNING, TYPEC_HOLDOUT = "typec-tuning", "typec-holdout"  # M4: behaviour-preserving cases (tools/typec.py)
-SETS = (TUNING, HOLDOUT, HOLDOUT2, HOLDOUT3, MINED, CONTROL, TYPEC_TUNING, TYPEC_HOLDOUT)
-SET_LABEL = {TUNING: "Tuning set", HOLDOUT: "Held-out set", HOLDOUT2: "Held-out set 2", HOLDOUT3: "Held-out set 3", MINED: "Mined set", CONTROL: "Control",
+SETS = (TUNING, HOLDOUT, HOLDOUT2, HOLDOUT3, MINED, MINED2, CONTROL, TYPEC_TUNING, TYPEC_HOLDOUT)
+SET_LABEL = {TUNING: "Tuning set", HOLDOUT: "Held-out set", HOLDOUT2: "Held-out set 2", HOLDOUT3: "Held-out set 3", MINED: "Mined set", MINED2: "Mined set 2", CONTROL: "Control",
              TYPEC_TUNING: "Type C, tuning projects", TYPEC_HOLDOUT: "Type C, held-out projects"}
-HELD_OUT = (HOLDOUT, HOLDOUT2, HOLDOUT3, MINED)  # each reported apart; none is ever tuned on
+HELD_OUT = (HOLDOUT, HOLDOUT2, HOLDOUT3, MINED, MINED2)  # each reported apart; none is ever tuned on
 OUTCOME_TYPE = "outcome_type"   # case `score:` value: credit only differences where one side raises and the other returns
 
 
@@ -226,7 +226,9 @@ def ensure_setup(case: dict, clone: Path, workdir: Path) -> str | None:
     env_dir = workdir / "envs" / (f"{clone.name}-{env_name}" if env_name else clone.name)
     marker = env_dir.with_name(env_dir.name + ".setup-done")
     key = hashlib.sha1("\n".join(map(str, commands)).encode()).hexdigest()
-    if not (marker.exists() and marker.read_text() == key):
+    # Commands that build no venv write into the clone, which every case cleans first: they run each time.
+    in_clone = not any("LG_VENV" in str(c) for c in commands)
+    if in_clone or not (marker.exists() and marker.read_text() == key):
         env_dir.parent.mkdir(parents=True, exist_ok=True)
         env = {**os.environ, "LG_VENV": str(env_dir)}
         for cmd in commands:
@@ -401,6 +403,8 @@ def overrides_for(case: dict) -> dict:
     """Config the case adds on top of the project's: app, source_roots, and mutants always on."""
     out = {key: case[key] for key in ("app", "source_roots") if case.get(key)}
     out["behavioral_diff"] = {"mutants": cfgmod.DEFAULTS["behavioral_diff"]["mutants"] or 8}
+    if os.environ.get("LG_VALIDATE_LIVE") == "off":  # what live replay adds: the same guard without it
+        out["behavioral_diff"]["live"] = {"enabled": False}
     return out
 
 
@@ -443,6 +447,8 @@ def _function(r) -> dict:
         out["self_placeholder"], out["placeholder_inputs"] = r.self_placeholder, r.placeholder_inputs
         out["placeholder_only"] = diff.placeholder_only(r) or (
             r.status == diff.DONE and r.inputs_compared > 0 and r.placeholder_inputs == r.inputs_compared)
+    if getattr(r, "live_calls", 0) or getattr(r, "live_note", ""):
+        out["live"] = {k: getattr(r, f"live_{k}") for k in ("calls", "compared", "varied", "noisy", "reached", "note")}
     if r.differences:
         d = r.differences[0]
         out["counterexample"] = {"call": d.get("call"), "before": d.get("before"), "after": d.get("after"),
@@ -832,7 +838,7 @@ def metrics_by_mode(records: list[dict], modes: list[str]) -> dict:
     for mode in modes:
         rs = in_mode(records, mode)
         counted = [r for r in rs if r.get("set", TUNING) != CONTROL]
-        sets = [s for s in (TUNING, HOLDOUT, HOLDOUT2, HOLDOUT3, MINED) if any(r.get("set", TUNING) == s for r in counted)]
+        sets = [s for s in (TUNING, HOLDOUT, HOLDOUT2, HOLDOUT3, MINED, MINED2) if any(r.get("set", TUNING) == s for r in counted)]
         out[mode] = {**metrics(counted), "deciding_sources": deciding_sources(counted),
                      "by_set": {s: {**metrics([r for r in counted if r.get("set", TUNING) == s]),
                                     "deciding_sources": deciding_sources([r for r in counted if r.get("set", TUNING) == s])}
@@ -927,7 +933,7 @@ def comparison_table(by_mode: dict) -> list[str]:
             ("Mutation score", lambda m: f"{_pct(m['mutation']['score'])} ({m['mutation']['killed']} of {m['mutation']['total']})"),
             ("Time per case (median / p95 s)", lambda m: f"{m['seconds']['median']} / {m['seconds']['p95']}"),
             ("Detected cases by input source", lambda m: _sources_text(m.get("deciding_sources", {})))]
-    present = [s for s in (HOLDOUT, HOLDOUT2, HOLDOUT3, MINED, TUNING) if all(s in (by_mode[x].get("by_set") or {}) for x in modes)]
+    present = [s for s in (HOLDOUT, HOLDOUT2, HOLDOUT3, MINED, MINED2, TUNING) if all(s in (by_mode[x].get("by_set") or {}) for x in modes)]
     if len(present) > 1:
         def set_rate(s):
             return lambda m: (f"{_pct(m['by_set'][s]['detection']['rate'])} ({m['by_set'][s]['detection']['detected']} of "

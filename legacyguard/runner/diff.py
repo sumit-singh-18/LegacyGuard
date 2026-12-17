@@ -153,6 +153,13 @@ class Result:
     strength: str = ""
     verdict: str = ""
     topup_tried: int = 0            # harness samples added by the top-up round (D3)
+    # Live replay (2026-12-16, runner/live.py): distinct calls the project's own tests made, observed in place.
+    live_calls: int = 0
+    live_compared: int = 0
+    live_varied: int = 0            # forked variations of them that were compared
+    live_noisy: int = 0
+    live_reached: int = 0
+    live_note: str = ""
 
     @property
     def subject(self) -> str:
@@ -1101,7 +1108,8 @@ def confidence_text(r: Result) -> str:
     if not r.mutants_total:
         return ""
     share = r.mutants_killed / r.mutants_total
-    verdict = "strong inputs" if share >= 0.75 else "fair inputs" if share >= 0.4 else "weak inputs: this pass says little"
+    from guardlib.assurance import MIN_PLANTED
+    verdict = "too few to say much" if r.mutants_total < MIN_PLANTED and share >= 0.4 else "strong inputs" if share >= 0.75 else "fair inputs" if share >= 0.4 else "weak inputs: this pass says little"
     return f"{r.mutants_killed} of {r.mutants_total} planted bugs in the changed lines were caught by the same inputs ({verdict})"
 
 
@@ -2084,6 +2092,15 @@ def _run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest
             except Exception:  # noqa: BLE001 - an unshrunk counterexample is still a counterexample
                 pass
     try:
+        # Live replay: the calls the project's own tests make, for every edited function without a real difference.
+        from runner import live
+        live.run(cfg, conn, baseline_root, work_root, targets[:MAX_FUNCTIONS], results,
+                 {(t.file, t.qualname): _edit_of(t, edit_cache) for t in targets[:MAX_FUNCTIONS]},
+                 float(bd["timeout_s"]) - (time.monotonic() - check_started))
+    except Exception:  # noqa: BLE001 - without live calls the other inputs' results stand
+        if os.environ.get("LG_LIVE_DEBUG"):
+            raise
+    try:
         set_verdicts(targets, runnable if specs else {}, results, a if specs else None, n if specs else None)
     except Exception:  # noqa: BLE001 - verdict names are extra; the status stands
         pass
@@ -2407,13 +2424,15 @@ def format_note(results: list[Result]) -> str:
             if r.feedback_reached:
                 reach += (f", {r.feedback_reached} of them only by {r.feedback_tried} inputs from a second pass aimed at the "
                           "conditions around lines the first inputs missed")
-            carved = carved_text(r)
+            from runner import live
+            carved = ". ".join(x for x in (carved_text(r), live.text(r)) if x)
             lines.append(f"LegacyGuard ran {r.subject} before and after this edit: no difference on {r.inputs_compared} inputs "
                          f"({r.inputs_completed} returned a value{reach}). " + (f"{carved}. " if carved else "") + (f"{conf}. " if conf else "") + io +
                          (f"{placeholder_text(r)[:1].upper()}{placeholder_text(r)[1:]}. " if r.placeholder_inputs else "") +
                          "The inputs are the repo's own examples plus guesses, so this is not a proof; values it did not try can still differ.")
         elif r.status == UNTESTED:
-            carved = carved_text(r)
+            from runner import live
+            carved = ". ".join(x for x in (carved_text(r), live.text(r)) if x)
             lines.append(f"LegacyGuard could not check {r.subject} by running it: {r.reason}. " + (f"{carved}. " if carved else "") +
                          "Nothing is known about this edit from execution.")
         elif r.status == SLOWDOWN and r.slowdowns:
@@ -2449,6 +2468,12 @@ def format_wake(result: Result, finding_id: str) -> str:
         lines.append(f"{d['call']}  before {d['before']}  after {d['after']}  [{d['source']}]")
     if any(d.get("source") == "carved" for d in result.differences[:MAX_SHOWN]):
         lines.append("Inputs marked [carved] are calls a caller of this function made on the code before the edit, recorded and replayed.")
+    sources = {d.get("source") for d in result.differences[:MAX_SHOWN]}
+    if "live" in sources:
+        lines.append("Calls marked [live] are ones the project's own tests make; the test named ran the same call in both versions. "
+                     "Objects are shown by class.")
+    if "live-varied" in sources:
+        lines.append("Calls marked [live-varied] are such calls with the one value named changed, so that combination may never occur in real use.")
     if any(d.get("source") == "feedback" for d in result.differences[:MAX_SHOWN]):
         lines.append("Inputs marked [feedback] were built in a second pass aimed at the conditions guarding changed lines the first "
                      "inputs never ran; they are guesses, so values the function would never get in real use are possible.")

@@ -1,0 +1,806 @@
+# Second mined set (2026-12-17), built by tools/mined_fresh.py: the newest confirmed fixes of projects never used to
+# validate the guard. Pre-registration: docs/validation/2026-12-17-live-replay-preregistration.md
+cases:
+- name: attrs-97f8d17
+  note: Fix ClassVar forward reference detection (#1593) (_is_class_var) 2026-07-31
+  repo: https://github.com/python-attrs/attrs
+  kind: bug
+  buggy: 6851ab593cd25f3c14393e9355d57d22bec2a074
+  fixed: 97f8d175656bc03c373a1c9038048a4d312c307c
+  files:
+  - src/attr/_make.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots:
+  - src
+  python: ~/lg-validation/fresh/envs/attrs/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/attr/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/attrs/lib/python3.12/site-packages/attr/$f" ] || cp "$HOME/lg-validation/fresh/envs/attrs/lib/python3.12/site-packages/attr/$f"
+    src/attr/$f; done
+- name: more-itertools-c629214
+  note: Fix numeric_range equality and hashing above sys.maxsize (numeric_range.__eq__, numeric_range.__hash__) 2026-10-31
+  repo: https://github.com/more-itertools/more-itertools
+  kind: bug
+  buggy: 08dca284ba5446a026afdc34067b658f9da989eb
+  fixed: c629214760c78c0a2235e896d335cccfb3a64466
+  files:
+  - more_itertools/more.py
+  fail_to_pass: 2
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/more-itertools/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e more_itertools/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/more-itertools/lib/python3.12/site-packages/more_itertools/$f" ] || cp "$HOME/lg-validation/fresh/envs/more-itertools/lib/python3.12/site-packages/more_itertools/$f"
+    more_itertools/$f; done
+- name: more-itertools-fbd5513
+  note: 'fix: validate the chunk size in chunked_even (chunked_even) 2026-10-26'
+  repo: https://github.com/more-itertools/more-itertools
+  kind: bug
+  buggy: 4aeb4338ae1407d8da9723e86da99efeb446f719
+  fixed: fbd55137fe47b44f55190c3714c75f1b21bf834d
+  files:
+  - more_itertools/more.py
+  fail_to_pass: 2
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/more-itertools/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e more_itertools/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/more-itertools/lib/python3.12/site-packages/more_itertools/$f" ] || cp "$HOME/lg-validation/fresh/envs/more-itertools/lib/python3.12/site-packages/more_itertools/$f"
+    more_itertools/$f; done
+- name: pyparsing-cd15b71
+  note: Fix QuotedString octal, hex, and \\u escape translation (#696) (QuotedString.__init__) 2026-11-23
+  repo: https://github.com/pyparsing/pyparsing
+  kind: bug
+  buggy: d979037e1851d3535884989f00dd45f9ad6f28fd
+  fixed: cd15b715182d2f8eb31ea1d511c3f755209ef35f
+  files:
+  - pyparsing/core.py
+  fail_to_pass: 6
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/pyparsing/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e pyparsing/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/pyparsing/lib/python3.12/site-packages/pyparsing/$f" ] || cp "$HOME/lg-validation/fresh/envs/pyparsing/lib/python3.12/site-packages/pyparsing/$f"
+    pyparsing/$f; done
+- name: pyparsing-51560ca
+  note: 'Fix RecursionError for bounded repetition with large upper bound (issue #332) (#652) (ParserElement.__mul__, ZeroOrMore.__init__, _MultipleMatch.__init__, _MultipleMatch.parseImpl) 2026-08-12'
+  repo: https://github.com/pyparsing/pyparsing
+  kind: bug
+  buggy: b6dccc8f796f4879b8bdc62aac8fe94d73d90f60
+  fixed: 51560caba558d87349f4f497b82acef1de9ec8f8
+  files:
+  - pyparsing/core.py
+  fail_to_pass: 36
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/pyparsing/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e pyparsing/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/pyparsing/lib/python3.12/site-packages/pyparsing/$f" ] || cp "$HOME/lg-validation/fresh/envs/pyparsing/lib/python3.12/site-packages/pyparsing/$f"
+    pyparsing/$f; done
+- name: lark-b974cae
+  note: Fix InteractiveParser.copy() sharing the lexer thread with the original (#1641) (InteractiveParser.copy, ParserState.copy) 2026-08-27
+  repo: https://github.com/lark-parser/lark
+  kind: bug
+  buggy: e7c2564859ba865618d81db1a5aa0b9a3ce5ec8e
+  fixed: b974caecc8fcffa014afa22ee15b1fdb4a24e489
+  files:
+  - lark/parsers/lalr_interactive_parser.py
+  - lark/parsers/lalr_parser_state.py
+  fail_to_pass: 3
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/lark/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e lark/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/lark/lib/python3.12/site-packages/lark/$f" ] || cp "$HOME/lg-validation/fresh/envs/lark/lib/python3.12/site-packages/lark/$f"
+    lark/$f; done
+- name: lark-7d106df
+  note: Fix Transformer_NonRecursive corrupting the tree on a non-last Discard (Transformer_NonRecursive.transform) 2026-08-25
+  repo: https://github.com/lark-parser/lark
+  kind: bug
+  buggy: e1817787d2ed2a10477734b1f784cbc7eee8dfa4
+  fixed: 7d106dfd83065c9ea8e529ea365dcd2f393ff56d
+  files:
+  - lark/visitors.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/lark/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e lark/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/lark/lib/python3.12/site-packages/lark/$f" ] || cp "$HOME/lg-validation/fresh/envs/lark/lib/python3.12/site-packages/lark/$f"
+    lark/$f; done
+- name: boltons-d885f05
+  note: 'ioutils: fix SpooledStringIO len/seek/rollover positions, truncate cursor, readline(0), MultiFileReader.read(0) (#591, #545, #543, #542, #527, #512, #555) (MultiFileReader.read, MultiFileReader.seek,
+    SpooledBytesIO.readline, SpooledIOBase.truncate) 2026-10-25'
+  repo: https://github.com/mahmoud/boltons
+  kind: bug
+  buggy: f898d8f81aa85a3a7c3b187b5d45b329bc471a72
+  fixed: d885f05e98bc327230cbc95f4ac676ee73668b89
+  files:
+  - boltons/ioutils.py
+  fail_to_pass: 7
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/boltons/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e boltons/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/boltons/lib/python3.12/site-packages/boltons/$f" ] || cp "$HOME/lg-validation/fresh/envs/boltons/lib/python3.12/site-packages/boltons/$f"
+    boltons/$f; done
+- name: boltons-4e5faa3
+  note: Fix spooled stream write compatibility and backwards text seeks (#513) (SpooledBytesIO.write, SpooledStringIO.seek, SpooledStringIO.write) 2026-09-23
+  repo: https://github.com/mahmoud/boltons
+  kind: bug
+  buggy: 961dcff3f42e73b245aef65e377fe82763b257bb
+  fixed: 4e5faa3d7e4008d89e0d8bf1ea87b6d9a061a16d
+  files:
+  - boltons/ioutils.py
+  fail_to_pass: 6
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/boltons/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e boltons/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/boltons/lib/python3.12/site-packages/boltons/$f" ] || cp "$HOME/lg-validation/fresh/envs/boltons/lib/python3.12/site-packages/boltons/$f"
+    boltons/$f; done
+- name: jsonschema-4f7d9e7
+  note: Fix non-format test cases, skipping email ones and tightening UUID ones. (is_uuid) 2026-07-12
+  repo: https://github.com/python-jsonschema/jsonschema
+  kind: bug
+  buggy: bb947f1e2cb4447da0647d79cbcb33f791cddd87
+  fixed: 4f7d9e7047da96705b20dca31692cb4fafa7129c
+  files:
+  - jsonschema/_format.py
+  fail_to_pass: 4
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/jsonschema/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e jsonschema/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/jsonschema/lib/python3.12/site-packages/jsonschema/$f" ] || cp "$HOME/lg-validation/fresh/envs/jsonschema/lib/python3.12/site-packages/jsonschema/$f"
+    jsonschema/$f; done
+- name: pygments-8549c5a
+  note: '[Bug] Fail on invalid -L values (#3217) (main_inner) 2026-07-16'
+  repo: https://github.com/pygments/pygments
+  kind: bug
+  buggy: bc57a65d6154913a8fbb071c762a35e135bccde1
+  fixed: 8549c5a79686ebc733ed5970d27b9e9659bafe6f
+  files:
+  - pygments/cmdline.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/pygments/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e pygments/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/pygments/lib/python3.12/site-packages/pygments/$f" ] || cp "$HOME/lg-validation/fresh/envs/pygments/lib/python3.12/site-packages/pygments/$f"
+    pygments/$f; done
+- name: pygments-2f0d713
+  note: Fix RawTokenFormatter crash when error_color is set (#3215) (RawTokenFormatter.format) 2026-07-14
+  repo: https://github.com/pygments/pygments
+  kind: bug
+  buggy: 6a7aa837d5001dd199f0094165d85568faa1142a
+  fixed: 2f0d713b396de53e8780c114b00a7adad99cbffc
+  files:
+  - pygments/formatters/other.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/pygments/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e pygments/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/pygments/lib/python3.12/site-packages/pygments/$f" ] || cp "$HOME/lg-validation/fresh/envs/pygments/lib/python3.12/site-packages/pygments/$f"
+    pygments/$f; done
+- name: sqlglot-e257220
+  note: 'fix(parser): stop target fallback on recursion exhaustion (#9584) (Parser._parse, Parser.parse_into) 2026-12-10'
+  repo: https://github.com/tobymao/sqlglot
+  kind: bug
+  buggy: 31d74693135bee05f66b94f8b3dbaad265bffc19
+  fixed: e2572202880cc3485396602bc80c9eed413e98b7
+  files:
+  - sqlglot/parser.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/sqlglot/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e sqlglot/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/sqlglot/lib/python3.12/site-packages/sqlglot/$f" ] || cp "$HOME/lg-validation/fresh/envs/sqlglot/lib/python3.12/site-packages/sqlglot/$f"
+    sqlglot/$f; done
+- name: sqlglot-dae69ec
+  note: 'fix(spark): parse IN (VALUES ...) subqueries whose first row isn''t a literal (#9587) (Parser._parse_in) 2026-12-10'
+  repo: https://github.com/tobymao/sqlglot
+  kind: bug
+  buggy: 0f60478b67d4fec8e34b1ed50c9feee4dc2c32c1
+  fixed: dae69ec17e687d62b2c811152435e2beca01769e
+  files:
+  - sqlglot/parser.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/sqlglot/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e sqlglot/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/sqlglot/lib/python3.12/site-packages/sqlglot/$f" ] || cp "$HOME/lg-validation/fresh/envs/sqlglot/lib/python3.12/site-packages/sqlglot/$f"
+    sqlglot/$f; done
+- name: mistune-b3aa5b9
+  note: Fix ReST hard breaks in tight list items (RSTRenderer.block_text) 2026-10-18
+  repo: https://github.com/lepture/mistune
+  kind: bug
+  buggy: d449488ce6baf5bcc386186cc01c40bf2afdc82c
+  fixed: b3aa5b95ca5fdee9b3d2f8f72a4c0d9b29f68af6
+  files:
+  - src/mistune/renderers/rst.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots:
+  - src
+  python: ~/lg-validation/fresh/envs/mistune/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/mistune/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/mistune/lib/python3.12/site-packages/mistune/$f" ] || cp "$HOME/lg-validation/fresh/envs/mistune/lib/python3.12/site-packages/mistune/$f"
+    src/mistune/$f; done
+- name: mistune-18af19b
+  note: Fix indented definition-list markers (_collect_definitions, _scan_definition_tail, def_list) 2026-10-17
+  repo: https://github.com/lepture/mistune
+  kind: bug
+  buggy: d449488ce6baf5bcc386186cc01c40bf2afdc82c
+  fixed: 18af19b4a318c7166175938ebc6e69dbde2d678d
+  files:
+  - src/mistune/plugins/def_list.py
+  fail_to_pass: 30
+  expect: detected
+  set: mined2
+  source_roots:
+  - src
+  python: ~/lg-validation/fresh/envs/mistune/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/mistune/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/mistune/lib/python3.12/site-packages/mistune/$f" ] || cp "$HOME/lg-validation/fresh/envs/mistune/lib/python3.12/site-packages/mistune/$f"
+    src/mistune/$f; done
+- name: mistletoe-bc3c295
+  note: 'fix: preserve empty fenced code blocks in Markdown rendering (#313) (MarkdownRenderer.render_fenced_code_block) 2026-11-16'
+  repo: https://github.com/miyuchina/mistletoe
+  kind: bug
+  buggy: ae8543f28ab6aee0639b33052965896ad118bf36
+  fixed: bc3c295cf1c2eb20751c06133286a0226d7a8bdc
+  files:
+  - mistletoe/markdown_renderer.py
+  fail_to_pass: 2
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/mistletoe/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e mistletoe/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/mistletoe/lib/python3.12/site-packages/mistletoe/$f" ] || cp "$HOME/lg-validation/fresh/envs/mistletoe/lib/python3.12/site-packages/mistletoe/$f"
+    mistletoe/$f; done
+- name: mistletoe-1ff9806
+  note: 'fix: clarify missing line break renderer implementation (BaseRenderer.render_line_break) 2026-10-22'
+  repo: https://github.com/miyuchina/mistletoe
+  kind: bug
+  buggy: c4639ac5d879f0788b22ac6398ca7ab9541d875f
+  fixed: 1ff980697231ba52ab95c3daa4c8085a9a8580b8
+  files:
+  - mistletoe/base_renderer.py
+  fail_to_pass: 6
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/mistletoe/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e mistletoe/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/mistletoe/lib/python3.12/site-packages/mistletoe/$f" ] || cp "$HOME/lg-validation/fresh/envs/mistletoe/lib/python3.12/site-packages/mistletoe/$f"
+    mistletoe/$f; done
+- name: markdown-it-py-9aa1aae
+  note: 👌 Fix quadratic-time rendering on PyPy and other interpreters (#458) (RendererHTML.render, RendererHTML.renderInline, RendererHTML.renderInlineAsText) 2026-11-09
+  repo: https://github.com/executablebooks/markdown-it-py
+  kind: bug
+  buggy: 17b7227e8b287f1a158914bd02f4b6a3a620c813
+  fixed: 9aa1aae4765cddd5890a53acf0b5b523a12a72eb
+  files:
+  - markdown_it/renderer.py
+  fail_to_pass: 3
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/markdown-it-py/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e markdown_it/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/markdown-it-py/lib/python3.12/site-packages/markdown_it/$f" ] || cp "$HOME/lg-validation/fresh/envs/markdown-it-py/lib/python3.12/site-packages/markdown_it/$f"
+    markdown_it/$f; done
+- name: markdown-it-py-01d077a
+  note: '🐛 FIX: Keep literal task markers in indented code blocks in list items (#451) (list_block) 2026-11-09'
+  repo: https://github.com/executablebooks/markdown-it-py
+  kind: bug
+  buggy: 2fcca3a970520693269fc3af5734e3e71b8168eb
+  fixed: 01d077a5dd9c4464d436ba6df5992e359e397e4d
+  files:
+  - markdown_it/rules_block/list.py
+  fail_to_pass: 12
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/markdown-it-py/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e markdown_it/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/markdown-it-py/lib/python3.12/site-packages/markdown_it/$f" ] || cp "$HOME/lg-validation/fresh/envs/markdown-it-py/lib/python3.12/site-packages/markdown_it/$f"
+    markdown_it/$f; done
+- name: poetry-core-2d23cb5
+  note: 'link: fix filename for Windows path URLs and reject invalid filenames (#974) (Link.__init__, Link.filename, Link.show_url) 2026-09-19'
+  repo: https://github.com/python-poetry/poetry-core
+  kind: bug
+  buggy: 43d08bf2e7953fdb8845ad81470357e4d4b495ce
+  fixed: 2d23cb51c1f64f149ec1c938251bb1200722a886
+  files:
+  - src/poetry/core/packages/utils/link.py
+  fail_to_pass: 4
+  expect: detected
+  set: mined2
+  source_roots:
+  - src/poetry
+  python: ~/lg-validation/fresh/envs/poetry-core/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/poetry/core/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/poetry-core/lib/python3.12/site-packages/core/$f" ] || cp "$HOME/lg-validation/fresh/envs/poetry-core/lib/python3.12/site-packages/core/$f"
+    src/poetry/core/$f; done
+- name: poetry-core-43d08bf
+  note: 'fix: format_python_constraint IndexError on unions outside PYTHON_VERSION (#971) (format_python_constraint) 2026-09-18'
+  repo: https://github.com/python-poetry/poetry-core
+  kind: bug
+  buggy: 4d21bfcd0c9ddd95ca2fd531d43bd3f2bcc2f170
+  fixed: 43d08bf2e7953fdb8845ad81470357e4d4b495ce
+  files:
+  - src/poetry/core/version/helpers.py
+  fail_to_pass: 3
+  expect: detected
+  set: mined2
+  source_roots:
+  - src/poetry
+  python: ~/lg-validation/fresh/envs/poetry-core/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/poetry/core/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/poetry-core/lib/python3.12/site-packages/core/$f" ] || cp "$HOME/lg-validation/fresh/envs/poetry-core/lib/python3.12/site-packages/core/$f"
+    src/poetry/core/$f; done
+- name: wheel-d7d625d
+  note: Fixed wheel convert writing outside the target directory on malicious input (#696) (convert) 2026-08-04
+  repo: https://github.com/pypa/wheel
+  kind: bug
+  buggy: 986a440c3aacc45fb8486d2d01ae86bf3ddf3465
+  fixed: d7d625d40d323d44646d39f2224bde7a1c16005b
+  files:
+  - src/wheel/_commands/convert.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots:
+  - src
+  python: ~/lg-validation/fresh/envs/wheel/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/wheel/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/wheel/lib/python3.12/site-packages/wheel/$f" ] || cp "$HOME/lg-validation/fresh/envs/wheel/lib/python3.12/site-packages/wheel/$f"
+    src/wheel/$f; done
+- name: python-dotenv-0b28805
+  note: 'fix: expand ~ in find_dotenv and the %dotenv magic (#714) (find_dotenv) 2026-10-01'
+  repo: https://github.com/theskumar/python-dotenv
+  kind: bug
+  buggy: 791414804eff08a23f0b7970968e1717e3b28e66
+  fixed: 0b2880591780a426b0551436f47a17e7a76d954f
+  files:
+  - src/dotenv/main.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots:
+  - src
+  python: ~/lg-validation/fresh/envs/python-dotenv/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/dotenv/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/python-dotenv/lib/python3.12/site-packages/dotenv/$f" ] || cp "$HOME/lg-validation/fresh/envs/python-dotenv/lib/python3.12/site-packages/dotenv/$f"
+    src/dotenv/$f; done
+- name: python-dotenv-7914148
+  note: 'fix: expand ~ in dotenv_path and the CLI --file option (#615) (cli, DotEnv.__init__, set_key, unset_key) 2026-10-01'
+  repo: https://github.com/theskumar/python-dotenv
+  kind: bug
+  buggy: 6bdf86adb2b8e3d9e3031b3a81f24851c8bfca0e
+  fixed: 791414804eff08a23f0b7970968e1717e3b28e66
+  files:
+  - src/dotenv/cli.py
+  - src/dotenv/main.py
+  fail_to_pass: 11
+  expect: detected
+  set: mined2
+  source_roots:
+  - src
+  python: ~/lg-validation/fresh/envs/python-dotenv/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/dotenv/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/python-dotenv/lib/python3.12/site-packages/dotenv/$f" ] || cp "$HOME/lg-validation/fresh/envs/python-dotenv/lib/python3.12/site-packages/dotenv/$f"
+    src/dotenv/$f; done
+- name: dateparser-8fcf67f
+  note: Fix _validate_pertain_list reading from wrong dict key (#1344) (LanguageValidator._validate_pertain_list) 2026-12-08
+  repo: https://github.com/scrapinghub/dateparser
+  kind: bug
+  buggy: 51405bfb5f453ff570add0245c131ae5f162682b
+  fixed: 8fcf67f8ae9623543541815d862dac91a4a2ae8f
+  files:
+  - dateparser/languages/validation.py
+  fail_to_pass: 2
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/dateparser/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e dateparser/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/dateparser/lib/python3.12/site-packages/dateparser/$f" ] || cp "$HOME/lg-validation/fresh/envs/dateparser/lib/python3.12/site-packages/dateparser/$f"
+    dateparser/$f; done
+- name: dateparser-737299f
+  note: Fix DST offsets in relative dates (#1610) (FreshnessDateDataParser._parse) 2026-12-03
+  repo: https://github.com/scrapinghub/dateparser
+  kind: bug
+  buggy: f1b63423ffd1f26fb7399fe7a01e563efbf31cde
+  fixed: 737299f39c85aa28782b51b27d4e35fda0786014
+  files:
+  - dateparser/freshness_date_parser.py
+  fail_to_pass: 7
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/dateparser/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e dateparser/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/dateparser/lib/python3.12/site-packages/dateparser/$f" ] || cp "$HOME/lg-validation/fresh/envs/dateparser/lib/python3.12/site-packages/dateparser/$f"
+    dateparser/$f; done
+- name: dateutil-2283058
+  note: Fix dst() for zones that end in permanent DST (tzfile._load_from_data) 2026-11-17
+  repo: https://github.com/dateutil/dateutil
+  kind: bug
+  buggy: a78cbd81d5d03b5f126eb36edb92bca78972c804
+  fixed: 2283058cc0a0743efc2b5b835f4486c6ebcfc0f5
+  files:
+  - src/dateutil/tz/_tzfile.py
+  fail_to_pass: 4
+  expect: detected
+  set: mined2
+  source_roots:
+  - src
+  python: ~/lg-validation/fresh/envs/dateutil/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/dateutil/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/dateutil/lib/python3.12/site-packages/dateutil/$f" ] || cp "$HOME/lg-validation/fresh/envs/dateutil/lib/python3.12/site-packages/dateutil/$f"
+    src/dateutil/$f; done
+- name: dateutil-d23ff76
+  note: Fix yearday=366 resolving to Dec 30 in leap years (relativedelta.__init__) 2026-11-01
+  repo: https://github.com/dateutil/dateutil
+  kind: bug
+  buggy: 5391455e7c7839e300b63649041806fb5219432e
+  fixed: d23ff760f8448b51579016d96f39590018445724
+  files:
+  - src/dateutil/relativedelta.py
+  fail_to_pass: 2
+  expect: detected
+  set: mined2
+  source_roots:
+  - src
+  python: ~/lg-validation/fresh/envs/dateutil/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/dateutil/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/dateutil/lib/python3.12/site-packages/dateutil/$f" ] || cp "$HOME/lg-validation/fresh/envs/dateutil/lib/python3.12/site-packages/dateutil/$f"
+    src/dateutil/$f; done
+- name: voluptuous-56e992c
+  note: Exclude non-init dataclass fields from constructor inputs (#564) (create_dataclass_schema, create_dataclass_schema.dataclass_validator, get_dataclass_field_defaults, get_dataclass_fields) 2026-11-14
+  repo: https://github.com/alecthomas/voluptuous
+  kind: bug
+  buggy: 0dbab9c03421e7710d908915ca3f0c98848bab75
+  fixed: 56e992c14191fdf29da2f470c4b60ff11b5334c0
+  files:
+  - voluptuous/dataclasses_support.py
+  fail_to_pass: 16
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/voluptuous/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e voluptuous/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/voluptuous/lib/python3.12/site-packages/voluptuous/$f" ] || cp "$HOME/lg-validation/fresh/envs/voluptuous/lib/python3.12/site-packages/voluptuous/$f"
+    voluptuous/$f; done
+- name: voluptuous-44593ce
+  note: Raise Invalid for Infinity/NaN input to Number validator (#542) (Number._get_precision_scale) 2026-07-11
+  repo: https://github.com/alecthomas/voluptuous
+  kind: bug
+  buggy: 73237e9014f53da32fd6f90630976f5e8279b420
+  fixed: 44593ce7c330faf9418252c4b5448f4736144a7f
+  files:
+  - voluptuous/validators.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/voluptuous/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e voluptuous/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/voluptuous/lib/python3.12/site-packages/voluptuous/$f" ] || cp "$HOME/lg-validation/fresh/envs/voluptuous/lib/python3.12/site-packages/voluptuous/$f"
+    voluptuous/$f; done
+- name: pyjwt-9efc7a7
+  note: Raise InvalidKeyError for EC keys on unsupported curves (#1234) (ECAlgorithm.prepare_key) 2026-11-23
+  repo: https://github.com/jpadilla/pyjwt
+  kind: bug
+  buggy: 16231abfd1d8eab4953e8779b3017b859c88565e
+  fixed: 9efc7a78761d4e5470b3fbbd819dfb3b28dfb6fc
+  files:
+  - jwt/algorithms.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/pyjwt/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e jwt/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/pyjwt/lib/python3.12/site-packages/jwt/$f" ] || cp "$HOME/lg-validation/fresh/envs/pyjwt/lib/python3.12/site-packages/jwt/$f"
+    jwt/$f; done
+- name: pyjwt-7bf3252
+  note: Accept canonical Base64URL padding in JWT segments (#1216) (PyJWS._decode_base64url_segment) 2026-09-28
+  repo: https://github.com/jpadilla/pyjwt
+  kind: bug
+  buggy: 1d41a6478e1562e68ff667fcd703356acf085f68
+  fixed: 7bf32526738fe837387bdedd4849a4a525c33a79
+  files:
+  - jwt/api_jws.py
+  fail_to_pass: 4
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/pyjwt/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e jwt/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/pyjwt/lib/python3.12/site-packages/jwt/$f" ] || cp "$HOME/lg-validation/fresh/envs/pyjwt/lib/python3.12/site-packages/jwt/$f"
+    jwt/$f; done
+- name: loguru-0c9c814
+  note: Fix falsy `BaseException` instances ignored by `.opt(exception=...)` (#1576) (Logger._log) 2026-12-09
+  repo: https://github.com/Delgan/loguru
+  kind: bug
+  buggy: 5a371fa0ee42d884aaa761906bd4b842f6037c61
+  fixed: 0c9c8141f065cea8be9fa83153b1cb076be778f7
+  files:
+  - loguru/_logger.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/loguru/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e loguru/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/loguru/lib/python3.12/site-packages/loguru/$f" ] || cp "$HOME/lg-validation/fresh/envs/loguru/lib/python3.12/site-packages/loguru/$f"
+    loguru/$f; done
+- name: loguru-5a371fa
+  note: Fix `parse_time` rejecting 12-hour times without space before AM/PM (#1573) (parse_time) 2026-12-07
+  repo: https://github.com/Delgan/loguru
+  kind: bug
+  buggy: 24e0d718e2447fd704629c50f42e1f763131b259
+  fixed: 5a371fa0ee42d884aaa761906bd4b842f6037c61
+  files:
+  - loguru/_string_parsers.py
+  fail_to_pass: 6
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/loguru/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e loguru/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/loguru/lib/python3.12/site-packages/loguru/$f" ] || cp "$HOME/lg-validation/fresh/envs/loguru/lib/python3.12/site-packages/loguru/$f"
+    loguru/$f; done
+- name: inflect-30cc087
+  note: Fix pluralization of lowercase endings in capitalized compounds (engine._plnoun) 2026-09-25
+  repo: https://github.com/jaraco/inflect
+  kind: bug
+  buggy: 262a247d2d99a47a520cdb2d46adb90df88b4326
+  fixed: 30cc0872ffd149e1a646d4561715e0eaa2675cf5
+  files:
+  - inflect/__init__.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/inflect/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e inflect/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/inflect/lib/python3.12/site-packages/inflect/$f" ] || cp "$HOME/lg-validation/fresh/envs/inflect/lib/python3.12/site-packages/inflect/$f"
+    inflect/$f; done
+- name: inflect-3db76f5
+  note: Raise NumOutOfRangeError from tenfn instead of leaking IndexError (engine.tenfn) 2026-08-27
+  repo: https://github.com/jaraco/inflect
+  kind: bug
+  buggy: 262a247d2d99a47a520cdb2d46adb90df88b4326
+  fixed: 3db76f5dbfe1526fbc0cb05b251b3abc3b9b5d77
+  files:
+  - inflect/__init__.py
+  fail_to_pass: 2
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/inflect/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e inflect/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/inflect/lib/python3.12/site-packages/inflect/$f" ] || cp "$HOME/lg-validation/fresh/envs/inflect/lib/python3.12/site-packages/inflect/$f"
+    inflect/$f; done
+- name: sphinx-5aff16e
+  note: Fix LaTeX figure anchors inside topics (#14875) (LaTeXTranslator.visit_figure) 2026-12-03
+  repo: https://github.com/sphinx-doc/sphinx
+  kind: bug
+  buggy: 793bb7e01c2196250d2ac644d6cc85af3efb53b9
+  fixed: 5aff16e012d07a738c4590c9da01d9118dc27eaa
+  files:
+  - sphinx/writers/latex.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/sphinx/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e sphinx/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/sphinx/lib/python3.12/site-packages/sphinx/$f" ] || cp "$HOME/lg-validation/fresh/envs/sphinx/lib/python3.12/site-packages/sphinx/$f"
+    sphinx/$f; done
+- name: sphinx-9af5b46
+  note: Derive JS class name from stemmer filename to fix Chinese search (#14416) (IndexBuilder.get_js_stemmer_code) 2026-07-22
+  repo: https://github.com/sphinx-doc/sphinx
+  kind: bug
+  buggy: c1b618c559e6de70e5198ed6876f5b9fab88face
+  fixed: 9af5b469df42c810c62453661c1974c0f254e674
+  files:
+  - sphinx/search/__init__.py
+  fail_to_pass: 2
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/sphinx/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e sphinx/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/sphinx/lib/python3.12/site-packages/sphinx/$f" ] || cp "$HOME/lg-validation/fresh/envs/sphinx/lib/python3.12/site-packages/sphinx/$f"
+    sphinx/$f; done
+- name: watchdog-00a8d5e
+  note: 'fix: do not fail on repeated observer start (#1513) (BaseObserver.start) 2026-11-29'
+  repo: https://github.com/gorakhargosh/watchdog
+  kind: bug
+  buggy: e5777cea9616673aace6fad4f5950c495f9f2006
+  fixed: 00a8d5e1ffdee9ba465cad7773cbe80b401deb2e
+  files:
+  - src/watchdog/observers/api.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots:
+  - src
+  python: ~/lg-validation/fresh/envs/watchdog/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/watchdog/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/watchdog/lib/python3.12/site-packages/watchdog/$f" ] || cp "$HOME/lg-validation/fresh/envs/watchdog/lib/python3.12/site-packages/watchdog/$f"
+    src/watchdog/$f; done
+- name: watchdog-e5777ce
+  note: 'fix(fsevents): report direct child directory events for nonrecursive watches (#1491) (FSEventsEmitter._is_recursive_event) 2026-11-28'
+  repo: https://github.com/gorakhargosh/watchdog
+  kind: bug
+  buggy: 5407966d4b819918c0702c32b54ec32da078dab8
+  fixed: e5777cea9616673aace6fad4f5950c495f9f2006
+  files:
+  - src/watchdog/observers/fsevents.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots:
+  - src
+  python: ~/lg-validation/fresh/envs/watchdog/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/watchdog/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/watchdog/lib/python3.12/site-packages/watchdog/$f" ] || cp "$HOME/lg-validation/fresh/envs/watchdog/lib/python3.12/site-packages/watchdog/$f"
+    src/watchdog/$f; done
+- name: build-cfb444f
+  note: '🐛 fix(env): create a requested env dir privately (#1290) (DefaultIsolatedEnv.__enter__) 2026-11-18'
+  repo: https://github.com/pypa/build
+  kind: bug
+  buggy: c24dd58ee9baa6028227131398e5fb3161be8b39
+  fixed: cfb444f7fd6477d4d0e859e1a5f74b0c64f1174a
+  files:
+  - src/build/env.py
+  fail_to_pass: 2
+  expect: detected
+  set: mined2
+  source_roots:
+  - src
+  python: ~/lg-validation/fresh/envs/build/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/build/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/build/lib/python3.12/site-packages/build/$f" ] || cp "$HOME/lg-validation/fresh/envs/build/lib/python3.12/site-packages/build/$f"
+    src/build/$f; done
+- name: build-43e283e
+  note: '🐛 fix(env): keep the working directory off outer pip''s path (#1288) (_PipBackend.install_dependencies) 2026-11-18'
+  repo: https://github.com/pypa/build
+  kind: bug
+  buggy: 079ffb4164fe98e08a4b4ff8c8ffbe00f17dfc8e
+  fixed: 43e283e65c09bf1aed00147dd177577b4a813fcb
+  files:
+  - src/build/env.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots:
+  - src
+  python: ~/lg-validation/fresh/envs/build/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/build/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/build/lib/python3.12/site-packages/build/$f" ] || cp "$HOME/lg-validation/fresh/envs/build/lib/python3.12/site-packages/build/$f"
+    src/build/$f; done
+- name: anyio-f94ec6b
+  note: Fixed to_thread.run_sync() on asyncio leaving a reference cycle when the function raises (#1460) (WorkerThread._run_job) 2026-12-02
+  repo: https://github.com/agronholm/anyio
+  kind: bug
+  buggy: 5e317947a367ddfedb774b40f4a0069b64b309f7
+  fixed: f94ec6b176929a5b3e4e5cc85cc394e62ba5d700
+  files:
+  - src/anyio/_backends/_asyncio.py
+  fail_to_pass: 2
+  expect: detected
+  set: mined2
+  source_roots:
+  - src
+  python: ~/lg-validation/fresh/envs/anyio/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/anyio/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/anyio/lib/python3.12/site-packages/anyio/$f" ] || cp "$HOME/lg-validation/fresh/envs/anyio/lib/python3.12/site-packages/anyio/$f"
+    src/anyio/$f; done
+- name: anyio-5a4ee36
+  note: Fixed pytest plugin failing one test when KeyboardInterrupt is raised in a task group (#1523) (pytest_fixture_setup, pytest_fixture_setup.wrapper, pytest_pyfunc_call) 2026-11-30
+  repo: https://github.com/agronholm/anyio
+  kind: bug
+  buggy: 1044d39b09b6e8c5a1c2c0199ab6091f499aa89c
+  fixed: 5a4ee361199c75319305ff01f9c87bcffddc738b
+  files:
+  - src/anyio/pytest_plugin.py
+  fail_to_pass: 4
+  expect: detected
+  set: mined2
+  source_roots:
+  - src
+  python: ~/lg-validation/fresh/envs/anyio/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e src/anyio/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/anyio/lib/python3.12/site-packages/anyio/$f" ] || cp "$HOME/lg-validation/fresh/envs/anyio/lib/python3.12/site-packages/anyio/$f"
+    src/anyio/$f; done
+- name: beets-6dfbade
+  note: 'Allow balanced braces in template function arguments (fixes #2676) (Parser.parse_expression) 2026-12-08'
+  repo: https://github.com/beetbox/beets
+  kind: bug
+  buggy: 34723d89499a067a3956295efafd34ebfbd820d1
+  fixed: 6dfbade6451e853352ff373fced7c38475c572b4
+  files:
+  - beets/util/functemplate.py
+  fail_to_pass: 2
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/beets/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e beets/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/beets/lib/python3.12/site-packages/beets/$f" ] || cp "$HOME/lg-validation/fresh/envs/beets/lib/python3.12/site-packages/beets/$f"
+    beets/$f; done
+- name: beets-10afa46
+  note: 'Bareasc: Fix NULL column support (Database.add_functions) 2026-12-07'
+  repo: https://github.com/beetbox/beets
+  kind: bug
+  buggy: 25cc5c3a7822886c1cd99247ac0b875eddf541ce
+  fixed: 10afa461da43817b87128f77e361f6f3d1132a45
+  files:
+  - beets/dbcore/db.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/beets/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e beets/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/beets/lib/python3.12/site-packages/beets/$f" ] || cp "$HOME/lg-validation/fresh/envs/beets/lib/python3.12/site-packages/beets/$f"
+    beets/$f; done
+- name: pypdf-327d953
+  note: 'BUG: Decode image masks without BitsPerComponent (#4590) (_get_mode_and_invert_color) 2026-12-09'
+  repo: https://github.com/py-pdf/pypdf
+  kind: bug
+  buggy: 7a614d43ef812064c67d2ff709b4c374f61ea280
+  fixed: 327d95381153685aad4d3a150bb44223e4947915
+  files:
+  - pypdf/generic/_image_xobject.py
+  fail_to_pass: 1
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/pypdf/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e pypdf/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/pypdf/lib/python3.12/site-packages/pypdf/$f" ] || cp "$HOME/lg-validation/fresh/envs/pypdf/lib/python3.12/site-packages/pypdf/$f"
+    pypdf/$f; done
+- name: pypdf-4321e4f
+  note: 'BUG: Parse timezone-less ISO 8601 XMP dates and escape fractional-second separator (#4604) (_converter_date) 2026-12-09'
+  repo: https://github.com/py-pdf/pypdf
+  kind: bug
+  buggy: 9a0fdd8f657cc20f121b10a515262ccc61b6b174
+  fixed: 4321e4fc5f7098c15036331d4a64cf4057b489b7
+  files:
+  - pypdf/xmp.py
+  fail_to_pass: 7
+  expect: detected
+  set: mined2
+  source_roots: []
+  python: ~/lg-validation/fresh/envs/pypdf/bin/python
+  setup:
+  - for f in _version.py version.py _version_info.py; do [ -e pypdf/$f ] || [ ! -e "$HOME/lg-validation/fresh/envs/pypdf/lib/python3.12/site-packages/pypdf/$f" ] || cp "$HOME/lg-validation/fresh/envs/pypdf/lib/python3.12/site-packages/pypdf/$f"
+    pypdf/$f; done

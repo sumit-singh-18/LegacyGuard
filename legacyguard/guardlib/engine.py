@@ -8,7 +8,7 @@ from pathlib import Path
 import lang
 from guardlib import baseline, checks, intent, ledger, paths, symbols, virtual, waivers
 from runner import diff as differ
-from runner import noise
+from runner import live, noise
 
 
 NODE_EXTS = (".ts", ".mts", ".cts", ".tsx", ".js", ".mjs", ".cjs", ".jsx")
@@ -1060,6 +1060,7 @@ def record(cfg, data: dict, results: list[differ.Result]) -> list[tuple[dict, di
                                                  (f"; {differ.confidence_text(r)}" if r.mutants_total else "") +
                                                  (f"; {differ.assurance_text(r)}" if differ.assurance_text(r) else "") +
                                                  (f"; {differ.carved_text(r)}" if differ.carved_text(r) else "") +
+                                                 (f"; {live.text(r)}" if getattr(r, "live_calls", 0) else "") +
                                                  (f"; {differ.placeholder_text(r)}" if r.placeholder_inputs else "") +
                                                  (f"; {r.reason}" if getattr(r, "route", False) and r.reason else ""),
                                         code_hash=r.code_hash, state="recorded",

@@ -142,3 +142,9 @@ def test_top_up_runs_only_when_the_stopping_rule_does_not_hold(tmp_path, monkeyp
     assert r.status == diff.DONE, (r.reason, r.topup_tried, r.inputs_compared, shown)
     assert r.topup_tried == diff.TOPUP_SAMPLES
     assert r.assurance["n"] >= harness.SAMPLES + diff.TOPUP_SAMPLES - 5 and r.strength != "strong"
+
+
+def test_few_planted_bugs_never_raise_the_strength():
+    """2 of 2 caught is nearly no evidence (2026-12-17): real bugs passed as "moderate" on one or two planted ones."""
+    assert assurance.record([], True, 2, 2)["strength"] == "weak"
+    assert assurance.record([], True, 4, 4)["strength"] == "moderate"

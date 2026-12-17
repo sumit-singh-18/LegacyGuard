@@ -10,6 +10,7 @@ import datetime as dt
 import decimal
 import enum
 import importlib
+import io
 import itertools
 import json
 import math
@@ -455,6 +456,37 @@ def decode(enc):
     raise ValueError(f"unknown tag {t}")
 
 
+# Live replay (lg_live) tells calls apart by what went in, so there an object with __slots__ is read slot by slot and an
+# in-memory file by its content ("all"); for outcomes only slotted objects without a repr of their own are ("bare").
+# None, the default, leaves both to repr, as the other runs always did.
+INSIDE: dict = {"read": None}
+_SLOTS: dict = {}
+
+
+def slots_of(cls) -> list:
+    """[(name, descriptor)] of the __slots__ a class and its bases declare."""
+    if cls not in _SLOTS:
+        _SLOTS[cls] = [(k, d) for c in cls.__mro__ if "__slots__" in vars(c) for k, d in vars(c).items()
+                       if type(d).__name__ == "member_descriptor"]
+    return _SLOTS[cls]
+
+
+def _insides(value) -> dict | None:
+    """{name: value} of what repr would hide, or None to read the value as usual. Runs no project code."""
+    if isinstance(value, (io.StringIO, io.BytesIO)):
+        return None if INSIDE["read"] != "all" or value.closed else {"content": value.getvalue(), "position": value.tell()}
+    found = slots_of(type(value))
+    if not found or (INSIDE["read"] == "bare" and type(value).__repr__ is not object.__repr__):
+        return None
+    out = {}
+    for name, d in found:
+        try:
+            out[name] = d.__get__(value)
+        except AttributeError:  # never assigned
+            continue
+    return {**out, **(getattr(value, "__dict__", None) or {})}
+
+
 def canon(value, depth: int = 0, seen=None):
     """Deterministic comparable form. Sets and dicts are order-independent; object ids are scrubbed."""
     seen = seen if seen is not None else set()
@@ -490,11 +522,13 @@ def canon(value, depth: int = 0, seen=None):
         return {"t": "class", "v": _class_ref(value)}
     if callable(value) and hasattr(value, "__qualname__"):
         return {"t": "callable", "v": f"{getattr(value, '__module__', '?')}:{value.__qualname__}"}
-    state = getattr(value, "__dict__", None)
+    state = (_insides(value) if INSIDE["read"] else None)
+    if state is None:
+        state = getattr(value, "__dict__", None)
     if isinstance(state, dict):
         kept = {k: v for k, v in state.items() if k != "_state" and not k.startswith("_prefetched")}
         return {"t": "obj", "cls": _class_ref(type(value)), "state": canon(kept, depth + 1, seen)}
-    return {"t": "repr", "cls": _class_ref(type(value)), "v": _scrub(repr(value))[:2000]}
+    return {"t": "repr", "cls": _class_ref(type(value)), "v": _scrub(repr(value).replace(str(id(value)), "0x…"))[:2000]}
 
 
 def _sort_key():
@@ -757,6 +791,8 @@ def display(enc, plain_decimal: bool = False) -> str:
         return f"{enc['cls'].split(':')[-1]}({', '.join(parts)})"
     if t == "obj":
         return f"<{enc['cls'].split(':')[-1]}>"
+    if t == "digest":
+        return f"<a large value, digest {v[:8]}>"
     if t == "repr":
         return v
     if t == "removed":
