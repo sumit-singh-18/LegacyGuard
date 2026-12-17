@@ -24,7 +24,7 @@ from HEAD plus dirty files): relative reads of those fail on the old side, as th
 
 Known limits: OLD-A and OLD-B share one working folder per tree, so a write that gets past the in-process layers in
 OLD-A can be seen by OLD-B (weakens the old-vs-old noise filter for that case, never hides an old-vs-new difference);
-lg_codec.canon does not mask the working-folder path; the warm server itself keeps the tree as its cwd (a module that
+lg_codec.canon writes every working folder as <working folder> and the trees as <project> (set_folders); the warm server itself keeps the tree as its cwd (a module that
 stores os.getcwd() at import reads the tree on a warm baseline and the clone on a cold one, which gives untested
 through old-vs-old disagreement or a difference, never a hidden one).
 

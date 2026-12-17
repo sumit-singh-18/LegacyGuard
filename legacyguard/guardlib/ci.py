@@ -86,6 +86,7 @@ def _baseline_at(cfg, base: str) -> Path:
     baseline.ensure_state_dir(cfg)
     baseline.remove(cfg)
     _git(cfg.root, "worktree", "add", "--detach", "-f", str(target), base)
+    baseline.copy_generated(cfg, target)
     return target
 
 

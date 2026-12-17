@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from runner import os_sandbox, ts_config
+from runner import lg_codec, os_sandbox, ts_config
 
 RUNNER = Path(__file__).resolve().parents[1] / "runners" / "node" / "runner.mjs"
 ITEM_TIMEOUT_S = 5.0  # per input, as the Python worker
@@ -125,11 +125,13 @@ def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox
         except subprocess.TimeoutExpired:
             err = "timeout"
         got = {}
+        state = os.path.join(".legacyguard", "baseline")  # the baseline tree: the project it belongs to is masked too
+        trees = [root] + ([root[:-len(state)]] if root.rstrip(os.sep).endswith(os.sep + state) else [])
         if out.exists():
             for line in out.read_text().splitlines():
                 try:
                     o = json.loads(line)
-                    got[o["id"]] = o
+                    got[o["id"]] = lg_codec.mask_folders(o, trees, [work])
                 except (ValueError, KeyError):
                     continue
         outcomes, missing = [], any(o.get("error") == "timeout" for o in got.values())  # the watchdog ended the process

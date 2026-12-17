@@ -242,11 +242,8 @@ def test_warm_child_runs_in_the_checks_working_folder_and_refuses_relative_write
     try:
         for is_warm, (out, cwd) in got.items():
             assert cwd.strategy in ("clone", "copy")
-            # The hook's pid in the folder name may read as <parent pid> (lg_codec.canon masks it in the cold worker).
-            value = out["pkg.m:where"]["results"][0]["value"]["v"]
-            real = os.path.realpath(cwd.path)
-            assert value.split(scratch.PREFIX)[0] == real.split(scratch.PREFIX)[0]
-            assert value.rsplit("-", 1)[1] == real.rsplit("-", 1)[1]
+            # The label is given only to the folder the hook made; the tree itself would read "<project>".
+            assert out["pkg.m:where"]["results"][0]["value"]["v"] == "<working folder>"
             assert out["pkg.m:scribble"]["results"][0]["outcome"] != "return"
         assert got[True][0]["pkg.m:scribble"]["results"][0] == got[False][0]["pkg.m:scribble"]["results"][0]
         assert not (root / "scribble.txt").exists()

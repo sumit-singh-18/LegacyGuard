@@ -79,6 +79,54 @@ def _dirty_entries(root: str) -> list[tuple[str, str]]:
     return out
 
 
+# Files git ignores but the code needs (2026-12-16): a _version.py written by the build, locale data, an extension built in
+# place. A worktree never has them, so in the baseline the package failed to import or failed on every call.
+GENERATED_MAX_FILES = 5_000
+GENERATED_MAX_BYTES = 100 * 1024 * 1024
+_NOT_GENERATED_DIRS = {"__pycache__", "node_modules", "build", "dist", "htmlcov", "site-packages"}
+_NOT_GENERATED_SUFFIXES = (".pyc", ".pyo", ".log", ".tmp", ".swp", ".orig", ".bak", ".db", ".sqlite", ".sqlite3", ".pid", "~")
+
+
+def _packages(target: Path) -> list[str]:
+    """The topmost folders of the baseline that hold a tracked __init__.py."""
+    res = _git(str(target), "ls-files", "-z", "--", "*__init__.py", check=False)
+    dirs = sorted({os.path.dirname(f) for f in res.stdout.split("\0") if os.path.basename(f) == "__init__.py"})
+    out: list[str] = []
+    for d in dirs:
+        if d and not any(d.startswith(top + "/") for top in out):
+            out.append(d)
+    return out
+
+
+def copy_generated(cfg, target: Path) -> int:
+    """Copy git-ignored files inside the project's packages into the baseline; returns how many. Both trees then hold the
+    same generated files. Caches, logs, databases, dotfiles and links are left out; nothing is copied when there are more
+    than GENERATED_MAX_FILES or GENERATED_MAX_BYTES, or when anything fails (the baseline is then as before)."""
+    try:
+        tops = [d for d in _packages(target) if paths.in_scope(d, cfg.scope) or cfg.scope.startswith(d + "/")]
+        if not tops:
+            return 0
+        res = _git(cfg.root, "ls-files", "-o", "-i", "--exclude-standard", "-z", "--", *tops, check=False)
+        chosen, size = [], 0
+        for rel in res.stdout.split("\0"):
+            parts = rel.split("/")
+            if not rel or any(p.startswith(".") or p in _NOT_GENERATED_DIRS for p in parts) or rel.endswith(_NOT_GENERATED_SUFFIXES):
+                continue
+            src = Path(cfg.root) / rel
+            if not paths.in_scope(rel, cfg.scope) or src.is_symlink() or not src.is_file() or (target / rel).exists():
+                continue
+            chosen.append(rel)
+            size += src.stat().st_size
+            if len(chosen) > GENERATED_MAX_FILES or size > GENERATED_MAX_BYTES:
+                return 0
+        for rel in chosen:
+            (target / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(Path(cfg.root) / rel, target / rel)
+        return len(chosen)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return 0
+
+
 def create(cfg) -> dict:
     """Recreate the baseline. Returns {commit, dirty_files}. Raises BaselineError for a non-git repo or no commits."""
     root = cfg.root
@@ -102,6 +150,7 @@ def create(cfg) -> dict:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
         dirty.append(rel)
+    copy_generated(cfg, target)
     return {"commit": head.stdout.strip(), "dirty_files": sorted(set(dirty))}
 
 

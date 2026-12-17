@@ -1,6 +1,7 @@
 # Mined Python set: list for review (2026-12-16)
 
-**Status: a proposal. Nothing is cloned, installed or run, and LegacyGuard has not seen any of these bugs.** It is the
+**Update: run on 2026-12-16, see [the results](2026-12-16-mined-results.md). The claim below that no project was used before is wrong for
+humanize.** Status when written: **a proposal. Nothing is cloned, installed or run, and LegacyGuard has not seen any of these bugs.** It is the
 second, cleaner set of decision D1 (b) in the [M4b plan](../research/2026-12-12-m4b-plan.md). It will be reported apart and is never a gate number.
 
 28 real bug fixes from 15 projects. No project is in BugsInPy or has been used to validate the guard before. Every fix

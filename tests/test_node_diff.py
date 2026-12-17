@@ -151,3 +151,14 @@ def test_enum_in_the_target_file_is_transformed_and_lines_map_back(tmp_path):
     (a, b) = node_diff.run_tree(new, "src/fee.ts", "lateFee", [{"id": 1, "args": [3, 100]}, {"id": 2, "args": [9, 100]}])
     assert a["k"] == b["k"] == "return"
     assert 16 in b["lines"] and 16 not in a["lines"] and 18 in a["lines"]
+
+
+def test_paths_inside_the_check_are_not_a_change(tmp_path):
+    """2026-12-16: the two trees and each run's working folder have different paths; a function returning one reads the same."""
+    src = BASE + "\nexport function where(x: number) { return [process.cwd(), import.meta.dirname + '/data', x]; }\n"
+    old, new = trees(tmp_path, src, src.replace("'/data', x]", "'/data', x + 0]"))
+    items = [{"id": 1, "args": [1]}, {"id": 2, "args": [2]}]
+    r = node_diff.check(old, new, "src/fee.ts", "where", items, [], [])
+    assert r.status == "verified" and r.compared == 2, (r.reason, r.counterexample)
+    old, new = trees(tmp_path / "b", src, src.replace("'/data', x]", "'/other', x]"))
+    assert node_diff.check(old, new, "src/fee.ts", "where", items, [], []).status == "different"

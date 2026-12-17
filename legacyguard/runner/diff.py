@@ -56,7 +56,7 @@ class Target:
     # edited functions whose edit only deleted code.
     callees: list = field(default_factory=list)    # the edited functions' qualnames
     callee_file: str = ""                          # their file
-    edit_text: tuple = ()  # TS: (old, new) text of the changed constants a reader in another file imports
+    edit_text: tuple = ()  # (old, new) text of the changed module constants it reads; TS: also imported ones
     callee_old_gate: list = field(default_factory=list)
     callee_new_gate: list = field(default_factory=list)
     # Sprint 7.2a: the gate is the first body statement because only the decorators changed ("got past the decorators").
@@ -220,7 +220,8 @@ def changed_targets(rel: str, before: str | None, after: str | None) -> list[Tar
                                      symbols.sha(c.after.node_text + ("|decorators|" + c.after.decorators_hash
                                                                       if c.before.decorators != c.after.decorators else "")),
                                      old_gate=old_gate, new_gate=new_gate, source=old.node_text, source_start=old.line_start,
-                                     new_source=c.after.node_text, new_source_start=c.after.line_start, entry_gate=entry)
+                                     new_source=c.after.node_text, new_source_start=c.after.line_start, entry_gate=entry,
+                                     edit_text=_constant_texts(before, after, old.node_text, c.after.node_text))
         elif c.kind in ("renamed", "visibility_changed") and c.before.kind != "class":
             pass  # the old name is gone; static checks report it, and callers show up at Stop
     changed_names = _changed_constants(before, after)
@@ -231,7 +232,9 @@ def changed_targets(rel: str, before: str | None, after: str | None) -> list[Tar
             if _reads_any(s.node_text, changed_names):
                 before_sym = next((b for b in symbols.extract(before)[0] if b.qualname == q), None)
                 if before_sym is not None:
-                    out[q] = Target(rel, q, s.kind, before_sym.params, symbols.sha(s.node_text + "|".join(sorted(changed_names))))
+                    out[q] = Target(rel, q, s.kind, before_sym.params, symbols.sha(s.node_text + "|".join(sorted(changed_names))),
+                                    source=before_sym.node_text, source_start=before_sym.line_start,
+                                    edit_text=_constant_texts(before, after, before_sym.node_text, s.node_text))
     return sorted(out.values(), key=lambda t: t.qualname)
 
 
@@ -331,6 +334,15 @@ def _module_assignments(source: str) -> dict[str, str]:
 def _changed_constants(before: str, after: str) -> set[str]:
     a, b = _module_assignments(before), _module_assignments(after)
     return {k for k in a.keys() & b.keys() if a[k] != b[k]}
+
+
+def _constant_texts(before: str, after: str, old_fn: str, new_fn: str) -> tuple:
+    """(old, new) text of the module constants this function reads that the edit changed, replaced or renamed; () if none.
+    They are part of the edit as far as inputs go: a new pattern or limit says what to try (mined set, 2026-12-16)."""
+    a, b = _module_assignments(before), _module_assignments(after)
+    old = [k for k in a if b.get(k) != a[k] and _reads_any(old_fn, {k})]
+    new = [k for k in b if a.get(k) != b[k] and _reads_any(new_fn, {k})]
+    return ("\n".join(a[k] for k in old), "\n".join(b[k] for k in new)) if old or new else ()
 
 
 def _reads_any(source: str, names: set[str]) -> bool:
@@ -1175,9 +1187,12 @@ def _edit_of(t: Target, cache: dict) -> dict | None:
     key = (t.file, t.qualname)
     if key not in cache:
         cache[key] = None
-        if t.source and t.new_source and not t.via:
+        if not t.via:
             try:
-                cache[key] = examples.edit_info(t.source, t.new_source)
+                pairs = ([(t.source, t.new_source)] if t.source and t.new_source else []) + ([t.edit_text] if t.edit_text else [])
+                infos = [examples.edit_info(old, new) for old, new in pairs]
+                # The function's own guards and date hint stay; a constant has none of its own.
+                cache[key] = infos[0] if len(infos) == 1 else {**infos[0], **(_merged_edit(infos) or {})} if infos else None
             except Exception:  # noqa: BLE001 - edit inputs are a bonus
                 pass
     return cache[key]

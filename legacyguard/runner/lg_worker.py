@@ -3521,6 +3521,7 @@ def prepare(request, with_django: bool = True) -> tuple[str, str | None]:
     root_real = os.path.realpath(root) + os.sep
     PROJECT["root"] = root_real
     SCRATCH["protect"] = [root_real] + [os.path.realpath(p) + os.sep for p in request.get("protect") or []]
+    PROJECT["trees"] = [root, *(request.get("protect") or [])]
     use_cwd(request.get("cwd") or root, request.get("cwd_root"))
     return root_real, (setup_django(request) if with_django else None)
 
@@ -3539,6 +3540,8 @@ def use_cwd(path: str, folder_root: str | None = None) -> None:
         if real not in SCRATCH["protect"]:
             SCRATCH["protect"].append(real)
     map_folder(folder_root or path)
+    # The same trees in every run of a check; the trees come first when the cwd is one of them (cwd_mode off).
+    lg_codec.set_folders(PROJECT["trees"], [folder_root or path], SCRATCH["temp"])
 
 
 # ---- Fix F2 (2026-12-03): imports never come from the throwaway working folder ----

@@ -303,7 +303,7 @@ Plan: docs/research/2026-11-sprint7-4-plan.md (with the reviewer's round-2 corre
 - The working folder has no `.git`, so project code (or a test) that runs `git` from the cwd finds no repository.
 - Limits: a write that gets past the in-process layers in OLD-A can be seen by OLD-B; in a Stop audit or a `ci.run`
   (so `tools/validate.py`) one folder per tree is shared across all files of the run, so such a write can also be
-  seen by later files' checks; `lg_codec.canon` does not mask the folder path (a result holding the cwd differs
+  seen by later files' checks; `lg_codec.canon` did not mask the folder path until 2026-12-16 (see "Mined set" below; a result holding the cwd differed
   between trees, as tree paths already did; the hook pid in the folder name is base 36, so pid masking leaves it
   alone); `_sweep` can misjudge pids across containers that share /tmp with separate pid namespaces; the warm server itself keeps the tree as its cwd, so a module storing
   `os.getcwd()` at import gives untested or a difference on a warm/cold mix, never a hidden one; `empty` mode makes
@@ -1018,8 +1018,8 @@ in `tools/validate.py`; gate at most 4 of 8 unchecked. Never tune on sets 2 or 3
   docs/validation/2026-12-12-m4b.md): held-out set 3, scripted2, without fix tests, **4 of 8 unchecked** in all 3 runs
   (ansible-9, fastapi-5, -6, -7), exactly at the limit; no type-C DIFFERENT (typec-fastapi-07 BROKEN, excluded). Gate
   met. Held-out set 2 (apart): 7 of 9 unchecked. Claude-author column on set 3 (secondary, 30 authors, one at a
-  time with the rest locked): 1 of 8 unchecked, fastapi-5 missed (verified on a real bug), 0 type-C DIFFERENT. Not done:
-  mined set (D1 b), review.
+  time with the rest locked): 1 of 8 unchecked, fastapi-5 missed (verified on a real bug), 0 type-C DIFFERENT. Mined set
+  (D1 b): see "Mined set" below. Not done: review.
 - Tests: `tests/test_m4b.py` (13).
 
 ## M5 of research plan v1 (on main, 2026-12-13/14), TypeScript/JavaScript runner
@@ -1076,6 +1076,26 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
 - Tests: `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (9), `tests/test_node_diff.py` (14),
   `tests/test_ts_adapter.py` (15), `tests/test_ts_check.py` (14), `tests/test_ts_project.py` (7); Node tests skip without Node's type stripping. CI sets
   up Node 24.
+
+## Mined set and its fixes (on main, 2026-12-16)
+
+Set `mined` in `tools/validate.py` (`tools/validation/mined.yaml`, 27 bugs from July 2026 or later, confirmed by
+`tools/mined_confirm.py`); pre-registration and results in `docs/validation/2026-12-16-mined-*.md`. One run on guard dbc394e:
+scripted2 7 found by the rule (4 show the bug, 2 wake on a useless input, 1 false alarm), 6 missed, 14 unchecked; without
+harnesses 4, 5, 18. The set is spent; later numbers on it are not clean. Fixes made after reading it:
+- **Folder paths:** the check's trees and working folders are written as `<project>` and `<working folder>` in canon and
+  messages (`lg_codec.set_folders`, from `lg_worker.use_cwd`; `mask_folders` for Node outcomes). Before, any function returning
+  `os.getcwd()` or a path under `__file__` read as different. Every run masks the same trees and every `lg-cwd-*` folder in
+  the temp folder, because a carved argument carries the old run's folder into the new run. Whole paths only. Limits: `io`
+  events (SQL text, URLs) are not masked; a module that stores the cwd while a warm server loads it holds the tree.
+- **Generated files:** `baseline.copy_generated` copies git-ignored files inside the project's packages (a `_version.py`,
+  locale data, extensions built in place) into the baseline, at SessionStart and in `ci.run`. Not copied: dotfiles, caches,
+  logs, databases, links; nothing at all above 5,000 files or 100 MB. Only folders under a tracked `__init__.py` are read.
+- **Changed module constants:** `Target.edit_text` holds the old and new text of the changed, replaced or renamed constants
+  a function reads (same file), and `_edit_of` builds edit inputs from it; such readers also get `source`, so examples
+  from the repo. Before, `TOP = 5000` -> `5017` passed as verified. Limit: class attributes and constants imported from
+  another Python file are not covered.
+- Tests: `tests/test_folder_paths.py`, `tests/test_baseline_generated.py`, `tests/test_constant_edit_inputs.py`.
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 

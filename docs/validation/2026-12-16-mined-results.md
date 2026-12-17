@@ -60,4 +60,26 @@ locale data in the baseline.
 - It says nothing about harnesses written by Claude, which is how the plugin is meant to be used. That was not run here.
 - The set is now spent. Later numbers on it are not clean.
 
+## After the fixes (not a clean number)
+
+Three general faults found here were then fixed (details in `CLAUDE.md`, "Mined set and its fixes"):
+
+1. A path inside the check's own folders no longer counts as a change. This removed the isort false alarm.
+2. Git-ignored files a package needs are copied into the baseline.
+3. When a module constant changes, the functions that read it now get inputs aimed at that change.
+
+Same bugs, same two runs, on code changed after reading the results above:
+
+| | scripted harnesses | no harness |
+|---|---|---|
+| found by the rule | 8 of 27 (was 7) | 5 (was 4) |
+| of those, showing the bug | 6 (was 4) | 4 (was 2) |
+| false alarms among them | 0 (was 1) | 0 (was 1) |
+| missed / unchecked | 5 / 14 | 4 / 18 |
+
+Rows 17 (icalendar) and 27 (isort) now show the real bug. A first version of fix 1 caused a new false alarm (row 26, a recorded
+argument holding the other run's folder); this repeat caught it and a test now covers it. The harness never builds git-ignored
+files, so fix 2 is tested on a fixture only and changes nothing in this table. Tuning set, same code: 8 of 9 found as before.
+Type-C refactors: 16 of 43 checked, the one difference is typec-fastapi-07, already known to be a real break.
+
 Reproduce with the commands in the pre-registration. Raw results stay in `~/lg-validation/out-mined-scripted2` and `out-mined-plain`.

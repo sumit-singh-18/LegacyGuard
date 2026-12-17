@@ -13,6 +13,7 @@ import importlib
 import itertools
 import json
 import math
+import os
 import pickle
 import re
 import uuid
@@ -75,7 +76,75 @@ def _pid_text(match) -> str:
     return f"<{label[1:-1]} or {n}>" if n in COLLIDE else label
 
 
+# Folders of the check itself (2026-12-16). The old and the new code live in two trees, and each runs in its own throwaway
+# working folder, so `str(Path(__file__).parent)` or `os.getcwd()` read as a change although nothing changed. Every run of
+# a check registers the same trees (the baseline, with or without the state folder in front, and the working tree) and its
+# own working folder; canon writes them as labels. The two labels differ, so `getcwd()` -> `dirname(__file__)` stays a
+# difference. Empty in the guard.
+TREE_LABEL, WORK_LABEL = "<project>", "<working folder>"
+_FOLDERS: dict = {}
+
+
+def _spellings(path) -> set:
+    """path as given and resolved, without a trailing separator; the filesystem root is never masked."""
+    if not path:
+        return set()
+    return {p for p in (str(path).rstrip("/\\"), os.path.realpath(path).rstrip("/\\")) if len(p) > 2}
+
+
+WORK_NAME = r"lg-cwd-(?:base-)?[\w]+(?:-[\w]+)?"  # runner/scratch.py names every working folder so
+
+
+def _folder_table(trees, work=(), temp=None) -> dict:
+    """{path: label} and the patterns that find those paths; {} when there is nothing to mask. temp: the folder that holds
+    every working folder. All of them are masked there, not only this run's: a value recorded in the old code's run
+    (a carved argument) carries that run's folder into the new one, which must read it the same way."""
+    labels = {p: WORK_LABEL for w in work for p in _spellings(w)}
+    labels.update({p: TREE_LABEL for t in trees for p in _spellings(t)})  # a tree that is its own cwd is the project
+    if not labels:
+        return {}
+    # Longest first. Only a whole path: "/app" is not masked in "/apple", "/srv/app" or "http://host/app". The
+    # baseline lies in the working tree's state folder, so that part belongs to the project's own path.
+    alts = [re.escape(p) for p in sorted(labels, key=len, reverse=True)]
+    alt = "|".join([re.escape(t) + "/" + WORK_NAME for t in sorted(_spellings(temp), key=len, reverse=True)] + alts)
+    text = r"(?:(?<=file://)|(?<![\w./~]))(" + alt + r")((?:/\.legacyguard/baseline)?)(?![\w-])"
+    return {"labels": labels, "text": re.compile(text), "raw": re.compile(os.fsencode(text))}
+
+
+def set_folders(trees, work=(), temp=None) -> None:
+    """Mask the check's trees as "<project>" and its working folders as "<working folder>" in canon and in messages."""
+    _FOLDERS.clear()
+    _FOLDERS.update(_folder_table(trees, work, temp))
+
+
+def mask_folders(value, trees, work=()):
+    """The same masking on plain JSON data from another runner (the Node one), strings at any depth."""
+    table = _folder_table(trees, work)
+
+    def walk(v):
+        if isinstance(v, str):
+            return table["text"].sub(lambda m: _folder_text(m, table), v)
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, dict):
+            return {k: walk(x) for k, x in v.items()}
+        return v
+
+    return walk(value) if table else value
+
+
+def _folder_text(match, table=None) -> str:
+    label = (table or _FOLDERS)["labels"].get(match.group(1), WORK_LABEL)
+    return label if label == TREE_LABEL else label + match.group(2)
+
+
+def _folder_bytes(match) -> bytes:
+    return _folder_text(_FOLDERS["text"].match(os.fsdecode(match.group(0)))).encode()
+
+
 def _scrub(text: str) -> str:
+    if _FOLDERS:
+        text = _FOLDERS["text"].sub(_folder_text, text)
     text = _ADDR.sub("0x…", text)
     pid_re = _PID_RE.get("re")
     return pid_re.sub(_pid_text, text) if pid_re is not None else text
@@ -393,6 +462,8 @@ def canon(value, depth: int = 0, seen=None):
         if value in COLLIDE:
             return {"t": "procid", "v": PIDS[value], "or": value}
         return {"t": "procid", "v": PIDS[value]}
+    if _FOLDERS and type(value) is bytes:
+        value = _FOLDERS["raw"].sub(_folder_bytes, value)
     simple = _simple(value)
     if simple is not None:
         if simple["t"] == "v" and isinstance(simple["v"], str):

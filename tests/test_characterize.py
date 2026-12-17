@@ -492,7 +492,7 @@ def test_3_agreement_and_low_entropy(tmp_path, make_cfg):
     assert "disagreed" in why("today_year")
     assert "disagreed" in why("roll") and "disagreed" in why("token")
     assert "disagreed" in why("coin") or characterize.LOW_ENTROPY in why("coin")
-    assert "disagreed" in why("where")
+    assert "an absolute path on this machine" in why("where")  # the same label in all three runs (set_folders)
     assert "an absolute path on this machine" in why("here")
     assert "process ids" in why("me") or "disagreed" in why("me")
     assert "disagreed" in why("morning") or characterize.LOW_ENTROPY in why("morning")

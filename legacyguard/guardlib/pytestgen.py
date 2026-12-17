@@ -74,6 +74,8 @@ def text_problem(text: str, machine_paths) -> str:
         return "an object address"
     if PID_TOKEN.search(text):
         return "a process id"
+    if "<project>" in text or "<working folder>" in text:  # lg_codec.set_folders labels a path inside the check's folders
+        return "an absolute path on this machine"
     for p in machine_paths:
         if p and p in text:
             return "an absolute path on this machine"

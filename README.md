@@ -186,6 +186,11 @@ indirectly, so it is weaker evidence. On the nine bugs it was built against (you
 of the 9 and could not check 1 (thefuck-1, a regression from the 6.8d frozen pid that is still being looked at), but
 that number reflects tuning and does not predict unseen code. These numbers come from small samples.
 
+On 27 fresh bugs from 15 Python libraries (fixed in July 2026 or later, rules set before the run, harnesses written by a
+script and not by Claude) it was much weaker: it flagged 7, of which 4 showed the actual bug and 1 was a false alarm, said
+"no difference" on 6, and reported 14 as not checked. The false alarm is fixed since
+([results](docs/validation/2026-12-16-mined-results.md)).
+
 ## What it does not do
 
 - **Python first.** TypeScript and JavaScript functions, methods and their callers are checked too (Node 22.18 or later), and so are the project's own `node:test` tests, but not vitest or jest tests, routes or JSX. On a real TypeScript project it had not been tuned on, the check found 9 of 20 commits that changed behaviour, said nothing on 6 and reported 5 as not checked ([results](docs/validation/2026-12-16-m5-holdout-tinycolor.md)). Other languages are not checked.
