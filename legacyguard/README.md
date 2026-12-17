@@ -50,6 +50,8 @@ With `app:` set (FastAPI, Starlette or Flask) and the index built, a change that
 
 With `contracts.proto` set and [buf](https://buf.build/docs/cli/installation/) (1.32.0 or later) on PATH, the Stop audit and CI run `buf breaking` on the `.proto` files under that folder, the session baseline (or the base commit) against the working tree, with LegacyGuard's own buf config (category `FILE`, or `contract_tools.buf_category: PACKAGE | WIRE_JSON | WIRE`); the project's `buf.yaml` is not read. `contract_tools.buf: false` turns it off.
 
+`live:` under `behavioral_diff:` (`enabled`, `timeout_s`, `max_files`, `vary`) controls live replay: the project's own tests run on the old and the new code, and each call they make into an edited function is compared where it happens, with the real objects. Then a few of those calls are repeated with one value changed. It needs pytest in the project's Python; the tests run in the sandbox.
+
 `affected_tests:` (`enabled`, `max_tests`, `timeout_s`) controls running the project's own tests that reach the changed functions after each edit. It needs the test map from `/legacyguard:index`. A test that passed before the session and fails after an edit is reported to Claude like a behavior difference.
 
 ## Commands

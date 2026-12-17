@@ -324,3 +324,54 @@ def test_repr_with_the_objects_own_id_is_stable():
         def __repr__(self):
             return f"<tag @ {id(self)}>"
     assert lg_codec.canon(Tag())["v"] == "<tag @ 0x…>"
+
+
+def test_places_modules_and_path_caches_are_not_behaviour():
+    """Found on fresh projects (2026-12-17): an object that kept a stack entry or a module, and a Path argument, read as
+    changed although the code did the same."""
+    import pathlib
+    import re
+    import traceback
+
+    from runner import lg_codec
+
+    class Holder:
+        pass
+    a, b = Holder(), Holder()
+    a.made, b.made = traceback.extract_stack(limit=1)[0], None
+    b.made = traceback.extract_stack(limit=1)[0]
+    assert a.made.lineno != b.made.lineno and lg_codec.canon(a) == lg_codec.canon(b)
+    a.lib = re
+    before = lg_codec.canon(a)
+    re.compile("never compiled before")
+    assert lg_codec.canon(a) == before and "module" in str(before)
+    path = pathlib.PurePosixPath("/a/b")
+    lg_codec.INSIDE["read"] = "all"
+    try:
+        before = lg_codec.canon(path)
+        path.parts, path.name
+        assert lg_codec.canon(path) == before
+    finally:
+        lg_codec.INSIDE["read"] = None
+
+
+def test_hidden_difference_is_named(tmp_path, make_cfg):
+    """Both versions return a Form, so the short texts are the same: the message says where the two differ."""
+    old = FORM + """
+
+def grow(form):
+    if not isinstance(form, Form):
+        raise TypeError("a form is wanted")
+    made = Form(*form.fields)
+    made.seen = [1]
+    return made
+"""
+    tests = TESTS + """
+
+def test_grow():
+    from pkg.forms import grow
+    assert grow(make())
+"""
+    r = check(tmp_path, make_cfg, old, old.replace("made.seen = [1]", "made.seen = [2]"), tests)["grow"]
+    assert r.status == diff.DIFFERENT
+    assert "differs at result.seen[0]: 1" in r.differences[0]["before"] and "differs at result.seen[0]: 2" in r.differences[0]["after"]

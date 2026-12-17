@@ -1097,6 +1097,38 @@ harnesses 4, 5, 18. The set is spent; later numbers on it are not clean. Fixes m
   another Python file are not covered.
 - Tests: `tests/test_folder_paths.py`, `tests/test_baseline_generated.py`, `tests/test_constant_edit_inputs.py`.
 
+## Live replay (on main, 2026-12-17): calls judged where the project's own tests make them
+
+Why: every other input is data (encoded, sent to a worker, rebuilt), so a function taking a form, a graph or a parser was
+untested although the project's tests build one. Results: `docs/validation/2026-12-17-live-replay-results.md`.
+- **`runner/lg_live.py`** (target side, stdlib; a pytest plugin, request file in env `LG_LIVE`): a trace function records each
+  call into the edited functions, found by file, name and first line (so nested and decorated ones too): a digest of what
+  went in, the outcome, what the call changed in its arguments, the changed lines run. Limits are counts (calls, containers
+  read per test and per function), never seconds, so every run stops at the same call. `lg_codec.INSIDE` lets it read
+  `__slots__` and in-memory files, which repr hides. Hypothesis gets a fixed seed; one variant of each parametrized test first.
+- **`runner/live.py`** (guard side, called at the end of `diff._run`): picks tests (coverage map, else files ranked by name and
+  mention), runs OLD-A, OLD-B and NEW at once under the OS sandbox, pairs calls by (test, digest, occurrence), drops what the old
+  code disagrees on, also when the new result is one the old code gave on that input in the same test. Edited functions only
+  (no routes, callers or decorator-only edits), when they are untested, passed, or differ only uselessly.
+- **Variations:** when nothing differs, the process forks at up to 5 recorded calls and the child repeats the call with one
+  argument or one attribute the function reads changed (values from the edit, from other calls, neighbours). Both-raise is
+  dropped. Planted bugs run there too. Sources: `live`, and `live-varied` (a guess: hedged in the wake text).
+- A returned function or iterator is no evidence (`Result.live_note` says so). `Result.live_*` go to notes, the ledger and
+  `tools/validate.py`. Config `behavioral_diff.live: {enabled, timeout_s, max_files, vary}`; it gets at least `FLOOR_S`=20 s even
+  when the other inputs used the check's time, so a slow project's check can pass 100 s.
+- **Strength:** fewer than `assurance.MIN_PLANTED`=4 planted bugs never give more than weak.
+- `lg_codec.canon` masks an object's own decimal id in its repr, writes modules, stack entries and code objects by name (an edit
+  moves line numbers), and does not read standard-library `__slots__`. `diff.name_hidden_differences` says where two results
+  with the same short text differ.
+- Fresh set (49 bugs, pre-registered, guard 8e64f14): 16 found with live replay, 9 without; 14 and 10 missed; 19 and 30
+  unchecked. Sets `mined` and `mined2` are spent: never tune on them.
+- Tools: `tools/live_noise.py` (edits that change nothing: each difference is a false alarm), `tools/mined_fresh.py`.
+- Limits: a function that outputs source text (tracebacks) reads as changed when a line is reworded; needs pytest in the
+  project's Python and tests that call the function; no fork on Windows and none while other
+  threads run (then no variations); tests that need the network or a service fail in the sandbox; big objects are read less
+  deep; plain tracing slows call-heavy tests 2 to 6 times; Linux bubblewrap runs in CI on fixtures only.
+- Tests: `tests/test_live.py`.
+
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 
 Spec: docs/research/2026-11-sprint7.md row 7.1.

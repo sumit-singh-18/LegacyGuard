@@ -11,6 +11,9 @@ import decimal
 import enum
 import importlib
 import io
+import sys
+import traceback
+import types
 import itertools
 import json
 import math
@@ -461,12 +464,17 @@ def decode(enc):
 # None, the default, leaves both to repr, as the other runs always did.
 INSIDE: dict = {"read": None}
 _SLOTS: dict = {}
+_STDLIB = getattr(sys, "stdlib_module_names", None) or frozenset({"pathlib", "collections", "fractions", "ipaddress", "uuid", "typing", "weakref"})
+# Where code is, not what it does: an edit moves every line below it, so their line numbers are left out.
+_PLACES = (traceback.FrameSummary, types.CodeType, types.FrameType, types.TracebackType)
 
 
 def slots_of(cls) -> list:
-    """[(name, descriptor)] of the __slots__ a class and its bases declare."""
+    """[(name, descriptor)] of the __slots__ a class and its bases declare. Not those of the standard library: they hold
+    caches filled on first use (a Path's parsed parts), and its reprs say what matters."""
     if cls not in _SLOTS:
-        _SLOTS[cls] = [(k, d) for c in cls.__mro__ if "__slots__" in vars(c) for k, d in vars(c).items()
+        _SLOTS[cls] = [(k, d) for c in cls.__mro__ if "__slots__" in vars(c) and
+                       c.__module__.split(".")[0] not in _STDLIB for k, d in vars(c).items()
                        if type(d).__name__ == "member_descriptor"]
     return _SLOTS[cls]
 
@@ -520,6 +528,12 @@ def canon(value, depth: int = 0, seen=None):
         return {"t": "obj", "cls": _class_ref(type(value)), "state": canon(state, depth + 1, seen)}
     if isinstance(value, type):
         return {"t": "class", "v": _class_ref(value)}
+    if isinstance(value, types.ModuleType):
+        # By name: its globals are the whole program, the guard's own state included, not this object's.
+        return {"t": "repr", "cls": "module", "v": f"<module {value.__name__!r}>"}
+    if isinstance(value, _PLACES):
+        name = getattr(value, "name", None) or getattr(value, "co_name", None) or ""
+        return {"t": "repr", "cls": _class_ref(type(value)), "v": f"<{type(value).__name__} {name}>"}
     if callable(value) and hasattr(value, "__qualname__"):
         return {"t": "callable", "v": f"{getattr(value, '__module__', '?')}:{value.__qualname__}"}
     state = (_insides(value) if INSIDE["read"] else None)

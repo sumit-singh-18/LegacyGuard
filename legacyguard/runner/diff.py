@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import concurrent.futures as cf
+import contextlib
 import json
 import os
 import re
@@ -466,6 +467,54 @@ def _keyed(enc) -> dict | None:
     else:
         return None
     return {lg_codec.display(k): v for k, v in pairs}
+
+
+def where_differs(a, b, path: str = "", depth: int = 0):
+    """(path, before, after) of the first place two canonical values differ, or None. For results whose short texts read
+    the same: two objects of one class, or values cut at the same length."""
+    if not (isinstance(a, dict) and isinstance(b, dict)) or depth > 40 or lg_codec.same(a, b):
+        return None
+    ta, va, vb = a.get("t"), a.get("v"), b.get("v")
+    if ta == b.get("t"):
+        if ta == "obj" and a.get("cls") == b.get("cls"):
+            return where_differs(a.get("state"), b.get("state"), path, depth + 1)
+        if ta in ("list", "tuple") and len(va) == len(vb):
+            for i, (x, y) in enumerate(zip(va, vb)):
+                if not lg_codec.same(x, y):
+                    return where_differs(x, y, f"{path}[{i}]", depth + 1)
+        if ta == "dict":
+            old, new = ({lg_codec.display(k): v for k, v in pairs} for pairs in (va, vb))
+            for k in [*old, *(k for k in new if k not in old)]:
+                at = f"{path}.{k[1:-1]}" if re.fullmatch(r"'[A-Za-z_]\w*'", k) else f"{path}[{k[:60]}]"
+                if k not in old or k not in new:
+                    side = [(lg_codec.display(x[k]) if k in x else "<absent>") for x in (old, new)]
+                    return at, *side
+                if not lg_codec.same(old[k], new[k]):
+                    return where_differs(old[k], new[k], at, depth + 1)
+    x, y = lg_codec.display(a), lg_codec.display(b)
+    at = next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), min(len(x), len(y)))
+    return path, _around(x, at), _around(y, at)
+
+
+def _around(text: str, at: int) -> str:
+    """The text, or the part around position `at` of a long one."""
+    return text if len(text) <= 120 else ("…" if at > 40 else "") + text[max(0, at - 40): at + 80] + ("…" if len(text) > at + 80 else "")
+
+
+def name_hidden_differences(r: Result) -> None:
+    """Say where a difference lies when its before and after texts read the same."""
+    for d in r.differences[:10]:
+        if d["before"] != d["after"]:
+            continue
+        x, y = d["before_raw"], d["after_raw"]
+        found = None
+        if x.get("k") == y.get("k") == "return":
+            found = where_differs(x.get("v"), y.get("v"), "result")
+        for name in sorted(set(x.get("s") or {}) & set(y.get("s") or {})):
+            found = found or where_differs(x["s"][name], y["s"][name], name)
+        if found:
+            d["before"] += f" (differs at {found[0]}: {found[1]})"
+            d["after"] += f" (differs at {found[0]}: {found[2]})"
 
 
 def _state_parts(name: str, mine: dict | None, theirs: dict | None) -> list[str]:
@@ -2100,6 +2149,9 @@ def _run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest
     except Exception:  # noqa: BLE001 - without live calls the other inputs' results stand
         if os.environ.get("LG_LIVE_DEBUG"):
             raise
+    for r in results.values():
+        with contextlib.suppress(Exception):
+            name_hidden_differences(r)
     try:
         set_verdicts(targets, runnable if specs else {}, results, a if specs else None, n if specs else None)
     except Exception:  # noqa: BLE001 - verdict names are extra; the status stands
