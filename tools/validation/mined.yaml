@@ -1,0 +1,318 @@
+# Mined set (docs/validation/2026-12-16-mined-preregistration.md): real fixes dated July 2026 or later, one project each or two.
+# Chosen before any LegacyGuard run on them; each bug was confirmed with the fix's own tests (they fail with the bug's files
+# put back and pass on the fix). Reported apart, never a gate number, and never used to tune the guard.
+# Generated from mined-proposal.json; "fail_to_pass" is the number of confirming tests.
+#
+#   .venv-dev/bin/python tools/validate.py tools/validation/mined.yaml --check-setup --workdir ~/lg-validation --out ~/lg-validation/out-mined-setup
+set: mined
+cases:
+  - name: marshmallow-5761bea
+    note: "#1 Fix Pluck handling of empty data_key (Pluck._field_data_key)"
+    repo: https://github.com/marshmallow-code/marshmallow
+    kind: bug
+    buggy: d08471b17880c62b789971ada638707a11d3f8d4
+    fixed: 5761beab3985d654d712f9326e08bfb2e2ec9c4c
+    files: [src/marshmallow/fields.py]
+    fail_to_pass: 2
+    source_roots: [src]
+    setup: &marshmallow
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+
+  - name: marshmallow-902f99c
+    note: "#2 Fix URL validator rejecting a fragment after an empty path (#3016) (URL.RegexMemoizer._regex_generator)"
+    repo: https://github.com/marshmallow-code/marshmallow
+    kind: bug
+    buggy: 3207be31474530f7c0685dfbd7b4faca5b35fbf5
+    fixed: 902f99c4151d1f0c4c3b8e8dfbafc7b6a76aeaa6
+    files: [src/marshmallow/validate.py]
+    fail_to_pass: 4
+    source_roots: [src]
+    setup: *marshmallow
+
+  - name: werkzeug-884437a
+    note: "#3 fix boolean logic for external url (MapAdapter.build)"
+    repo: https://github.com/pallets/werkzeug
+    kind: bug
+    buggy: 1b00618e787f40dfb21eba29caf8f8be7c8e1d93
+    fixed: 884437aef93e543ebaff3b9cdbe857ee47e7e00c
+    files: [src/werkzeug/routing/map.py]
+    fail_to_pass: 1
+    source_roots: [src]
+    setup: &werkzeug
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+      - '"$LG_VENV/bin/pip" install -q --only-binary=:all: markupsafe==3.0.4'
+
+  - name: click-7e2545f
+    note: "#4 Fix name clash after normalization such that name becomes unreachable (Command.parse_args)"
+    repo: https://github.com/pallets/click
+    kind: bug
+    buggy: 6ca1f700e9d8c79517b04f6b004d92f6271c9183
+    fixed: 7e2545f4d99bf0233020e6e1c04d2f4e2f46b259
+    files: [src/click/core.py]
+    fail_to_pass: 3
+    source_roots: [src]
+    setup: &click
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+
+  - name: click-c53d373
+    note: "#5 Fix `show_envvar` output for a sequence or an empty `envvar` (Option.get_error_hint, Option.get_help_extra)"
+    repo: https://github.com/pallets/click
+    kind: bug
+    buggy: bb695aaecdef95832d167fc1d508921745aa824e
+    fixed: c53d3732b98c764932e146c007146ad402acb229
+    files: [src/click/core.py]
+    fail_to_pass: 9
+    source_roots: [src]
+    setup: *click
+
+  - name: wtforms-467eb9a
+    note: "#6 fix: render lazy labels in shorthand dict choices (SelectFieldBase._is_shorthand_dict)"
+    repo: https://github.com/pallets-eco/wtforms
+    kind: bug
+    buggy: 0d84299adf5a2dd55ae7d06984f8d3173815f2e4
+    fixed: 467eb9ad6a94de5027d1553e0f91071305832446
+    files: [src/wtforms/fields/choices.py]
+    fail_to_pass: 1
+    source_roots: [src]
+    setup: &wtforms
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+      - '"$LG_VENV/bin/pip" install -q --only-binary=:all: markupsafe==3.0.4'
+
+  - name: wtforms-153f171
+    note: "#7 fix: keep the parent index when a nested FieldList appends entries after renumbering (FieldList.__init__, FieldList._add_entry)"
+    repo: https://github.com/pallets-eco/wtforms
+    kind: bug
+    buggy: 4969b4fa394e628c7315dd150a80d6bfc94a583b
+    fixed: 153f171f600a715f7a64a32138cbd9945e14915d
+    files: [src/wtforms/fields/list.py]
+    fail_to_pass: 4
+    source_roots: [src]
+    setup: *wtforms
+
+  - name: sqlparse-bb3c50a
+    note: "#8 fix: escape dollar signs in PHP output format (CVE-2026-112307) (OutputPHPFilter._process)"
+    repo: https://github.com/andialbrecht/sqlparse
+    kind: bug
+    buggy: 60cdc649726bf1bc4f1b336050560b336da715ec
+    fixed: bb3c50a52dc2f267c786f0d99c27b25519f9331f
+    files: [sqlparse/filters/output.py]
+    fail_to_pass: 9
+    setup: &sqlparse
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+
+  - name: sqlparse-f66d12c
+    note: "#9 Fix get_real_name for names with more than two dotted parts (#332) (NameAliasMixin.get_real_name)"
+    repo: https://github.com/andialbrecht/sqlparse
+    kind: bug
+    buggy: df8e28495a87954a9d52de70c33ef7225c53b28f
+    fixed: f66d12c245412f28c58f045b646eb53c0e691b8b
+    files: [sqlparse/sql.py]
+    fail_to_pass: 1
+    setup: *sqlparse
+
+  - name: packaging-cf2cdf0
+    note: "#10 fix: free-threaded wheel tags when a generic ABI comes first (#1555) (_is_threaded_cpython)"
+    repo: https://github.com/pypa/packaging
+    kind: bug
+    buggy: f91ea7931fa551eb498ca2cdf5644dbbf20bcbc6
+    fixed: cf2cdf099375f7e208168cd2d8880699aeef0583
+    files: [src/packaging/tags.py]
+    fail_to_pass: 2
+    source_roots: [src]
+    setup: &packaging
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+
+  - name: packaging-5a7d338
+    note: "#11 fix(requirements): parse === followed by a spaced specifier (#1531) (_try_parse_specifier_set)"
+    repo: https://github.com/pypa/packaging
+    kind: bug
+    buggy: a00861f4cb12f5705a95e277862cdcd7387abfde
+    fixed: 5a7d3386d2777180a381eb947f21293124ce8df5
+    files: [src/packaging/_parser.py]
+    fail_to_pass: 4
+    source_roots: [src]
+    setup: *packaging
+
+  - name: tomlkit-cb9cb4c
+    note: "#12 fix: write the underlying characters of str subclasses in dumps() (#726) (escape_string)"
+    repo: https://github.com/python-poetry/tomlkit
+    kind: bug
+    buggy: ce90030aad6f76495469a308547111dd3e5c770e
+    fixed: cb9cb4c4a434463891592479e1c01cabe5d68e06
+    files: [tomlkit/_utils.py]
+    fail_to_pass: 3
+    setup: &tomlkit
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+
+  - name: tomlkit-ce90030
+    note: "#13 fix: decode bytes strictly as UTF-8 when parsing (#721) (Parser.__init__)"
+    repo: https://github.com/python-poetry/tomlkit
+    kind: bug
+    buggy: 0bfd751461c52701425905bda7ad28d5a806dd7f
+    fixed: ce90030aad6f76495469a308547111dd3e5c770e
+    files: [tomlkit/parser.py]
+    fail_to_pass: 1
+    setup: *tomlkit
+
+  - name: babel-fcead2c
+    note: "#14 Fix compact decimal plural selection after rounding (#1430) (_get_compact_format)"
+    repo: https://github.com/python-babel/babel
+    kind: bug
+    buggy: b15eb7bd3af46d93d568d41cd46812eb7338c856
+    fixed: fcead2cc43a5a07027259abedc469cdd94c651e8
+    files: [babel/numbers.py]
+    fail_to_pass: 11
+    setup: &babel
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+
+  - name: icalendar-a8aaee0
+    note: "#16 fix(prop): reject a zero-length period (#2103) (vPeriod.__init__, vPeriod.from_xcal)"
+    repo: https://github.com/collective/icalendar
+    kind: bug
+    buggy: 629df40312cb31349f5ea7ce046de02c8b9c2449
+    fixed: a8aaee0fbe7f13b076839212aefa5d601da1515d
+    files: [src/icalendar/prop/dt/period.py]
+    fail_to_pass: 10
+    source_roots: [src]
+    setup: &icalendar
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+      - '"$LG_VENV/bin/pip" install -q --only-binary=:all: python-dateutil==4.0.0 tzdata==2026.6 typing-extensions==4.16.0 pytz==2026.6'
+
+  - name: icalendar-2eb6c1d
+    note: "#17 remove invalid XML characters from vCalAddress xCal output (#1969) (_to_valid_xml_string, vCalAddress.to_xcal)"
+    repo: https://github.com/collective/icalendar
+    kind: bug
+    buggy: ddc477c42522be997590e542d8e02eca730da03c
+    fixed: 2eb6c1d9afeec9ba53338cda730f0ac00fe18e99
+    files: [src/icalendar/parser/xcal/string.py, src/icalendar/prop/cal_address.py]
+    fail_to_pass: 82
+    source_roots: [src]
+    setup: *icalendar
+
+  - name: networkx-2fbfa14
+    note: "#18 FIX: Validate chordality in chordal_graph_cliques (#9037) (chordal_graph_cliques)"
+    repo: https://github.com/networkx/networkx
+    kind: bug
+    buggy: 7bae4cac876598a7f4a2b624f7948fea12ee785e
+    fixed: 2fbfa1447c2780e80d357df01e5c940186356a05
+    files: [networkx/algorithms/chordal.py]
+    fail_to_pass: 1
+    setup: &networkx
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+      - '"$LG_VENV/bin/pip" install -q --no-deps -e .'  # package metadata is read at import
+
+  - name: networkx-6855cd5
+    note: "#19 Fix: weisfeiler_lehman_graph_hash drops directed edge-label prefixes causing hash collisions (#8946) (_neighborhood_aggregate_directed, weisfeiler_lehman_graph_hash, weisfeiler_lehman_subgraph_hashes)"
+    repo: https://github.com/networkx/networkx
+    kind: bug
+    buggy: 5f9d15fb7e40d00f75908760725fb0c7dc1f50d4
+    fixed: 6855cd586982cc2e4710b8eb87251ccf56674bf1
+    files: [networkx/algorithms/graph_hashing.py]
+    fail_to_pass: 4
+    setup: *networkx
+
+  - name: cattrs-5bf7c97
+    note: "#20 Escape the index note when structuring heterogeneous tuples (make_hetero_tuple_structure_fn)"
+    repo: https://github.com/python-attrs/cattrs
+    kind: bug
+    buggy: bc34a466a878d3259d01d0169b3fb95420d7d50d
+    fixed: 5bf7c972939248b8e48c9f750fbfd982e5c5b1f9
+    files: [src/cattrs/gen/__init__.py]
+    fail_to_pass: 1
+    source_roots: [src]
+    setup: &cattrs
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+      - '"$LG_VENV/bin/pip" install -q --only-binary=:all: attrs==26.1.0 typing-extensions==4.16.0'
+
+  - name: cattrs-f2e42f3
+    note: "#21 Improve TypedDict key quoting (make_dict_unstructure_fn, make_dict_structure_fn)"
+    repo: https://github.com/python-attrs/cattrs
+    kind: bug
+    buggy: 82b02c07ca535a1ba656b935767d819eac9d383b
+    fixed: f2e42f3c69dabd48dd1a5b8fb1aad9c1d39c339a
+    files: [src/cattrs/gen/typeddicts.py]
+    fail_to_pass: 2
+    source_roots: [src]
+    setup: *cattrs
+
+  - name: humanize-318888d
+    note: "#22 Fix `OverflowError` in `naturaltime`/`precisedelta` for far-future dates (#479) (_abs_timedelta)"
+    repo: https://github.com/python-humanize/humanize
+    kind: bug
+    buggy: d16e6352c9785c5ab86de0133222bd22e89b0db2
+    fixed: 318888db38ac12e5aaf3144546a11b8ebe60555d
+    files: [src/humanize/time.py]
+    fail_to_pass: 3
+    source_roots: [src]
+    setup: &humanize
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+
+  - name: humanize-392aef7
+    note: "#23 Fix `naturaldelta` truncating years instead of rounding (#295) (naturaldelta)"
+    repo: https://github.com/python-humanize/humanize
+    kind: bug
+    buggy: ca892b368a535a79cc5e2181d052245b94fd6652
+    fixed: 392aef707c0e74341ab4a51420984e9ea6b566c5
+    files: [src/humanize/time.py]
+    fail_to_pass: 2
+    source_roots: [src]
+    setup: *humanize
+
+  - name: markdown-6c359af
+    note: "#24 Fix boolean fenced code attributes without codehilite (FencedBlockPreprocessor.run)"
+    repo: https://github.com/Python-Markdown/markdown
+    kind: bug
+    buggy: b818f419a14b871efc93f18249790456375646c6
+    fixed: 6c359afebabad18c6c4cc54b92f3c9787f2b19cc
+    files: [markdown/extensions/fenced_code.py]
+    fail_to_pass: 7
+    setup: &markdown
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+      - '"$LG_VENV/bin/pip" install -q --only-binary=:all: pyyaml==6.0.5'
+      - '"$LG_VENV/bin/pip" install -q --no-deps -e .'  # package metadata is read at import
+
+  - name: markdown-2c96e36
+    note: "#25 Fix toc crash on a heading with a valueless data-toc-label (TocTreeprocessor.run)"
+    repo: https://github.com/Python-Markdown/markdown
+    kind: bug
+    buggy: 4177c1b8f38541b40111f0258919e000d1a76a50
+    fixed: 2c96e36ba4750cf18583d62e2fcecff49e077419
+    files: [markdown/extensions/toc.py]
+    fail_to_pass: 2
+    setup: *markdown
+
+  - name: isort-940b5ae
+    note: "#26 Respect comment_prefix for section headings and footers (sorted_imports, Config.section_comments, Config.section_comments_end)"
+    repo: https://github.com/PyCQA/isort
+    kind: bug
+    buggy: b5dd9dd96cec80b294b4207a58285f6daa963bb6
+    fixed: 940b5ae134f031691c0e1b830439a27d4fde614d
+    files: [isort/output.py, isort/settings.py]
+    fail_to_pass: 12
+    setup: &isort
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+      - '"$LG_VENV/bin/pip" install -q --only-binary=:all: mypy-extensions==1.2.0 colorama==0.4.6'
+      - '"$LG_VENV/bin/pip" install -q --no-deps -e .'  # package metadata is read at import
+
+  - name: isort-8f7d326
+    note: "#27 Fix isort skipping a line whose semicolon is followed by a comment (skip_line, file_contents)"
+    repo: https://github.com/PyCQA/isort
+    kind: bug
+    buggy: 5283a334a7eabbd26a6b7ad502cae9e8311c6ce4
+    fixed: 8f7d3268b17be7817938fe7f60df4bf43459edb2
+    files: [isort/_parse_utils.py, isort/parse.py]
+    fail_to_pass: 1
+    setup: *isort
+
+  - name: apispec-e916ed4
+    note: "#28 Fix field2choices to intersect OneOf and Equal choices (fixes #198) (FieldConverterMixin.field2choices)"
+    repo: https://github.com/marshmallow-code/apispec
+    kind: bug
+    buggy: bfac55c9bfbc4edbdde505d29d8c20c62133fc10
+    fixed: e916ed4179c9376ab10f7b3d5d69cd2eba511c0b
+    files: [src/apispec/ext/marshmallow/field_converter.py]
+    fail_to_pass: 6
+    source_roots: [src]
+    setup: &apispec
+      - /opt/homebrew/bin/python3.12 -m venv "$LG_VENV"
+      - '"$LG_VENV/bin/pip" install -q --only-binary=:all: packaging==26.4 marshmallow==4.4.0 pyyaml==6.0.5'
