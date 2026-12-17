@@ -1128,6 +1128,18 @@ untested although the project's tests build one. Results: `docs/validation/2026-
   threads run (then no variations); tests that need the network or a service fail in the sandbox; big objects are read less
   deep; plain tracing slows call-heavy tests 2 to 6 times; Linux bubblewrap runs in CI on fixtures only.
 - Tests: `tests/test_live.py`.
+- **Deeper variations (2026-12-17, from reading mined2's misses; results `docs/validation/2026-12-17-deeper-variations-results.md`):**
+  an error the old code raises itself (innermost frame in project code at a `raise`, not an assert; `lg_worker.deliberate`) whose
+  type changes counts even on guessed inputs (`diff.rejection_changed`); a pass whose inputs notice none of at least
+  `diff.BLIND_PLANTED`=3 planted bugs is untested (`drop_blind_passes`, `BLIND_REASON`); variation reaches properties, str/int
+  subclasses, nested values (depth 3) and attributes read by name; regexes in the edit (`edit_info["patterns"]`, at most 3) rewrite the
+  matched part of live text (`inputs.swapped`, time-limited, 16 characters off the main thread); the own conditions of changed statements
+  give boundary values; `value + 1000` neighbours; up to `SPARE_BASES`=7 spare calls replace slow ones; pytest is retried `-n 0`, then
+  `-p no:xdist -o addopts=` on exit 3/4. Regex child floor `REGEX_CHILD_MIN_S` 8 s (a CI flake at 3 s). Mined set 3 (46 bugs, fresh,
+  pre-registered): 24 found (previous guard 23), 14 missed, 8 unchecked; false alarms 2 of 139.
+- **Same times in both trees:** `baseline.match_times` gives baseline files with the working tree's bytes its atime/mtime (session
+  baseline and `ci.run`; at most 20,000 files / 200 MB read; fails open). Limit: values computed from a tree's path (Flask's ETag holds a
+  checksum of the absolute path) still differ between trees.
 
 ## Sprint 7.1 (on main, 2026-11-22), impact on the resolved call graph
 

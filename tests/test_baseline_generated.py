@@ -47,3 +47,35 @@ def test_ci_baseline_has_them_and_the_limits_hold(tmp_path, make_cfg, monkeypatc
     monkeypatch.setattr(baseline, "GENERATED_MAX_FILES", 1)
     base = ci._baseline_at(cfg, "HEAD")
     assert not (base / "src/pkg/_version.py").exists() and (base / "src/pkg/m.py").exists()
+
+
+
+def test_unchanged_files_keep_the_working_trees_times(tmp_path, make_cfg):
+    """A checkout stamps every file with the time of the checkout; an unchanged file must read the same in both trees,
+    a file whose bytes differ keeps its own."""
+    import os
+    root = write_tree(tmp_path / "proj", {"pkg/__init__.py": "", "pkg/page.txt": "hi", "pkg/other.txt": "a"})
+    _git(root, "init", "-q")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "one")
+    cfg = make_cfg(root, behavioral_diff={"mutants": 0})
+    base = baseline.baseline_dir(cfg)
+    _git(root, "worktree", "add", "--detach", "-q", str(base), "HEAD")
+    (base / "pkg/other.txt").write_text("z")
+    for rel in ("pkg/page.txt", "pkg/other.txt"):
+        os.utime(root / rel, (1_000_000_000, 1_000_000_000))
+    assert baseline.match_times(cfg, base) >= 1
+    assert int(os.path.getmtime(base / "pkg/page.txt")) == 1_000_000_000
+    assert int(os.path.getmtime(base / "pkg/other.txt")) != 1_000_000_000
+    baseline.create(cfg)
+    assert int(os.path.getmtime(base / "pkg/page.txt")) == 1_000_000_000
+
+def test_ci_baseline_matches_times_too(tmp_path, make_cfg):
+    import os
+    root = write_tree(tmp_path / "proj", {"pkg/__init__.py": "", "pkg/page.txt": "hi"})
+    _git(root, "init", "-q")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "one")
+    os.utime(root / "pkg/page.txt", (1_000_000_000, 1_000_000_000))
+    base = ci._baseline_at(make_cfg(root), "HEAD")
+    assert int(os.path.getmtime(base / "pkg/page.txt")) == 1_000_000_000

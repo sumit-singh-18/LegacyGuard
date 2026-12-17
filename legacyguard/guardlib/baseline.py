@@ -127,6 +127,43 @@ def copy_generated(cfg, target: Path) -> int:
         return 0
 
 
+# A checkout writes every file with the time of the checkout, so an unchanged file had another mtime in the baseline
+# than in the working tree, and code that reports it (an HTTP Last-Modified header, a cache key) read as changed
+# (2026-12-17, found by the false-alarm check). Files with the same bytes get the working tree's times.
+TIMES_MAX_FILES = 20_000
+TIMES_MAX_BYTES = 200 * 1024 * 1024
+
+
+def match_times(cfg, target: Path) -> int:
+    """Give every tracked baseline file whose bytes equal the working tree's the working tree's atime and mtime; returns
+    how many. Stops (keeping what was done) past TIMES_MAX_FILES files or TIMES_MAX_BYTES read; fails open."""
+    done, read = 0, 0
+    try:
+        res = _git(str(target), "ls-files", "-z", check=False)
+        for rel in res.stdout.split("\0")[:TIMES_MAX_FILES]:
+            if not rel:
+                continue
+            src, dst = Path(cfg.root) / rel, target / rel
+            try:
+                if src.is_symlink() or dst.is_symlink() or not src.is_file() or not dst.is_file():
+                    continue
+                s, d = src.stat(), dst.stat()
+                if s.st_size != d.st_size or s.st_mtime_ns == d.st_mtime_ns:
+                    continue
+                read += 2 * s.st_size
+                if read > TIMES_MAX_BYTES:
+                    break
+                if src.read_bytes() != dst.read_bytes():
+                    continue
+                os.utime(dst, ns=(s.st_atime_ns, s.st_mtime_ns))
+                done += 1
+            except OSError:
+                continue
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        pass
+    return done
+
+
 def create(cfg) -> dict:
     """Recreate the baseline. Returns {commit, dirty_files}. Raises BaselineError for a non-git repo or no commits."""
     root = cfg.root
@@ -151,6 +188,7 @@ def create(cfg) -> dict:
             shutil.copy2(src, dst)
         dirty.append(rel)
     copy_generated(cfg, target)
+    match_times(cfg, target)
     return {"commit": head.stdout.strip(), "dirty_files": sorted(set(dirty))}
 
 
