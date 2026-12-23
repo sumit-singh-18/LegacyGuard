@@ -1,11 +1,15 @@
 """Replay a TypeScript project's own commits through the guard (M5 validation): the parent commit is the baseline and
 the commit is the edit. Reads a local clone only; every tree is a `git archive` copy in a temp folder.
 
-    python tools/ts_replay.py <clone> --src 'src/*.ts' --out results.json [--limit N] [--commits a,b]
+    python tools/ts_replay.py <clone> --src 'src/*.ts' --out results.json [--limit N] [--commits a,b] [--own-tests] [--jobs N]
+
+The clone's node_modules is linked into every tree, as in a session. --own-tests also runs the project's own tests as a
+session would see them: the parent's tests on the parent's code and on the commit's source, never the commit's tests.
 """
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import copy
 import io
 import json
@@ -21,7 +25,7 @@ PLUGIN = Path(__file__).resolve().parents[1] / "legacyguard"
 sys.path.insert(0, str(PLUGIN))
 
 from guardlib import config as cfgmod, engine  # noqa: E402
-from runner import node_diff  # noqa: E402
+from runner import affected_tests, node_diff, node_tests  # noqa: E402
 
 
 def git(repo: str, *args: str) -> bytes:
@@ -34,20 +38,55 @@ def export(repo: str, commit: str, to: Path) -> None:
         tar.extractall(to, filter="data") if sys.version_info >= (3, 12) else tar.extractall(to)
 
 
-def replay(repo: str, commit: str, src: str) -> dict:
+def is_test(path: str) -> bool:
+    return any(path.endswith(f".{kind}.{ext}") for kind in ("spec", "test") for ext in ("ts", "tsx", "js", "mjs", "cjs"))
+
+
+def project(repo: str, commit: str, root: Path) -> cfgmod.Config:
+    """The commit as a project with its parent as the session baseline."""
+    export(repo, commit, root)
+    mods = Path(repo).resolve() / "node_modules"
+    if mods.is_dir() and not (root / "node_modules").exists():
+        (root / "node_modules").symlink_to(mods)
+    return cfgmod.Config(root=str(root), raw=copy.deepcopy(cfgmod.DEFAULTS))
+
+
+def own_tests(repo: str, commit: str, src: str, files: list, names: dict, root: Path) -> dict:
+    """The parent's tests on the parent's code against the same tests on the commit's source."""
+    cfg = project(repo, f"{commit}~1", root)
+    base = Path(cfg.state_dir) / "baseline"
+    export(repo, f"{commit}~1", base)
+    for line in git(repo, "diff", "--name-status", "--no-renames", f"{commit}~1", commit, "--", src).decode().splitlines():
+        kind, path = line.split("\t", 1)
+        if is_test(path):
+            continue
+        if kind == "D":
+            (root / path).unlink()
+        else:
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_bytes(git(repo, "show", f"{commit}:{path}"))
+    picked = list(dict.fromkeys(t for f in files for t in node_tests.select(str(root), f, names.get(f, ()))))
+    began = time.monotonic()
+    failed, _, new = node_tests.compare(cfg, str(base), str(root), picked, {}, float(affected_tests.settings(cfg)["timeout_s"])) \
+        if picked else ([], {}, {})
+    return {"picked": picked, "ran": len(new), "failed": [r["nodeid"] for r in failed],
+            "message": failed[0]["message"][:300] if failed else "", "seconds": round(time.monotonic() - began, 2)}
+
+
+def replay(repo: str, commit: str, src: str, tests: bool = False) -> dict:
     subject = git(repo, "log", "-1", "--format=%s", commit).decode().strip()
-    files = [f for f in git(repo, "diff", "--name-only", "--diff-filter=M", f"{commit}~1", commit, "--", src).decode().split("\n") if f]
+    files = [f for f in git(repo, "diff", "--name-only", "--diff-filter=M", f"{commit}~1", commit, "--", src).decode().split("\n") if f and not is_test(f)]
     row = {"commit": commit, "subject": subject, "files": files, "results": []}
     with tempfile.TemporaryDirectory(prefix="lg-replay-") as tmp:
         root = Path(tmp) / "p"
-        export(repo, commit, root)
-        raw = copy.deepcopy(cfgmod.DEFAULTS)
-        cfg = cfgmod.Config(root=str(root), raw=raw)
+        cfg = project(repo, commit, root)
+        names: dict = {}
         base = Path(cfg.state_dir) / "baseline"
         export(repo, f"{commit}~1", base)
         for f in files:
             began = time.monotonic()
             targets = engine.targets_for(cfg, f, {"findings": []})
+            names[f] = [t.qualname for t in targets if not t.via]
             results = node_diff.run_targets(cfg, str(base), str(root), targets)
             spent = round(time.monotonic() - began, 2)
             for t, r in zip(targets, results):
@@ -57,6 +96,9 @@ def replay(repo: str, commit: str, src: str) -> dict:
                     "inputs": r.inputs_tried, "compared": r.inputs_compared, "differences": len(r.differences),
                     "reached": [r.statements_reached, r.statements_total], "mutants": [r.mutants_killed, r.mutants_total],
                     "call": first.get("call"), "before": first.get("before"), "after": first.get("after"), "file_s": spent})
+        if tests:
+            tested = [f for f in files if names.get(f)]  # as in a session: no changed function, no test run
+            row["own_tests"] = own_tests(repo, commit, src, tested, names, Path(tmp) / "q") if tested else None
     return row
 
 
@@ -67,16 +109,23 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--commits", default="")
+    ap.add_argument("--own-tests", action="store_true")
+    ap.add_argument("--jobs", type=int, default=1)
     a = ap.parse_args()
     commits = a.commits.split(",") if a.commits else \
         git(a.repo, "log", "--no-merges", "--diff-filter=M", "--format=%h", "--", a.src).decode().split()
-    rows = []
-    for c in commits[: a.limit or None]:
+
+    def one(c: str) -> dict:
         try:
-            rows.append(replay(a.repo, c, a.src))
+            return replay(a.repo, c, a.src, a.own_tests)
         except Exception as exc:  # noqa: BLE001 - a commit that cannot be replayed is listed, not hidden
-            rows.append({"commit": c, "error": f"{type(exc).__name__}: {exc}", "results": []})
-        Path(a.out).write_text(json.dumps(rows, indent=1))
+            return {"commit": c, "error": f"{type(exc).__name__}: {exc}", "results": []}
+
+    rows = []
+    with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
+        for row in pool.map(one, commits[: a.limit or None]):
+            rows.append(row)
+            Path(a.out).write_text(json.dumps(rows, indent=1))
     own = Counter(r["status"] for x in rows for r in x["results"] if not r["via"])
     callers = Counter(r["status"] for x in rows for r in x["results"] if r["via"])
     print(f"{len(rows)} commits, {sum(1 for x in rows if x['results'])} with a checked function, "
