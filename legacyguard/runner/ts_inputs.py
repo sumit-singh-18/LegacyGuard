@@ -611,7 +611,7 @@ def _split(a: str, sep: str) -> list[str]:
             quote = ch
         elif ch in "<([{":
             depth += 1
-        elif ch in ">)]}":
+        elif ch in ">)]}" and not (ch == ">" and cur.endswith("=")):  # "=>" closes nothing
             depth -= 1
         elif ch == sep and depth == 0:
             out.append(cur.strip())
@@ -637,21 +637,45 @@ def _fields(name: str, depth: int = 0) -> list | None:
     return list(out.values())
 
 
+def _is_function(ann: str) -> bool:
+    """A function type: an arrow outside brackets, or a constructor type."""
+    return len(_split(ann.replace("=>", "\0"), "\0")) > 1 or bool(re.match(r"(abstract\s+)?new\s*\(", ann))
+
+
+def _callbacks(ann: str, consts: list, depth: int) -> list:
+    """Stand-ins for a function parameter: one that gives back its argument, and some that always return a value of its type."""
+    if re.match(r"(abstract\s+)?new\s*\(", ann):
+        return []
+    result = ann.replace("=>", "\0", 1).split("\0", 1)[1].strip() if ann.startswith("(") else ""
+    result = "boolean" if re.match(r"(asserts\s+)?\w+\s+is\s", result) else result
+    values = _pool(result, None, consts, depth + 1)[:4] if result and not result.startswith("Promise<") else []
+    takes = not re.match(r"\(\s*\)", ann)
+    return [*([{"t": "js_fn"}] if takes else []), *({"t": "js_fn", "v": v} for v in values or [NONE])]
+
+
+def _anything(consts: list, strs: list) -> list:
+    """Values for a parameter that takes any value (`unknown`, `any`, a type parameter): one of every kind first."""
+    texts = [s for s in [*EDIT_STRINGS, *TEST_STRINGS, *(c for c in consts if isinstance(c, str))] if s][:12]
+    nums = [c for c in consts if isinstance(c, (int, float)) and not isinstance(c, bool)][:6]
+    return ["a", 1, True, None, NONE, [], {}, "", 0, False, -1, 2.5, "1", ["a", "b"], [1, 2], {"a": 1}, {"a": None}, {"t": "js_date", "v": DATES[0]},
+            {"t": "float", "v": "nan"}, *texts, *nums, *strs[:6]]
+
+
 def _pool(ann: str | None, default: str | None, consts: list, depth: int = 0) -> list:
     nums = list(dict.fromkeys([c for c in consts if isinstance(c, (int, float)) and not isinstance(c, bool)]
                               + [c + d for c in consts if isinstance(c, int) and not isinstance(c, bool) for d in (-1, 1)]
                               + NUMBERS))
     strs = list(dict.fromkeys([c for c in consts if isinstance(c, str)] + STRINGS + EDIT_STRINGS + TEST_STRINGS))
     a = (ann or "").strip()
-    if depth > 6 or ("=>" in a and not a.startswith("{")):
-        return []  # a function (or a type that names itself)
+    if depth > 6:
+        return []  # a type that names itself
     union = _split(a, "|")
+    if any(_is_function(part) for part in union):  # what follows the arrow is its result, a union too
+        return _callbacks(a, consts, depth)
     if len(union) > 1:
         return [v for part in union for v in _pool(part, None, consts, depth + 1)[:max(8, 60 // len(union))]]
-    while a.startswith("(") and a.endswith(")"):
-        a = a[1:-1].strip()
-        if len(_split(a, "|")) > 1:
-            return _pool(a, None, consts, depth)
+    if a.startswith("(") and a.endswith(")"):
+        return _pool(a[1:-1].strip(), default, consts, depth)  # what was in brackets may be a union or a function
     a = re.sub(r"^readonly\s+", "", a)
     generic = re.fullmatch(r"(Map|ReadonlyMap|Set|ReadonlySet|Readonly|Partial|Required)<(.*)>", a, re.S)
     if generic:
@@ -697,6 +721,8 @@ def _pool(ann: str | None, default: str | None, consts: list, depth: int = 0) ->
         return [json.loads(a)]
     if a == "number":
         return nums
+    if a in ("unknown", "any") or (re.fullmatch(r"[A-Z]|T[A-Z]\w*", a) and a not in TYPES and a not in CLASSES):
+        return _anything(consts, strs)
     if a == "bigint":
         return [{"t": "bigint", "v": str(c)} for c in nums if isinstance(c, int)]
     if a == "string":
@@ -850,12 +876,18 @@ def edit_values(name: str, lines: list[str]) -> list:
     """Values the edited lines test a parameter against: `typeof x === "boolean"`, `x !== 0`, `Array.isArray(x)`."""
     text, n = "\n".join(lines), re.escape(name)
     samples = {"boolean": [True, False], "number": [0, 1, 2.5], "string": ["", "a"], "undefined": [NONE], "object": [None, {"a": 1}],
-               "bigint": [{"t": "bigint", "v": "1"}]}
+               "bigint": [{"t": "bigint", "v": "1"}], "symbol": [{"t": "symbol", "v": "s"}],
+               "function": [{"t": "js_fn"}, {"t": "js_fn", "v": 1}]}
     out = [v for k in re.findall(rf"typeof\s+{n}\s*[!=]==?\s*[\"'](\w+)[\"']", text) for v in samples.get(k, [])]
+    if out:  # the other side of the test: a value of another kind
+        out += ["a", 1]
     for raw in re.findall(rf"(?<![\w$.]){n}\s*(?:[!=]==?|[<>]=?)\s*(-?\d+(?:\.\d+)?|null|undefined|true|false)(?![\w.])", text):
-        out.append(NONE if raw == "undefined" else json.loads(raw))
+        try:
+            out.append(NONE if raw == "undefined" else json.loads(raw))
+        except ValueError:
+            pass  # a leading zero
     if re.search(rf"isArray\({n}\)", text):
-        out += [[], ["a"], ["a", "b"]]
+        out += [[], ["a"], ["a", "b"], "a", {"a": 1}, NONE]
     return [json.loads(x) for x in dict.fromkeys(json.dumps(v) for v in out)]
 
 
@@ -866,8 +898,8 @@ def constants(source_lines: list[str]) -> list:
             if m.group(1) is not None or m.group(2) is not None:
                 out.append(m.group(1) if m.group(1) is not None else m.group(2))
             else:
-                v = json.loads(m.group(0))
-                out.append(v)
+                n = m.group(0)  # "02" (in a regex, say) is a number here but not JSON
+                out.append(float(n) if "." in n else int(n))
     return list(dict.fromkeys(out))
 
 

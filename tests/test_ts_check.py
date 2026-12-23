@@ -1,13 +1,14 @@
 """M5: a TS/JS edit end to end through the PostToolUse hook (engine.targets_for -> diff.run -> node_diff)."""
 from __future__ import annotations
 
+import json
 import sys
 
 import pytest
 
 from conftest import PLUGIN, write_tree
 from guardlib import engine, ledger
-from runner import diff, node_diff
+from runner import diff, node_diff, ts_inputs
 
 pytestmark = pytest.mark.skipif(node_diff.typescript_support() not in ("strip", "transform"),
                                 reason="node with TypeScript type stripping not installed")
@@ -352,3 +353,21 @@ def test_removed_note_rules(tmp_path):
     assert "`A`" in note and "A.m" not in note and "`f` (the name is still there" in note and "`g`" not in note
     assert ts_inputs.removed_note(root, "a.ts", before, before + "export function h() { return 3; }\n") is None
     assert ts_inputs.removed_note(root, "a.ts", before, "export function g( {") is None
+
+
+def test_values_for_open_and_function_types():
+    ts_inputs.TYPES.clear()
+    ts_inputs.CLASSES.clear()
+    def pool(ann, consts=()):
+        return ts_inputs._pool(ann, None, list(consts))
+    for ann in ("unknown", "any", "T", "TValue"):
+        assert {json.dumps(v) for v in ("a", 1, True, None, [], {})} <= {json.dumps(v) for v in pool(ann)}, ann
+    assert pool("readonly unknown[]") and pool("Tree") == []  # a type nobody declared is no type parameter
+    assert pool("() => void") == [{"t": "js_fn", "v": ts_inputs.NONE}]
+    assert pool("(a: string) => string | undefined")[:2] == [{"t": "js_fn"}, {"t": "js_fn", "v": ""}]
+    assert pool("(x: unknown) => x is string")[1:] == [{"t": "js_fn", "v": True}, {"t": "js_fn", "v": False}]
+    assert pool("new (a: string) => Foo") == []
+    kinds = {v["t"] for v in pool("Date | (() => Date)")}
+    assert kinds == {"js_date", "js_fn"}
+    assert ts_inputs._split("Map<string, () => void> | null", "|") == ["Map<string, () => void>", "null"]
+    assert ts_inputs.constants(["const re = /02/; x = 007 + 1.5;"]) and ts_inputs.edit_values("x", ["if (x === 02) return"]) == []

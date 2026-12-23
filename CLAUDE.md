@@ -1087,9 +1087,26 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   (`engine.open_regressions`) run after every later edit of it, also with no target left, so undoing clears them; the same
   failure on the same target code is said once (`code` on the finding). `config.spell_words`: bare `off`/`on` for
   `os_sandbox`, `cwd_mode`, `harness.request`. Tests: `tests/test_reopened_findings.py`, `tests/test_config_words.py`.
+- **Live replay for TS/JS (2026-12-23, `runner/js_live.py` + `runners/node/live-recorder.js`; results
+  `docs/validation/2026-12-23-ts-live-replay.md`):** runs last in `node_diff.run_targets`, for edited functions that are untested or
+  verified. Each of OLD-A, OLD-B, NEW gets its own copy in which the edited file is rewritten (tree-sitter): the body of the edited
+  function and of the functions nested in it is wrapped, a probe marks each changed line, the recorder is appended. The project's test
+  files (`node_tests.select`, at most 4) run there; calls pair by test file, test name, digest of arguments and `this`, occurrence.
+  - A nested function counts by its own outcome only when called after the edited one ended (a returned validator, a stored callback).
+    A returned function is no evidence, here and in the ordinary check (`node_diff.OPAQUE_REASON`; it used to pass as verified).
+  - An edit that makes a returned function read a parameter that was undefined in every recorded call is untested, naming it.
+  - Plain-data calls are made again with one value changed (source `live-varied`, plain functions only); no planted bugs, so a pass
+    from live calls alone is weak. NEW running out of time where OLD ended gives no pass.
+  - Limits: the object a method is called on is part of the digest, so an edit that also changes how it is built unpairs its calls;
+    generators, derived constructors and a `var` named like a parameter are not recorded; type checks are off in the recorded copy
+    only; needs `process.getBuiltinModule` (Node 22.3). Config `behavioral_diff.live` as for Python (`enabled`, `timeout_s`).
+- **Inputs and loading (2026-12-23):** `unknown`, `any` and type parameters get one value of every kind, function types get stand-in
+  callbacks (`{"t": "js_fn"}`), `symbol` a symbol. The loader finds package files imported without their ending; a file only a
+  compiler or bundler can load is untested, not BROKEN.
+- `tools/ts_replay.py --jobs` uses processes: `ts_inputs` keeps the current target in module variables, so threads mixed them up.
 - Tests: `tests/test_js_tests.py` (real tools when `LEGACYGUARD_TEST_JS` names a folder with vitest and jest; CI installs them),
-  `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (9), `tests/test_node_diff.py` (14),
-  `tests/test_ts_adapter.py` (15), `tests/test_ts_check.py` (14), `tests/test_ts_project.py` (7); Node tests skip without Node's type stripping. CI sets
+  `tests/test_js_live.py` (16), `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (9), `tests/test_node_diff.py` (21),
+  `tests/test_ts_adapter.py` (15), `tests/test_ts_check.py` (15), `tests/test_ts_project.py` (7); Node tests skip without Node's type stripping. CI sets
   up Node 24.
 
 ## Mined set and its fixes (on main, 2026-12-16)

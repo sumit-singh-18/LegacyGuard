@@ -1,18 +1,17 @@
-# Handoff (2026-12-23, after M5 Tier 1)
+# Handoff (2026-12-23, after live replay for TypeScript)
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
-**State:** M0 to M5 are done (M4 failed, M4b passed its gate). Live replay and deeper variations are built for Python. The
-project's own vitest and jest tests run for TypeScript since 2026-12-23. The running log is `docs/PROGRESS.md`; results are in
+**State:** M0 to M5 are done (M4 failed, M4b passed its gate). Live replay is built for Python and, since 2026-12-23, for
+TypeScript. The project's own vitest and jest tests run for TypeScript since 2026-12-23. The running log is `docs/PROGRESS.md`; results are in
 `docs/validation/`; the current behaviour and limits are in `CLAUDE.md`.
 
 **Next, in this order (Claude's recommendation):**
-1. A clean TypeScript number: a third project never used here, preferably with jest or a monorepo, pre-registered before any run.
-   ufo and tinycolor are spent.
-2. Live replay for TypeScript: compare each call into an edited function while the project's vitest/jest tests run. It gave the
-   largest gain in Python (9 to 16 of 49 found).
-3. M6, the Go runner (`docs/research/2026-12-03-build-order-v1.md`). Go is not installed on this machine.
-4. JSX/TSX, then Express and Fastify routes.
+1. A clean TypeScript number for the guard with live replay: a project never used here, pre-registered before any run. By the rule
+   used for class-validator (jest, by stars) the next candidate is express-validator. ufo, tinycolor and class-validator are spent.
+2. M6, the Go runner (`docs/research/2026-12-03-build-order-v1.md`). Go is not installed on this machine.
+3. JSX/TSX, then Express and Fastify routes.
+4. Weak passes from live calls in TypeScript (5 of 26 wrongly quiet): planted bugs on recorded calls, as Python has.
 
 **Running the suite:** one run at a time per temp folder. In parts at once it needs a separate `TMPDIR` per part (5 parts: about
 5 minutes instead of 13). Set `LEGACYGUARD_TEST_JS` to a folder with vitest and jest (here `~/lg-validation/js-tools`).

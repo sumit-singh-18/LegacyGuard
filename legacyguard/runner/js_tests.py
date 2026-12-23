@@ -162,10 +162,10 @@ def copies(cfg):
         held.close()
 
 
-def _command(runner: str, script: str, path: str, report: str, tmp: str) -> list[str]:
+def _command(runner: str, script: str, paths: list[str], report: str, tmp: str) -> list[str]:
     if runner == "vitest":
-        return [script, "run", path, "--reporter=json", f"--outputFile={report}", "--coverage.enabled=false"]
-    return [script, "--runTestsByPath", path, "--json", f"--outputFile={report}", "--coverage=false", "--watchman=false",
+        return [script, "run", *paths, "--reporter=json", f"--outputFile={report}", "--coverage.enabled=false"]
+    return [script, "--runTestsByPath", *paths, "--json", f"--outputFile={report}", "--coverage=false", "--watchman=false",
             "--watchAll=false", "--runInBand", f"--cacheDirectory={os.path.join(tmp, 'cache')}"]
 
 
@@ -197,24 +197,13 @@ def read_report(report: str, path: str, file: str) -> dict | None:
 
 def run_file(cfg, tree: str, file: str, runner: str, home: str, timeout: float, held: Copies) -> dict | None:
     """The file's results on this tree, or None (no Node, tool not installed, no copy, timeout, no report)."""
-    binary = node_diff.node()
-    script = _entry_script(os.path.realpath(str(cfg.root)), home, runner)
-    if not binary or not script or timeout <= 0:
-        return None
     copy = held.get(tree)
     if copy is None:
         return None
     path = os.path.join(copy, file)
     with tempfile.TemporaryDirectory(prefix="lg-js-test-") as tmp:
-        tmp = os.path.realpath(tmp)
-        report = os.path.join(tmp, "report.json")
-        cmd = node_diff._sandboxed([binary, *_command(runner, script, path, report, tmp)], binary, [tempfile.gettempdir(), tmp, copy],
-                                   [str(cfg.root), os.path.realpath(tree)], str(cfg.behavioral_diff.get("os_sandbox", "auto")))
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("NODE_", "npm_", "VITEST", "JEST_"))}
-        env.update({"TZ": "UTC", "LANG": "C", "LC_ALL": "C", "NO_COLOR": "1"})
-        try:
-            os_sandbox.run(cmd, timeout, cwd=os.path.join(copy, home), env=env, input=b"", capture_output=True)
-        except (subprocess.TimeoutExpired, OSError):
+        report = os.path.join(os.path.realpath(tmp), "report.json")
+        if not _run(cfg, tree, copy, [path], runner, home, timeout, report):
             return None
         got = read_report(report, path, file)
     if got:  # the copy's folder has a random name: keep it out of what is shown
@@ -222,3 +211,35 @@ def run_file(cfg, tree: str, file: str, runner: str, home: str, timeout: float, 
         for c in got["cases"].values():
             c["message"] = c["message"].replace(copy + os.sep, "")
     return got
+
+
+def record(cfg, tree: str, files: list[str], runner: str, home: str, timeout: float, held: Copies, out: str) -> str:
+    """Run the files in one process with the recorder of runner/js_live.py writing to `out`. "ended", "cut" (out of
+    time, with calls recorded), or "" when no test ran and no call was recorded; whether the tests pass does not matter."""
+    copy = held.get(tree)
+    if copy is None:
+        return ""
+    with tempfile.TemporaryDirectory(prefix="lg-js-test-") as tmp:
+        report = os.path.join(os.path.realpath(tmp), "report.json")
+        paths = [os.path.join(copy, f) for f in files]
+        ended = _run(cfg, tree, copy, paths, runner, home, timeout, report, {"LG_LIVE_OUT": out})
+        if not ended:
+            return "cut" if os.path.exists(out) else ""
+        return "ended" if os.path.exists(out) or any((read_report(report, p, p) or {}).get("cases") for p in paths) else ""
+
+
+def _run(cfg, tree: str, copy: str, paths: list[str], runner: str, home: str, timeout: float, report: str, extra=None) -> bool:
+    binary = node_diff.node()
+    script = _entry_script(os.path.realpath(str(cfg.root)), home, runner)
+    if not binary or not script or timeout <= 0:
+        return False
+    tmp = os.path.dirname(report)
+    cmd = node_diff._sandboxed([binary, *_command(runner, script, paths, report, tmp)], binary, [tempfile.gettempdir(), tmp, copy],
+                               [str(cfg.root), os.path.realpath(tree)], str(cfg.behavioral_diff.get("os_sandbox", "auto")))
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("NODE_", "npm_", "VITEST", "JEST_", "LG_"))}
+    env.update({"TZ": "UTC", "LANG": "C", "LC_ALL": "C", "NO_COLOR": "1", **(extra or {})})
+    try:
+        os_sandbox.run(cmd, timeout, cwd=os.path.join(copy, home), env=env, input=b"", capture_output=True)
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return True

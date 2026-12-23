@@ -164,6 +164,13 @@ class NodeResult:
     outcomes: dict = field(default_factory=dict)
 
 
+OPAQUE_REASON = "it returns a function on every input, and a call alone does not show what that function does"
+
+
+def _opaque(o: dict) -> bool:
+    return o.get("k") == "return" and "then" not in o and isinstance(o.get("v"), dict) and o["v"].get("t") == "callable"
+
+
 def comparable(o: dict) -> dict:
     return {k: o.get(k) for k in COMPARED_KEYS if k in o}
 
@@ -181,6 +188,12 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
     compared, noisy, blocked, diffs = [], 0, {}, []
     imp = [o for o in new if o.get("k") == "setup_failed" and str(o.get("error", "")).startswith("import:")]
     if new and len(imp) == len(new) and any(o.get("k") in ("return", "raise", "blocked") for o in old_a):
+        why = str(imp[0].get("error", ""))[8:]
+        # Fine once compiled or bundled, refused by Node's own loader: a named import from a CommonJS package, and an
+        # installed package whose files import each other without endings.
+        if "CommonJS module" in why or re.search(r"imported from \S*/node_modules/", why):
+            why = why[:300]
+            return NodeResult("untested", f"the edited file could not be loaded without compiling it ({why.splitlines()[0]})")
         return NodeResult("broken", f"the edited file no longer loads: {str(imp[0].get('error', ''))[8:300]}")
     for it, a, b, n in zip(items, old_a, old_b, new):
         kinds = {a.get("k"), b.get("k"), n.get("k")}
@@ -198,8 +211,10 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
             diffs.append({"input": it, "old": comparable(a), "new": comparable(n), "recipe": n.get("recipe"),
                           "args_canon": a.get("args_canon")})
         compared.append((a, n))
-    reached_old = sorted({ln for a, _ in compared for ln in a.get("lines", [])} & set(changed_old))
-    reached_new = sorted({ln for _, n in compared for ln in n.get("lines", [])} & set(changed_new))
+    # A returned function says nothing about what it does: such a call reaches no line, in either tree.
+    telling = [(a, n) for a, n in compared if not (_opaque(a) and _opaque(n))]
+    reached_old = sorted({ln for a, _ in telling for ln in a.get("lines", [])} & set(changed_old))
+    reached_new = sorted({ln for _, n in telling for ln in n.get("lines", [])} & set(changed_new))
     miss_old = sorted(set(changed_old) - set(reached_old))
     miss_new = sorted(set(changed_new) - set(reached_new))
     if diffs:
@@ -225,6 +240,9 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
             res.reason = f"no input could be run ({why})"
         return res
     total = len(changed_old) + len(changed_new)
+    if not telling:
+        res.reason = OPAQUE_REASON
+        return res
     if miss_old or miss_new:
         where = [f"new line {ln}" for ln in miss_new] + [f"old line {ln}" for ln in miss_old]
         res.reason = (f"inputs reached {total - len(miss_old) - len(miss_new)} of {total} changed lines; "
@@ -462,6 +480,52 @@ def _outcome_text(o: dict) -> str:
     return out
 
 
+def _first_difference(x, y, path: str) -> tuple[str, str, str] | None:
+    """(where, old text, new text) of the first place two canonical values differ."""
+    if x == y:
+        return None
+    if isinstance(x, dict) and isinstance(y, dict) and x.get("t") == y.get("t"):
+        t, a, b = x.get("t"), x.get("v"), y.get("v")
+        if t == "list" and isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+            return next((d for i, (p, q) in enumerate(zip(a, b)) if (d := _first_difference(p, q, f"{path}[{i}]"))), None)
+        if t == "obj" and x.get("cls") == y.get("cls") and isinstance(x.get("state"), dict) and isinstance(y.get("state"), dict):
+            return _first_difference(x["state"], y["state"], path)
+        if t == "dict" and isinstance(a, list) and isinstance(b, list):
+            left, right = ({json.dumps(k, sort_keys=True): (k, v) for k, v in side} for side in (a, b))
+            for key in [*left, *(k for k in right if k not in left)]:
+                k = (left.get(key) or right[key])[0]
+                at = f"{path}.{k['v']}" if isinstance(k, dict) and isinstance(k.get("v"), str) else f"{path}[{js_display(k)}]"
+                if key not in left or key not in right:
+                    return (at, *(js_display(side[key][1]) if key in side else "absent" for side in (left, right)))
+                if d := _first_difference(left[key][1], right[key][1], at):
+                    return d
+    return path, js_display(x), js_display(y)
+
+
+def pair_text(old: dict, new: dict, given: dict | None = None) -> tuple[str, str]:
+    """Both outcomes in words, with the first place where what the call did to its arguments differs, and the first place
+    `this` or the result differs when the texts alone do not show it. given: {"args", "self"} before the call, for a side
+    that reports "unchanged" as None."""
+    before, after = _outcome_text(old), _outcome_text(new)
+
+    def add(d) -> None:
+        nonlocal before, after
+        if d:
+            before, after = f"{before}, then {d[0]} = {d[1]}", f"{after}, then {d[0]} = {d[2]}"
+    sides = [{k: (o.get("state") or {}).get(k) or (given or {}).get(k) for k in ("args", "self")} for o in (old, new)]
+    a, b = sides[0]["args"], sides[1]["args"]
+    if a and b and a != b:
+        rows = zip(a.get("v") or [], b.get("v") or [])
+        add(next((d for i, (p, q) in enumerate(rows) if (d := _first_difference(p, q, f"argument {i + 1}"))), None))
+    elif bool(a) != bool(b):
+        before, after = (f"{x}, then its arguments {'changed' if s else 'unchanged'}" for x, s in ((before, a), (after, b)))
+    if before == after and sides[0]["self"] and sides[1]["self"]:
+        add(_first_difference(sides[0]["self"], sides[1]["self"], "this"))
+    if before == after and old.get("k") == new.get("k") == "return":
+        add(_first_difference(old.get("v"), new.get("v"), "the result"))
+    return before, after
+
+
 def input_text(a, depth: int = 0) -> str:
     """An input as built by runner.ts_inputs (plain JSON plus "undefined" and "new" tags) written as JS."""
     if depth > 4:
@@ -473,6 +537,10 @@ def input_text(a, depth: int = 0) -> str:
             return f"new {a.get('cls')}({', '.join(input_text(x, depth + 1) for x in a.get('args') or [])})"
         if a.get("t") == "js_date":
             return f"new Date({json.dumps(a.get('v'))})"
+        if a.get("t") == "symbol":
+            return f"Symbol({json.dumps(a.get('v'))})"
+        if a.get("t") == "js_fn":
+            return f"() => {input_text(a['v'], depth + 1)}" if "v" in a else "(x) => x"
         if a.get("t") in ("js_map", "js_set"):
             return f"new {a['t'][3:].capitalize()}({input_text(a.get('v') or [], depth + 1)})"
         if a.get("t") in ("bigint", "float", "v"):
@@ -515,7 +583,8 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
     total_s = min(CHECK_S, float(bd.get("timeout_s", CHECK_S)))
     deadline = time.monotonic() + total_s
     out = []
-    for t in targets[: differ.MAX_FUNCTIONS]:
+    targets = targets[: differ.MAX_FUNCTIONS]
+    for t in targets:
         r = differ.Result(t.file, t.qualname, differ.UNTESTED, t.code_hash)
         r.via, r.via_file, r.callees = t.via, t.via_file, list(t.callees)
         out.append(r)
@@ -554,13 +623,14 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
         r.dropped_nondeterministic = res.noisy
         r.statements_total = len(old_lines) + len(new_lines)
         r.statements_reached = len(res.reached_old) + len(res.reached_new)
+        r.reached_lines = {"old": res.reached_old, "new": res.reached_new}
         r.inputs_completed = sum(1 for o in res.outcomes.get("new", []) if o.get("k") == "return")
         if res.status == "different":
             r.status = differ.DIFFERENT
             for d in res.differences:
                 it = d["input"]
-                r.differences.append({"call": call_text(t, it, d.get("args_canon")), "before": _outcome_text(d["old"]),
-                                      "after": _outcome_text(d["new"]),
+                before, after = pair_text(d["old"], d["new"])
+                r.differences.append({"call": call_text(t, it, d.get("args_canon")), "before": before, "after": after,
                                       "source": "harness" if it.get("harness") else it.get("source", "grid"),
                                       "before_raw": d["old"], "after_raw": d["new"], "special": False, "noise": False,
                                       "state": (d["old"].get("state") != d["new"].get("state")), "args": [],
@@ -601,6 +671,14 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
                                       for m in score["survivors"]]
             except Exception:  # noqa: BLE001 - no confidence score, the result stands
                 pass
+    if node() and support:
+        try:
+            from runner import js_live
+            js_live.run(cfg, baseline_root, work_root, targets, {(t.file, t.qualname): r for t, r in zip(targets, out) if not t.via},
+                        deadline - time.monotonic())
+        except Exception as exc:  # noqa: BLE001 - the other inputs' results stand
+            for r in out:
+                r.live_note = r.live_note or f"replaying them failed ({type(exc).__name__})"
     return out
 
 

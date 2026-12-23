@@ -161,6 +161,7 @@ class Result:
     live_noisy: int = 0
     live_reached: int = 0
     live_note: str = ""
+    reached_lines: dict = field(default_factory=dict)  # TS/JS: {"old": [...], "new": [...]} changed lines the built inputs ran
 
     @property
     def subject(self) -> str:

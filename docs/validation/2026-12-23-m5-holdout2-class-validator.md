@@ -44,4 +44,8 @@ f0541a6 (metadata kept in maps instead of arrays) and d6b664a (a new `name` fiel
 
 Of the 11 commits left out because the old side cannot load, d797c05 read BROKEN on 134 functions; the reason was not looked into.
 
+**Checked again (same day):** the replay tool ran commits in threads that share the input builder's state. Repeated with the same guard
+and rules in separate processes, every function on all 79 commits got the same status
+([details](2026-12-23-ts-live-replay.md)). d797c05's BROKEN came from a package's bundler-only files; fixed since.
+
 The project is spent: any number on it after a change is not clean.

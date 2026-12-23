@@ -9,7 +9,7 @@
 //   runner, which maps coverage back through the source map. Then elide.mjs drops imports used only as types.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
+import { createRequire, stripTypeScriptTypes } from "node:module";
 import { Script } from "node:vm";
 import { dirname, resolve as resolvePath } from "node:path";
 import { elideTypeImports, toJs, typeExports } from "./elide.mjs";
@@ -83,7 +83,20 @@ export async function resolve(specifier, context, next) {
       }
     }
   }
-  return next(specifier, context);
+  try {
+    return await next(specifier, context);
+  } catch (e) {
+    // A project compiled to CommonJS may import a package's file without its ending ("pkg/lib/file"), and a package built
+    // for bundlers does so between its own files (it may be linked in from outside the tree): require() finds those, the
+    // module resolver does not.
+    if (e?.code !== "ERR_MODULE_NOT_FOUND" && e?.code !== "ERR_UNSUPPORTED_DIR_IMPORT") throw e;
+    const from = context.parentURL ?? "";
+    if (!ROOT || !(from.startsWith(pathToFileURL(ROOT + "/").href) || (from.startsWith("file:") && from.includes("/node_modules/")))) throw e;
+    let found;
+    try { found = createRequire(context.parentURL).resolve(specifier); } catch { throw e; }
+    if (!found.startsWith("/")) throw e;
+    return { url: pathToFileURL(found).href, shortCircuit: true };
+  }
 }
 
 function isCommonJs(path, source) {

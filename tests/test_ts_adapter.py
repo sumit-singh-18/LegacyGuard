@@ -126,7 +126,7 @@ def test_annotations_are_split_outside_brackets():
     assert "a" in pool("string | number[]") and [0] in pool("string | number[]")
     assert all(v["t"] == "js_map" for v in pool("Map<string, number | null>"))
     assert all(v["t"] == "bigint" for v in pool("bigint"))
-    assert pool("(x: number) => string") == [] and pool("Promise<number>") == []
+    assert pool("(x: number) => string")[0] == {"t": "js_fn"} and pool("Promise<number>") == []
     ts_inputs.TYPES.update(ts_inputs.object_types(
         "interface A extends B { x: number }\ninterface C { get(k: string): number }\ntype L = L[];\ntype K = 'p' | 'q';"))
     assert pool("A") == []  # its base is not known
@@ -194,7 +194,7 @@ def test_related_rows_tables_and_tested_values(tmp_path):
     assert any(a != b and a.startswith(b) for a, b in rows) and any(a != b and b.startswith(a) for a, b in rows)
     assert ts_inputs.related_rows(params[:1], []) == []
     got = ts_inputs.edit_values("val", ["if (typeof val === 'boolean' || val !== 0) {"])
-    assert [json.dumps(v) for v in got] == ["true", "false", "0"]
+    assert [json.dumps(v) for v in got] == ["true", "false", '"a"', "1", "0"]
     assert ts_inputs._pool("Record<string, string | string[]>", None, [])[0] == {}
     assert any([] in o.values() for o in ts_inputs._pool("Record<string, string | string[]>", None, []))
 

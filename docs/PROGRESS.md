@@ -438,3 +438,12 @@ until the reviewer passes it. Newest entries at the bottom.
   stayed open after an undo; a reported test failure was repeated; failures beyond two were not mentioned; `os_sandbox: off` was
   ignored. Each has a test, and the four about findings were seen failing before the fix.
 - Suite: 1255 passed, 11 skipped (3.12, five parts at once with separate temp folders), plus 2 tests added after it, run alone.
+- **Second held-out TypeScript project (class-validator, pre-registered):** 4 of 26 found, 1 wrongly quiet, 1 wrongly broken, 20 not
+  checked. `docs/validation/2026-12-23-m5-holdout2-class-validator.md`. Now spent.
+- **Live replay for TypeScript (`runner/js_live.py`), inputs for open and function types, package paths without endings:** 14 of 26
+  on the same project (not clean), 5 wrongly quiet, 0 broken, 7 not checked. ufo 52 of 61 (51), tinycolor 10 of 20 (9).
+  `docs/validation/2026-12-23-ts-live-replay.md`.
+- Suite after it: 1280 passed, 11 skipped (3.12).
+- **Review found:** the keyword `function` counted as a nested function; calls paired without the test file; a `var` named like a
+  parameter; a probe reading a shadowed name; a hang in the new code only could pass; a changed argument was not shown; the replay
+  tool mixed up inputs when it ran commits in threads (published run repeated: same result).

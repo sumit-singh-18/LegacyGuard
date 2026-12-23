@@ -162,3 +162,80 @@ def test_paths_inside_the_check_are_not_a_change(tmp_path):
     assert r.status == "verified" and r.compared == 2, (r.reason, r.counterexample)
     old, new = trees(tmp_path / "b", src, src.replace("'/data', x]", "'/other', x]"))
     assert node_diff.check(old, new, "src/fee.ts", "where", items, [], []).status == "different"
+
+
+def test_a_package_path_without_its_ending_loads(tmp_path):
+    """A project compiled to CommonJS writes "pkg/lib/f"; require() finds the file, Node's module resolver does not."""
+    old = 'import two from "pkg/lib/two";\nexport function fee(n: number) {\n  return n * two;\n}\n'
+    base, work = trees(tmp_path, old, old.replace("n * two", "two * n"))
+    pkg = {"node_modules/pkg/package.json": '{"name": "pkg"}', "node_modules/pkg/lib/two.js": "module.exports = 2;\n"}
+    for t in (base, work):
+        for rel, text in pkg.items():
+            (Path(t) / rel).parent.mkdir(parents=True, exist_ok=True)
+            (Path(t) / rel).write_text(text)
+    res = node_diff.check(base, work, "src/fee.ts", "fee", [{"id": 0, "args": [3]}], [3], [3], sandbox="off")
+    assert res.status == "verified", (res.status, res.reason)
+
+
+def test_a_named_import_node_cannot_read_is_not_called_broken(tmp_path):
+    old = "export function fee(n: number) {\n  return n * 2;\n}\n"
+    base, work = trees(tmp_path, old, 'import { two } from "pkg";\n' + old.replace("2", "two"))
+    for t in (base, work):
+        (Path(t) / "node_modules/pkg").mkdir(parents=True)
+        (Path(t) / "node_modules/pkg/package.json").write_text('{"name": "pkg", "main": "i.js"}')
+        (Path(t) / "node_modules/pkg/i.js").write_text('module.exports = Object.assign({}, { two: 2 });\n')
+    res = node_diff.check(base, work, "src/fee.ts", "fee", [{"id": 0, "args": [3]}], [2], [3], sandbox="off")
+    assert res.status == "untested" and "without compiling it" in res.reason, (res.status, res.reason)
+
+
+def test_a_returned_function_is_no_evidence(tmp_path):
+    old = "export function rule(n: number) {\n  return (x: number) => x < n;\n}\n"
+    base, work = trees(tmp_path, old, old.replace("x < n", "x <= n"))
+    res = node_diff.check(base, work, "src/fee.ts", "rule", [{"id": 0, "args": [3]}], [2], [2], sandbox="off")
+    assert (res.status, res.reason) == ("untested", node_diff.OPAQUE_REASON)
+
+
+def test_stand_in_callbacks_and_symbols_are_given_and_shown(tmp_path):
+    old = "export function f(g: (x: number) => number, k: symbol) {\n  return g(2) + 1 + (k.description ?? '');\n}\n"
+    base, work = trees(tmp_path, old, old.replace("+ 1", "+ 2"))
+    items = [{"id": i, "args": [g, {"t": "symbol", "v": "s"}]} for i, g in enumerate(({"t": "js_fn"}, {"t": "js_fn", "v": 5}))]
+    res = node_diff.check(base, work, "src/fee.ts", "f", items, [2], [2], sandbox="off")
+    assert [(d["old"]["v"]["v"], d["new"]["v"]["v"]) for d in res.differences] == [("3s", "4s"), ("6s", "7s")]
+    assert [node_diff.input_text(a) for a in items[0]["args"]] == ["(x) => x", 'Symbol("s")'] and node_diff.input_text(items[1]["args"][0]) == "() => 5"
+
+
+def test_a_package_built_for_bundlers_loads_or_is_not_called_broken(tmp_path):
+    old = "export function fee(n: number) {\n  return n * 2;\n}\n"
+    base, work = trees(tmp_path, old, 'import two from "pkg/es/two.js";\n' + old.replace("2", "two"))
+    pkg = tmp_path / "elsewhere/node_modules/pkg"  # linked into both trees, as the baseline's packages are
+    (pkg / "es").mkdir(parents=True)
+    (pkg / "package.json").write_text('{"name": "pkg", "type": "module"}')
+    (pkg / "es/two.js").write_text('import one from "./one";\nexport default one + 1;\n')
+    (pkg / "es/one.js").write_text("export default 1;\n")
+    for t in (base, work):
+        (Path(t) / "node_modules").symlink_to(pkg.parent)
+    args = ([{"id": 0, "args": [3]}], [2], [3])
+    assert node_diff.check(base, work, "src/fee.ts", "fee", *args, sandbox="off").status == "verified"
+    (pkg / "es/one.js").unlink()
+    res = node_diff.check(base, work, "src/fee.ts", "fee", *args, sandbox="off")
+    assert res.status == "untested" and "without compiling it" in res.reason, (res.status, res.reason)
+    (Path(work) / "src/fee.ts").write_text('import two from "./gone";\n' + old.replace("2", "two"))
+    assert node_diff.check(base, work, "src/fee.ts", "fee", *args, sandbox="off").status == "broken"
+
+
+def test_the_text_names_what_changed_in_an_argument():
+    def lst(*v):
+        return {"t": "list", "v": [x if isinstance(x, dict) else {"t": "v", "v": x} for x in v]}
+
+    def obj(**kw):
+        return {"t": "obj", "cls": "E", "state": {"t": "dict", "v": [[{"t": "v", "v": k}, v if isinstance(v, dict) else {"t": "v", "v": v}]
+                                                                     for k, v in kw.items()]}}
+    done = {"k": "return", "v": {"t": "undefined"}}
+    before, after = node_diff.pair_text({**done, "state": {"args": lst(1, lst(obj(a=1, b=2)))}}, {**done, "state": {"args": lst(1, lst(obj(a=1, b=3)))}})
+    assert (before, after) == ("returns undefined, then argument 2[0].b = 2", "returns undefined, then argument 2[0].b = 3")
+    before, after = node_diff.pair_text({**done, "state": {"args": None}}, {**done, "state": {"args": lst(lst(1))}}, {"args": lst(lst())})
+    assert before.endswith("then argument 1 = []") and after.endswith("then argument 1 = [1]")
+    before, after = node_diff.pair_text({**done, "state": {"args": None}}, {**done, "state": {"args": lst(1)}})
+    assert before.endswith("arguments unchanged") and after.endswith("arguments changed")
+    same = {**done, "state": {"args": lst(1), "self": None}}
+    assert node_diff.pair_text(same, same) == ("returns undefined", "returns undefined")

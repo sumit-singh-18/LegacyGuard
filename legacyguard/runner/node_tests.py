@@ -110,6 +110,47 @@ def run_file(cfg, tree: str, file: str, timeout: float, held: js_tests.Copies) -
         return {"cases": cases, "load_error": error}
 
 
+def run_recorded(cfg, tree: str, files: list[str], timeout: float, held: js_tests.Copies, out: str) -> str:
+    """Run the files on this tree's copy with the recorder of runner/js_live.py, one process per tool (node:test: per file).
+    "ended", "cut" (some file ran out of time) or "" (nothing ran)."""
+    end = time.monotonic() + timeout
+    groups: dict = {}
+    done = []
+    for f in files:
+        try:
+            text = (Path(tree) / f).read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        found = ("node", f) if NODE_TEST.search(text) else js_tests.runner_of(tree, f, text)
+        if found:
+            groups.setdefault(found, []).append(f)
+    copy, binary = held.get(tree), node_diff.node()
+    if copy is None or not binary:
+        return ""
+    for (tool, home), group in groups.items():
+        left = end - time.monotonic()
+        if left <= 0:
+            done.append("cut")
+            break
+        if tool != "node":
+            done.append(js_tests.record(cfg, tree, group, tool, home, left, held, out))
+            continue
+        cmd = node_diff._sandboxed([binary, "--no-warnings", "--import", REGISTER.as_uri(), os.path.join(copy, home)], binary,
+                                   [tempfile.gettempdir(), copy], [str(cfg.root), os.path.realpath(tree)],
+                                   str(cfg.behavioral_diff.get("os_sandbox", "auto")))
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("NODE_", "npm_", "LG_"))}
+        env.update({"TZ": "UTC", "LANG": "C", "LC_ALL": "C", "LG_LIVE_OUT": out,
+                    "LG_TEST_LOADER": json.dumps({"root": copy, "aliases": ts_config.aliases(copy)})})
+        try:
+            os_sandbox.run(cmd, left, cwd=copy, env=env, capture_output=True)
+            done.append("ended")
+        except subprocess.TimeoutExpired:
+            done.append("cut")
+        except OSError:
+            continue
+    return "cut" if "cut" in done else "ended" if "ended" in done else ""
+
+
 def _regressions(old: dict | None, new: dict | None) -> list[dict]:
     if not old or not new:
         return []

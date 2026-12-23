@@ -5,6 +5,7 @@
 
 export const MAX_DEPTH = 8;
 export const MAX_ITEMS = 200;
+export const BUDGET = { left: Infinity }; // values one reading may visit (live replay sets it: objects there can be whole graphs)
 
 function floatRepr(n) {
   if (Number.isNaN(n)) return "nan";
@@ -23,6 +24,7 @@ function className(v) {
 }
 
 export function canon(value, depth = 0, seen = new Set()) {
+  if (BUDGET.left-- <= 0) throw new Error("too large to read");
   if (value === undefined) return { t: "undefined" };
   if (value === null) return { t: "v", v: null };
   const ty = typeof value;
@@ -84,6 +86,11 @@ export function decode(x, classes = null) {
     if (x.t === "undefined") return undefined;
     if (x.t === "bigint") return BigInt(x.v);
     if (x.t === "float") return { nan: NaN, inf: Infinity, "-inf": -Infinity, "-0.0": -0 }[x.v] ?? Number(x.v);
+    if (x.t === "symbol") return Symbol(x.v);
+    if (x.t === "js_fn") { // a stand-in callback: gives back its argument, or always the same value
+      const v = "v" in x ? decode(x.v, classes) : undefined;
+      return "v" in x ? function standIn() { return v; } : function standIn(a) { return a; };
+    }
     if (x.t === "js_date") return new Date(x.v);
     if (x.t === "js_map") return new Map(x.v.map(([k, v]) => [decode(k, classes), decode(v, classes)]));
     if (x.t === "js_set") return new Set(x.v.map((v) => decode(v, classes)));
