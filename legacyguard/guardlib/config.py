@@ -78,6 +78,19 @@ def config_path(root: str) -> Path:
     return Path(root) / ".legacyguard" / "config.yaml"
 
 
+# Settings whose value is a word that YAML 1.1 reads as a boolean when unquoted: `os_sandbox: off` arrives as False, which
+# every reader turned into "False" (an unknown word, so the sandbox silently stayed on).
+_WORDS = (("behavioral_diff", "os_sandbox", "auto"), ("behavioral_diff", "cwd_mode", "auto"), ("harness", "request", "wake"))
+
+
+def spell_words(raw: dict) -> None:
+    """Write those settings back as words: False is "off", True (`on`, `yes`) is the setting's default."""
+    for section, key, on in _WORDS:
+        part = raw.get(section)
+        if isinstance(part, dict) and isinstance(part.get(key), bool):
+            part[key] = on if part[key] else "off"
+
+
 def load_config(root: str) -> Config:
     path = config_path(root)
     if not path.exists():
@@ -94,6 +107,7 @@ def load_config(root: str) -> Config:
             merged[key].update(value)
         elif value is not None:
             merged[key] = value
+    spell_words(merged)
     if merged["enabled"] is False:
         raise ConfigDisabled("switched off by enabled: false in .legacyguard/config.yaml")
     if merged["mode"] not in MODES:

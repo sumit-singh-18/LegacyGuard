@@ -989,7 +989,7 @@ def record(cfg, data: dict, results: list[differ.Result]) -> list[tuple[dict, di
             waived = waivers.is_waived(cfg, "slowdown", r.file, r.qualname, r.code_hash)
             f, new = ledger.add_finding(data, kind="slowdown", status=ledger.SLOWDOWN, source="diff", subject=r.subject, file=r.file, item=r.qualname,
                                         evidence=evidence, code_hash=r.code_hash, state="waived" if waived else "open",
-                                        extra={"slowdowns": r.slowdowns[:differ.MAX_SHOWN], "inputs_compared": r.inputs_compared, **via})
+                                        extra={"slowdowns": r.slowdowns[:differ.MAX_SHOWN], "inputs_compared": r.inputs_compared, **via}, reopen=True)
             for old in data["findings"]:
                 if old is not f and old["file"] == r.file and old["item"] == r.qualname and (
                         old["kind"] in ("verified", "untested") or (old["kind"] == "slowdown" and old["state"] == "open")):
@@ -1035,7 +1035,7 @@ def record(cfg, data: dict, results: list[differ.Result]) -> list[tuple[dict, di
             if r.declared_failures:
                 extra["declared_failures"] = r.declared_failures[:differ.MAX_SHOWN]
             f, new = ledger.add_finding(data, kind="behavior_difference", status=status, source="diff", subject=r.subject, file=r.file, item=r.qualname, evidence=evidence,
-                                        code_hash=r.code_hash, state=state, extra=extra)
+                                        code_hash=r.code_hash, state=state, extra=extra, reopen=True)
             for old in data["findings"]:
                 if old is not f and old["kind"] == "behavior_difference" and old["file"] == r.file and old["item"] == r.qualname and old["state"] == "open":
                     old["state"] = "superseded"
@@ -1092,28 +1092,39 @@ def record_isolation(data: dict) -> None:
         data["isolation"] = {"os_sandbox": os_sandbox.describe(), "cwd": cwd}
 
 
+def open_regressions(data: dict, rel: str) -> list[str]:
+    """Tests with an open regression that an edit of this file caused: run again after every edit of it, or undoing the
+    edit (which leaves no changed function to pick tests by) would never clear them."""
+    return [f["item"] for f in data.get("findings") or [] if f["kind"] == "test_regression" and f["state"] == "open" and f.get("edited_file") == rel]
+
+
 def affected_tests(cfg, rel: str, targets: list[differ.Target], code_hash: str | None) -> list[str]:
-    """Run the project's tests that reach the changed functions on the baseline and on the edited code, record
-    regressions, and return the wake texts for new ones (roadmap C4). Returns [] when there is no coverage map."""
+    """Run the project's tests that reach the changed functions, and those this file already broke, on the baseline and on
+    the edited code, record regressions, and return the wake texts for new ones (roadmap C4). Without targets it only
+    clears. Returns [] when there is no coverage map."""
     from indexer import db
     from runner import affected_tests as at
     s = at.settings(cfg)
-    node_side = rel.endswith(NODE_EXTS)  # M5: node:test files, picked by their imports (no coverage map needed)
-    if not s["enabled"] or not targets or not (node_side or db.exists(cfg.root)):
+    node_side = rel.endswith(NODE_EXTS)  # M5: node:test, vitest and jest files, picked by their imports (no coverage map needed)
+    if not s["enabled"] or not (node_side or db.exists(cfg.root)):
         return []
-    if node_side:
+    with ledger.locked(cfg.state_dir) as data:
+        cache = dict(data.get("old_test_results") or {})
+        again = open_regressions(data, rel)
+    if not targets:
+        picked = []
+    elif node_side:
         from runner import node_tests
-        picked = node_tests.select(str(cfg.root), rel)
+        picked = node_tests.select(str(cfg.root), rel, [t.qualname for t in targets])
     else:
         conn = db.connect(cfg.root)
         try:
             picked = at.select(conn, cfg.root, [(t.file, t.qualname) for t in targets], int(s["max_tests"]))
         finally:
             conn.close()
+    picked = list(dict.fromkeys([(n.split("::", 1)[0] if node_side else n) for n in again] + picked))
     if not picked:
         return []
-    with ledger.locked(cfg.state_dir) as data:
-        cache = dict(data.get("old_test_results") or {})
     if node_side:
         regressions, cache, new = node_tests.compare(cfg, str(baseline.baseline_dir(cfg)), str(cfg.root), picked, cache,
                                                      float(s["timeout_s"]))
@@ -1122,6 +1133,7 @@ def affected_tests(cfg, rel: str, targets: list[differ.Target], code_hash: str |
         nodeids = picked
         regressions, cache, new = at.compare(cfg, str(baseline.baseline_dir(cfg)), cfg.root, nodeids, cache)
     reaches = sorted({t.qualname for t in targets})
+    code = sorted(t.code_hash for t in targets)  # what the check looked at: a comment elsewhere in the file changes only code_hash
     wakes: list[str] = []
     with ledger.locked(cfg.state_dir) as data:
         data["old_test_results"] = cache
@@ -1130,12 +1142,17 @@ def affected_tests(cfg, rel: str, targets: list[differ.Target], code_hash: str |
             if f["kind"] == "test_regression" and f["state"] == "open" and f["item"] in nodeids and f["item"] not in failing \
                     and (new.get(f["item"]) or {}).get("outcome") == "passed":
                 f["state"] = "resolved"
-        for r in regressions:
+        for r in regressions if targets else []:
             test_file = r["nodeid"].split("::", 1)[0]
+            same = next((f for f in data["findings"] if f["kind"] == "test_regression" and f["item"] == r["nodeid"] and f["state"] == "open"
+                         and f.get("code") == code), None)
+            if same:  # already said about this very code; a waiver must still name the file as it is now
+                same.update({"code_hash": code_hash, "key": f"test_regression|{test_file}|{r['nodeid']}|{code_hash}"})
+                continue
             waived = waivers.is_waived(cfg, "test_regression", test_file, r["nodeid"], code_hash)
             f, is_new = ledger.add_finding(data, kind="test_regression", status=ledger.FAILURE, source="tests", subject=r["nodeid"], file=test_file,
                                            item=r["nodeid"], evidence=(r["message"].splitlines() or ["the test fails"])[0][:300], code_hash=code_hash,
-                                           state="waived" if waived else "open", extra={"reaches": reaches, "edited_file": rel})
+                                           state="waived" if waived else "open", extra={"reaches": reaches, "edited_file": rel, "code": code}, reopen=True)
             for old in data["findings"]:
                 if old is not f and old["kind"] == "test_regression" and old["item"] == r["nodeid"] and old["state"] == "open":
                     old["state"] = "superseded"

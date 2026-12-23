@@ -30,6 +30,7 @@ def handle(event: dict):
             return None
         skipped: list = []  # callers left out of the budget, named in the note (roadmap 6.5)
         targets = engine.targets_for(cfg, rel, data, skipped=skipped)
+        broken_tests = engine.open_regressions(data, rel)  # run again even when the edit leaves no changed function
         base_cached = data.get("migration_drift_base")  # Sprint 7.6: read here, used outside the lock
         oas_state = data.get("app_openapi")  # Sprint 7.6 Part B: the code-first spec's summary, read here too
         data_snapshot = {"baseline_commit": data.get("baseline_commit")}
@@ -48,7 +49,7 @@ def handle(event: dict):
     py_edit = rel.endswith(".py")  # M5: the drift and spec checks are Python only
     drift_wanted = py_edit and migration_drift.applies(cfg, rel, text)
     oas_wanted = py_edit and app_openapi.applies(cfg, rel, oas_state, data_snapshot)
-    if not targets and not drift_wanted and not oas_wanted:
+    if not targets and not broken_tests and not drift_wanted and not oas_wanted:
         return hook_output("PostToolUse", context=removed_text) if removed_text else None
     import time
     from runner import scratch
@@ -119,11 +120,15 @@ def handle(event: dict):
                     log_error(root, f"harness request: {type(exc).__name__}: {exc}")
             if wake or oas_wake or harness_wake:
                 data["wakeups"] += 1
-        if targets:
+        if targets or broken_tests:
             texts = [differ.format_wake(r, f["id"]) for f, r in wake[:2]]
             # The project's own tests that reach the changed code, baseline against now (roadmap C4).
             try:
-                texts += engine.affected_tests(cfg, rel, targets, file_hash)[:2]
+                failing = engine.affected_tests(cfg, rel, targets, file_hash)
+                texts += failing[:2]
+                if len(failing) > 2:
+                    texts.append(f"{len(failing) - 2} more of the project's tests passed on the session baseline and fail after this edit; "
+                                 "the session report lists them.")
             except Exception as exc:  # noqa: BLE001 - a test run that cannot start must not hide the diff's result
                 from _common import log_error
                 log_error(root, f"affected tests: {type(exc).__name__}: {exc}")

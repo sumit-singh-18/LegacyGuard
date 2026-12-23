@@ -193,7 +193,7 @@ script and not by Claude) it was much weaker: it flagged 7, of which 4 showed th
 
 ## What it does not do
 
-- **Python first.** TypeScript and JavaScript functions, methods and their callers are checked too (Node 22.18 or later), and so are the project's own `node:test` tests, but not vitest or jest tests, routes or JSX. On a real TypeScript project it had not been tuned on, the check found 9 of 20 commits that changed behaviour, said nothing on 6 and reported 5 as not checked ([results](docs/validation/2026-12-16-m5-holdout-tinycolor.md)). Other languages are not checked.
+- **Python first.** TypeScript and JavaScript functions, methods and their callers are checked too (Node 22.18 or later), and the project's own `node:test`, vitest and jest tests that load an edited file are run before and after the edit. Routes and JSX are not checked. On a real TypeScript project it had not been tuned on, the check found 9 of 20 commits that changed behaviour, said nothing on 6 and reported 5 as not checked ([results](docs/validation/2026-12-16-m5-holdout-tinycolor.md)). Other languages are not checked.
 - **"Checked" is not a proof.** It means old and new code gave the same results on the inputs tried, and at least one input ran the changed lines.
 - **Some code cannot be run.** Functions that need a database, the network or a logged-in user are reported as "not checked", with the reason.
 - **It compares results and in-memory changes, not outside effects.** A change to a list or object the function was given is compared. Writes to a database or a file are blocked and not compared.

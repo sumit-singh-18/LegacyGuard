@@ -1,8 +1,8 @@
-"""M5: the project's own node:test files that reach an edited TS/JS file, run on the baseline and on the edited code.
+"""M5: the project's own test files that reach an edited TS/JS file, run on the baseline and on the edited code.
 
 Selection is by imports (a test file that imports the edited file, directly or through other project files), since there
-is no coverage map for TS. Only files using `node:test` are run; vitest and jest projects are not run yet. One process
-per test file, under the OS sandbox, in the check's throwaway working folder."""
+is no coverage map for TS. `node:test` files run here, in the check's throwaway working folder; vitest and jest files run
+through runner/js_tests.py. One process per test file, under the OS sandbox."""
 from __future__ import annotations
 
 import concurrent.futures as cf
@@ -15,7 +15,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from runner import node_diff, os_sandbox, scratch, ts_config, ts_inputs
+from runner import js_tests, node_diff, os_sandbox, scratch, ts_config, ts_inputs
 
 REGISTER = Path(__file__).resolve().parents[1] / "runners" / "node" / "test-register.mjs"
 TEST_FILE = re.compile(r"(^|/)(tests?|__tests__)/|\.(test|spec)\.[cm]?[jt]s$|(^|/)test[-_.][^/]*\.[cm]?[jt]s$")
@@ -24,8 +24,15 @@ MAX_TEST_FILES = 8  # (guess)
 MAX_DEPTH = 6
 
 
-def select(root: str, rel: str, limit: int = MAX_TEST_FILES) -> list[str]:
-    """node:test files that import `rel`, nearest first."""
+def select(root: str, rel: str, names=(), limit: int = MAX_TEST_FILES) -> list[str]:
+    """Test files (node:test, vitest, jest) that load `rel`, nearest first; at one distance, those that mention one of
+    `names` (the changed functions) first, then those named after the file: behind an index file every test is as near."""
+    words = [w for w in {n.rsplit(".", 1)[-1] for n in names} if re.fullmatch(r"[\w$]+", w) and w not in ("default", "constructor")]
+    mention = re.compile("|".join(rf"(?<![\w$]){re.escape(w)}(?![\w$])" for w in sorted(words))) if words else None
+    stem = Path(rel).name.split(".")[0]
+
+    def rank(f):
+        return (not (mention and mention.search(texts[f])), stem not in re.split(r"[^\w$-]", Path(f).name))
     texts: dict = {}
     importers: dict = {}
     ts_inputs.load_aliases(root)
@@ -34,12 +41,13 @@ def select(root: str, rel: str, limit: int = MAX_TEST_FILES) -> list[str]:
             texts[f] = (Path(root) / f).read_text()
         except (OSError, UnicodeDecodeError):
             continue
-        for _, target in ts_inputs.relative_imports(root, f, texts[f]):
+        for target in ts_inputs.loaded_files(root, f, texts[f]):
             importers.setdefault(target, []).append(f)
     out, seen, layer = [], {rel}, [rel]
     for _ in range(MAX_DEPTH):
         layer = [f for x in layer for f in importers.get(x, []) if not (f in seen or seen.add(f))]
-        out += [f for f in layer if TEST_FILE.search(f) and NODE_TEST.search(texts[f])]
+        out += sorted((f for f in layer if TEST_FILE.search(f) and (NODE_TEST.search(texts[f]) or js_tests.runner_of(root, f, texts[f]))),
+                      key=rank)
         if not layer or len(out) >= limit:
             break
     return out[:limit]
@@ -66,8 +74,16 @@ def _cases(report: Path, file: str) -> dict[str, dict]:
     return out
 
 
-def run_file(cfg, tree: str, file: str, timeout: float) -> dict | None:
-    """{"cases": {id: {outcome, message}}, "load_error": text} for one test file, or None (no Node, timeout)."""
+def run_file(cfg, tree: str, file: str, timeout: float, held: js_tests.Copies) -> dict | None:
+    """{"cases": {id: {outcome, message}}, "load_error": text} for one test file, or None (no such file in this tree, no
+    Node, timeout)."""
+    try:
+        text = (Path(tree) / file).read_text()
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not NODE_TEST.search(text):
+        found = js_tests.runner_of(tree, file, text)
+        return js_tests.run_file(cfg, tree, file, *found, timeout, held) if found else None
     binary = node_diff.node()
     if not binary or timeout <= 0:
         return None
@@ -116,16 +132,16 @@ def compare(cfg, baseline_root: str, work_root: str, files: list[str], cache: di
 
     def one(file):
         key = f"node:{file}"
-        old = cache.get(key) or run_file(cfg, baseline_root, file, end - time.monotonic())
-        new = run_file(cfg, work_root, file, end - time.monotonic())
+        old = cache.get(key) or run_file(cfg, baseline_root, file, end - time.monotonic(), held)
+        new = run_file(cfg, work_root, file, end - time.monotonic(), held) if old else None
         bad = _regressions(old, new)
         if bad:
-            again = run_file(cfg, work_root, file, end - time.monotonic())
+            again = run_file(cfg, work_root, file, end - time.monotonic(), held)
             still = {r["nodeid"] for r in _regressions(old, again)}
             bad = [r for r in bad if r["nodeid"] in still]
         return key, old, new, bad
     regressions, results = [], {}
-    with cf.ThreadPoolExecutor(3) as pool:
+    with js_tests.copies(cfg) as held, cf.ThreadPoolExecutor(3) as pool:
         for key, old, new, bad in pool.map(one, files):
             if old:
                 cache[key] = old

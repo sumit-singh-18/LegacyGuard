@@ -269,6 +269,7 @@ _ROOT: list = [""]
 
 
 IMPORT_RE = re.compile(r"""\b(import|export)\s+(type\s+)?([^;"'()]*?)\s*from\s*["']([^"']+)["']""")
+LOAD_RE = re.compile(r"""\b(?:require\s*\(|import\s*\(|import(?=\s*["']))\s*["']([^"']+)["']""")
 _ALIASES: dict = {}  # {root: ts_config.aliases(root)}, read again by each build(), callers() and test selection
 
 
@@ -294,6 +295,14 @@ def _as_file(root: str, base: Path) -> str | None:
         if norm.suffix and not norm.as_posix().startswith("../") and (Path(root) / norm).is_file():
             return norm.as_posix()
     return None
+
+
+def loaded_files(root: str, rel: str, source: str) -> list[str]:
+    """The project files a file loads when it runs: imports, re-exports, `import "./x"`, require() and import() of a
+    literal. Type-only imports load nothing."""
+    specs = [m.group(4) for m in IMPORT_RE.finditer(source) if not m.group(2)] + [m.group(1) for m in LOAD_RE.finditer(source)]
+    found = (resolve_relative(root, rel, s) for s in specs)
+    return [f for f in dict.fromkeys(found) if f]
 
 
 def relative_imports(root: str, rel: str, source: str, types: bool = False):

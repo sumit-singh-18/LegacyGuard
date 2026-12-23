@@ -98,6 +98,7 @@ def apply_overrides(cfg, overrides: dict | None) -> None:
             cfg.raw[key].update(value)
         else:
             cfg.raw[key] = value
+    cfgmod.spell_words(cfg.raw)
 
 
 def _baseline_routes(cfg, base_dir: str, index: bool) -> None:

@@ -553,7 +553,7 @@ class TypeScriptAdapter:
                           needs_build=False)
 
     def affected_tests(self, root, rel):
-        return None  # Tier 1 test runners are out of M5
+        return None  # picked by imports instead: runner/node_tests.py (node:test, vitest, jest)
 
 
 def adapters() -> list[TypeScriptAdapter]:

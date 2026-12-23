@@ -42,6 +42,15 @@ jobs:
           echo "$sum  $dir/buf" | shasum -a 256 -c -
           chmod +x "$dir/buf"
           echo "LEGACYGUARD_TEST_BUF=$dir/buf" >> "$GITHUB_ENV"
+      - name: Install vitest and jest (real-tool tests of the TypeScript check)
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/js-tools"
+          mkdir -p "$dir" && cd "$dir"
+          echo '{"private": true}' > package.json
+          npm install --ignore-scripts --no-audit --no-fund vitest@4.1.12 jest@30.5.2
+          echo "LEGACYGUARD_TEST_JS=$dir" >> "$GITHUB_ENV"
       - name: Run tests
         run: python -m pytest -q
 

@@ -57,8 +57,10 @@ def locked(state_dir: Path):
 
 
 def add_finding(data: dict, *, kind: str, status: str, source: str, subject: str, file: str | None, evidence: str, item: str,
-                code_hash: str | None = None, state: str = "open", extra: dict | None = None) -> tuple[dict, bool]:
-    """Record a finding once. Identity is (kind, file, item, code hash), so changed code is a new evaluation."""
+                code_hash: str | None = None, state: str = "open", extra: dict | None = None, reopen: bool = False) -> tuple[dict, bool]:
+    """Record a finding once. Identity is (kind, file, item, code hash), so changed code is a new evaluation.
+    `reopen`: when the same code comes back after its finding was settled (fixed, or replaced by another edit's), the
+    finding takes this state and evidence and counts as new, and the Stop hook may block on it again."""
     if status not in STATUSES:
         raise ValueError(f"unknown status {status}")
     if source not in SOURCES:
@@ -66,7 +68,12 @@ def add_finding(data: dict, *, kind: str, status: str, source: str, subject: str
     key = f"{kind}|{file}|{item}|{code_hash}"
     for f in data["findings"]:
         if f["key"] == key:
-            return f, False
+            if not reopen or f["state"] not in ("resolved", "superseded"):
+                return f, False
+            f.update({"status": status, "source": source, "subject": subject, "evidence": evidence, "state": state,
+                      "time": dt.datetime.now().isoformat(timespec="seconds"), **(extra or {})})
+            data["stop_blocked_for"] = [i for i in data.get("stop_blocked_for") or [] if i != f["id"]]
+            return f, True
     finding = {"id": f"LG-{data['next_id']}", "key": key, "kind": kind, "status": status, "source": source, "subject": subject, "file": file,
                "item": item, "evidence": evidence, "code_hash": code_hash, "state": state,
                "time": dt.datetime.now().isoformat(timespec="seconds"), **(extra or {})}

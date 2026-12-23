@@ -412,3 +412,29 @@ until the reviewer passes it. Newest entries at the bottom.
   strength strong/moderate/weak, verdict names, stopping rule), one top-up round of harness samples, strength shown in
   the pass note, ledger, Stop report, session map, CI comment and validate.py. Statuses unchanged. 3.12: 1087 passed.
 
+## 2026-12-04 to 2026-12-19 (summary, written 2026-12-23 from the commits and result files)
+
+- **M4 gate failed (2026-12-07), M4b passed (2026-12-12):** held-out set 2 stayed at 8 of 9 unchecked; after the scripted
+  author v2 and feedback rounds, held-out set 3 had 4 of 8 unchecked (the limit was 4). `docs/validation/2026-12-07-m4.md`,
+  `2026-12-12-m4b.md`.
+- **M5, TypeScript/JavaScript (2026-12-14 to 16):** adapter, Node runner, callers, aliases, `node:test` runs. Tuning project
+  54 of 65 behaviour changes found; held-out project 9 of 20 found, 6 quiet, 5 unchecked. `2026-12-16-m5-*.md`.
+- **Mined Python set (2026-12-16):** 27 recent bugs, 7 found by the rule. Fixed after it: folder paths read as changes,
+  generated files missing in the baseline, inputs for changed constants. `2026-12-16-mined-results.md`.
+- **Live replay (2026-12-17):** the project's own tests run on old and new code and each call into an edited function is
+  compared. 49 fresh bugs: 16 found (9 without it), 14 missed, 19 unchecked. `2026-12-17-live-replay-results.md`.
+- **Deeper variations (2026-12-17):** from the misses of that set. On 46 new fresh bugs: 24 found (previous guard 23), 14
+  missed, 8 unchecked, 2 false alarms in 139 harmless edits. The gain is one bug in one run, so it may be chance.
+  `2026-12-17-deeper-variations-results.md`.
+- **Same file times in both trees (2026-12-17):** `baseline.match_times`. Suite 1233 passed, 11 skipped; CI green on c109aa7.
+- All mined sets and both TypeScript projects are spent: a clean number needs new ones.
+
+## 2026-12-23
+
+- **vitest and jest (M5 Tier 1):** the project's own tests that load an edited TypeScript/JavaScript file run on the baseline and
+  on the edited code (`runner/js_tests.py`). Two real projects, 19 commits: 88 of 88 broken tests reported, none extra, no false
+  alarm on comment-only edits. jest on a fixture only. `docs/validation/2026-12-23-ts-own-tests.md`.
+- **Review found and fixed older bugs:** selection stopped at index files; a break made again after a fix was silent; a failing test
+  stayed open after an undo; a reported test failure was repeated; failures beyond two were not mentioned; `os_sandbox: off` was
+  ignored. Each has a test, and the four about findings were seen failing before the fix.
+- Suite: 1255 passed, 11 skipped (3.12, five parts at once with separate temp folders), plus 2 tests added after it, run alone.

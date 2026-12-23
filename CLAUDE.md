@@ -1054,8 +1054,8 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   and unknown names need a harness. `ts_inputs.callers` goes 2 hops and follows edited methods (`this.m()`, or `x.m()`
   where the class is imported and either no other scanned class has an `m` or the caller declares `x` as that class).
 - **Aliases, own tests, re-checks:** `runner/ts_config.py` reads tsconfig `paths`/`baseUrl` (the loader gets the table in
-  its data). `runner/node_tests.py` runs the project's `node:test` files that import the edited file (at most 8; failed
-  twice = regression; no vitest/jest). `engine._ts_rechecks` re-runs open TS differences so a revert clears them.
+  its data). `runner/node_tests.py` runs the project's test files that load the edited file (at most 8; failed
+  twice = regression). `engine._ts_rechecks` re-runs open TS differences so a revert clears them.
 - **Real project (2026-12-16, ufo, a tuning project; `docs/validation/2026-12-16-m5-ufo.md`, `tools/ts_replay.py`):** 54 of 65
   behaviour-changing commits found (3 before the fixes), 7 wrongly verified, no false alarm found. Added: `elide.mjs`
   (imports used only as types dropped, as compilers do); a watchdog thread in `runner.mjs` (an endless loop costs one
@@ -1066,14 +1066,29 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   `MAX_GRID`=200. Inputs come from the baseline tree; only the edited lines and their constants from the edit.
 - **Constants across files:** functions that import a changed constant are run too (`ts_inputs.constant_readers`, at most 4,
   `via` "reads the constant X", gated on their own reading lines). Limits: re-exported constants are not followed.
-- Limits: JSX/TSX not run; no routes, vitest or jest for TS; callers by name, receiver types only from the caller's own text; gates are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
+- Limits: JSX/TSX not run; no routes for TS; callers by name, receiver types only from the caller's own text; gates are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
   (older: untested with a reason).
 - **Held-out project (2026-12-16, tinycolor, guard e5044d7, pre-registered):** 9 of 20 found, 6 quiet (4 of them renamed or
   removed functions), 5 unchecked; 3 of 39 no-change commits alarmed harmlessly. `docs/validation/2026-12-16-m5-holdout-tinycolor.md`;
   oracle `tools/ts_oracle.py`. Now spent: any change made after reading it needs another project to be measured on.
 - **Removed or renamed functions (2026-12-16, after the held-out run):** `ts_inputs.removed_note` names them once per
   session as context (never a wake), with the files still importing the old name. Post-edit only: Stop and CI do not.
-- Tests: `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (9), `tests/test_node_diff.py` (14),
+- **vitest and jest (2026-12-23, `runner/js_tests.py`; results `docs/validation/2026-12-23-ts-own-tests.md`):** a test file's tool
+  comes from its import, else from the nearest folder set up for one (config file, test script, `jest` key, dependencies). Each
+  tree gets its own private copy (`scratch.prepare_cwd`, never the session's cached folder, whose fingerprint the links would
+  change) with `node_modules` rebuilt as links; a link to a workspace package points into the copy, or the baseline would load
+  the edited code. Results come from the JSON report; a report that does not cover the file says nothing (None, not cached).
+  Selection (`ts_inputs.loaded_files`) follows re-exports, `require()`, `import()` and bare imports; at one distance, tests
+  naming a changed function go first. Limits: jest run on a fixture only; no monorepo run; a workspace package's git-ignored
+  build output is missing in the baseline (its tests then fail there and are left out); `.tsx` tests are not picked;
+  trees too large to copy are skipped; without an OS sandbox a test could write through the links.
+- **Findings that come back (2026-12-23, all languages):** `ledger.add_finding(reopen=True)` opens a resolved or superseded
+  finding again when the same code returns (it wakes, and Stop may block on it again). Tests an edit of this file broke
+  (`engine.open_regressions`) run after every later edit of it, also with no target left, so undoing clears them; the same
+  failure on the same target code is said once (`code` on the finding). `config.spell_words`: bare `off`/`on` for
+  `os_sandbox`, `cwd_mode`, `harness.request`. Tests: `tests/test_reopened_findings.py`, `tests/test_config_words.py`.
+- Tests: `tests/test_js_tests.py` (real tools when `LEGACYGUARD_TEST_JS` names a folder with vitest and jest; CI installs them),
+  `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (9), `tests/test_node_diff.py` (14),
   `tests/test_ts_adapter.py` (15), `tests/test_ts_check.py` (14), `tests/test_ts_project.py` (7); Node tests skip without Node's type stripping. CI sets
   up Node 24.
 

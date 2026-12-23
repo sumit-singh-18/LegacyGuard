@@ -1,18 +1,21 @@
-# Handoff (2026-12-04, after M3)
+# Handoff (2026-12-23, after M5 Tier 1)
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
-**Next task: M4 of research plan v1, the DECISION GATE** (build order "M4"): run held-out set 2 plus new Python type-A
-(regression) and type-C (behaviour-preserving) cases, with harness authors scripted, then Claude, then an open model.
-Gate to M5: unchecked share on held-out set 2 clearly below run 4's 8 of 9, and no new false alarms on type C. Output
-`docs/validation/<date>-m4.md`. Write `docs/research/<date>-m4-plan.md` first; it needs user decisions (which new
-cases, which models, cloning third-party repos). Run each held-out case at least 3 times (luigi-20 flips). Freeze the
-M2/M3 guesses (SEED_P, shrink budget, samples, delta, N_MIN, M cut-offs) on the tuning split before any held-out run.
-Full reasoning `docs/research/2026-12-03-research-plan-v1.md`. M1 answers (research plan section 13): TypeScript first;
-CI/experiment harness author likely a cluster model (access pending); name open; a faculty co-author is being sought.
-Milestones run directly (not `/sprint-loop`) unless the user types it.
+**State:** M0 to M5 are done (M4 failed, M4b passed its gate). Live replay and deeper variations are built for Python. The
+project's own vitest and jest tests run for TypeScript since 2026-12-23. The running log is `docs/PROGRESS.md`; results are in
+`docs/validation/`; the current behaviour and limits are in `CLAUDE.md`.
 
-**Open after M3:** One CI run (macOS, Python 3.10, commit a18cc3e) read the top-up test's noop fixture as DIFFERENT (a false alarm, cause unknown); it did not repeat in 21 local runs on 3.10 (15 under CPU load) or in the next CI run (c985f31, all green). The test now prints the differing call if it happens again. Watch CI for it before M4 runs anything held out.
+**Next, in this order (Claude's recommendation):**
+1. A clean TypeScript number: a third project never used here, preferably with jest or a monorepo, pre-registered before any run.
+   ufo and tinycolor are spent.
+2. Live replay for TypeScript: compare each call into an edited function while the project's vitest/jest tests run. It gave the
+   largest gain in Python (9 to 16 of 49 found).
+3. M6, the Go runner (`docs/research/2026-12-03-build-order-v1.md`). Go is not installed on this machine.
+4. JSX/TSX, then Express and Fastify routes.
+
+**Running the suite:** one run at a time per temp folder. In parts at once it needs a separate `TMPDIR` per part (5 parts: about
+5 minutes instead of 13). Set `LEGACYGUARD_TEST_JS` to a folder with vitest and jest (here `~/lg-validation/js-tools`).
 
 **M3 is done (2026-12-04):** assurance signals and verdicts (plan `docs/research/2026-12-04-m3-plan.md`; CLAUDE.md
 "M3"). `guardlib/assurance.py` (species, Good-Turing Û, Chao-Jost when f2 > 0, 3/n, strength, verdict, stopping rule),
@@ -266,12 +269,12 @@ input-anchored `<pid or N>` token and `lg_codec.same`; see CLAUDE.md "Pid collis
 state filters, a one-direction guard, an allowance that counted unmatched tokens, found by a fuzz), PASS round 4. Not
 run: a local Linux bubblewrap run, and repeated CI runs (the flake was rare).
 
-**Bug found in passing (not fixed, small):** the README shows `os_sandbox: off`, but YAML loads unquoted `off` as False;
+**Bug found in passing (fixed 2026-12-23, `config.spell_words`):** the README shows `os_sandbox: off`, but YAML loads unquoted `off` as False;
 every caller does `str(...)` and gets "False", which `os_sandbox.active`/`wrap` do not treat as off, so the sandbox
 stays on (fails safe, but silently). `behavioral_diff.cwd_mode: off` has the same problem (`str(... or "auto")` turns
 False into "auto"). Fix in config loading (map False to "off") or quote the values in the README.
 
-**Next (start here):** see the top of this file (D4 and the DRF check D14 are done). Each needs its own plan and review. The 7.4 follow-ups (7.4b bwrap overlay, phase 2 imports, empty-mode rule, cwd masking) stay
+**Older queue:** see the top of this file for what is next (D4 and the DRF check D14 are done). Each needs its own plan and review. The 7.4 follow-ups (7.4b bwrap overlay, phase 2 imports, empty-mode rule, cwd masking) stay
 queued. 7.6 Part A optional follow-ups: run the real oasdiff once (timing, JSON shape against `tests/oasdiff_fake.py`);
 Linux bwrap sibling-ref path; Django 6.0 and a real Django project; Stop end to end through `stop_audit.handle`;
 dedupe "not checked" notes at Stop.
