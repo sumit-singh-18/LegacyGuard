@@ -5,7 +5,7 @@ the commit is the edit. Reads a local clone only; every tree is a `git archive` 
 
 The clone's node_modules is linked into every tree, as in a session. --own-tests runs the check on the tree a session would
 have, the parent with the commit's source (never the commit's tests), and runs the project's own tests on both sides.
---no-type-checks turns ts-jest's type errors off in both trees: old code does not fit the types of packages installed now.
+--no-live leaves out live replay, to see what it adds. --no-type-checks turns ts-jest's type errors off in both trees: old code does not fit the types of packages installed now.
 """
 from __future__ import annotations
 
@@ -87,13 +87,14 @@ def own_tests(cfg, base: Path, root: Path, files: list, names: dict) -> dict:
 
 
 def replay(repo: str, commit: str, src: str, tests: bool = False, untyped: bool = False,
-           session: bool = False) -> dict:
+           session: bool = False, live: bool = True) -> dict:
     subject = git(repo, "log", "-1", "--format=%s", commit).decode().strip()
     files = [f for f in git(repo, "diff", "--name-only", "--diff-filter=M", f"{commit}~1", commit, "--", src).decode().split("\n") if f and not is_test(f)]
     row = {"commit": commit, "subject": subject, "files": files, "results": []}
     with tempfile.TemporaryDirectory(prefix="lg-replay-") as tmp:
         root = Path(tmp) / "p"
         cfg = session_tree(repo, commit, src, root) if tests or session else project(repo, commit, root)
+        cfg.raw["behavioral_diff"].setdefault("live", {})["enabled"] = live
         names: dict = {}
         base = Path(cfg.state_dir) / "baseline"
         export(repo, f"{commit}~1", base)
@@ -119,9 +120,9 @@ def replay(repo: str, commit: str, src: str, tests: bool = False, untyped: bool 
     return row
 
 
-def _one(repo: str, src: str, tests: bool, untyped: bool, session: bool, commit: str) -> dict:
+def _one(repo: str, src: str, tests: bool, untyped: bool, session: bool, live: bool, commit: str) -> dict:
     try:
-        return replay(repo, commit, src, tests, untyped, session)
+        return replay(repo, commit, src, tests, untyped, session, live)
     except Exception as exc:  # noqa: BLE001 - a commit that cannot be replayed is listed, not hidden
         return {"commit": commit, "error": f"{type(exc).__name__}: {exc}", "results": []}
 
@@ -136,6 +137,7 @@ def main() -> None:
     ap.add_argument("--own-tests", action="store_true")
     ap.add_argument("--session-tree", action="store_true", help="the tree of --own-tests, without running those tests apart")
     ap.add_argument("--no-type-checks", action="store_true")
+    ap.add_argument("--no-live", action="store_true")
     ap.add_argument("--jobs", type=int, default=1)
     a = ap.parse_args()
     commits = a.commits.split(",") if a.commits else \
@@ -143,7 +145,7 @@ def main() -> None:
 
     rows = []
     # Processes, not threads: runner.ts_inputs keeps the current target's types and texts in module variables.
-    one = functools.partial(_one, a.repo, a.src, a.own_tests, a.no_type_checks, a.session_tree)
+    one = functools.partial(_one, a.repo, a.src, a.own_tests, a.no_type_checks, a.session_tree, not a.no_live)
     with concurrent.futures.ProcessPoolExecutor(a.jobs) as pool:
         for row in pool.map(one, commits[: a.limit or None]):
             rows.append(row)
