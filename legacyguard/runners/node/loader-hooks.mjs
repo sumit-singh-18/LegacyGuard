@@ -123,6 +123,45 @@ function isCommonJs(path, source) {
   }
 }
 
+function projectType(path) {
+  for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) {
+    if (!existsSync(`${dir}/package.json`)) continue;
+    try { return JSON.parse(readFileSync(`${dir}/package.json`, "utf8")).type; } catch { return undefined; }
+  }
+  return undefined;
+}
+
+const PLAIN = new Map(); // package file -> plainCommonJs's answer
+
+// Whether `spec`, imported by the file `path`, is an installed CommonJS package file that `import` and require() both find.
+function plainCommonJs(spec, path) {
+  if (/^\.|^\/|:/.test(spec)) return false;
+  try {
+    const file = createRequire(path).resolve(spec);
+    if (PLAIN.has(file)) return PLAIN.get(file);
+    PLAIN.set(file, false);
+    const top = /^.*\/node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(file)?.[0]; // none for Node's own modules
+    if (!top || !/\.c?js$/.test(file)) return false;
+    const meta = existsSync(`${top}/package.json`) ? JSON.parse(readFileSync(`${top}/package.json`, "utf8")) : {};
+    if (/"(import|module|module-sync)":/.test(JSON.stringify(meta.exports ?? null))) return false; // a build of its own for `import`
+    PLAIN.set(file, isCommonJs(file, readFileSync(file, "utf8")));
+    return PLAIN.get(file);
+  } catch { return false; }
+}
+
+const WHOLE = /(^|[;\n])([ \t]*import)[ \t]+\*[ \t]*as[ \t]+([A-Za-z_$][\w$]*)[ \t]+(from[ \t]*(["'])([^"'\n]+)\5)/g;
+
+// `import * as _ from "lodash"`: Node lists only the names it can read from the package's text (for lodash none), while
+// compilers and bundlers put every property of module.exports on `_`. The default import is module.exports itself, so the
+// statement is rewritten to that, at the same length. Not in a project of modules ("type": "module"): Node's rule holds there.
+function wholePackages(code, path) {
+  if (!code.includes("*") || /\.mts$|\.mjs$/.test(path) || projectType(path) === "module") return code;
+  return code.replace(WHOLE, (all, start, head, name, from, _q, spec) => {
+    if (new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}\\s*\\??\\.\\s*default(?![\\w$])`).test(code)) return all;
+    return plainCommonJs(spec, path) ? `${start}${head} ${name} ${from}`.padEnd(all.length) : all;
+  });
+}
+
 const isTs = (path) => /\.[mc]?ts$/.test(path);
 
 export async function load(url, context, next) {
@@ -133,7 +172,8 @@ export async function load(url, context, next) {
     const raw = readFileSync(path, "utf8");
     const cjs = isCommonJs(path, raw);
     const done = url === GATE_URL && GATE_TRANSFORMED !== null;
-    const source = done ? (cjs ? GATE_TRANSFORMED : elideTypeImports(GATE_TRANSFORMED) + typeExports(raw, GATE_TRANSFORMED)) : toJs(raw, url, cjs);
+    const js = done ? (cjs ? GATE_TRANSFORMED : elideTypeImports(GATE_TRANSFORMED) + typeExports(raw, GATE_TRANSFORMED)) : toJs(raw, url, cjs);
+    const source = cjs ? js : wholePackages(js, path);
     return { format: cjs ? "commonjs" : "module", source, shortCircuit: true };
   }
   const path = fileURLToPath(url);
@@ -143,6 +183,7 @@ export async function load(url, context, next) {
   let source = TRANSFORMED ?? raw;
   if (ts && TRANSFORMED !== null && !cjs) source = elideTypeImports(TRANSFORMED) + typeExports(raw, TRANSFORMED);
   else if (ts && TRANSFORMED === null) source = toJs(raw, url, cjs);
+  if (!cjs) source = wholePackages(source, path);
   if (TARGET_NAME !== "default") source += cjs ? `\n;module.exports.__lg_target__ = ${TARGET_NAME};\n` : `\n;export { ${TARGET_NAME} as __lg_target__ };\n`;
   for (const n of EXTRA) {
     source += cjs ? `\n;module.exports.__lg_c_${n} = ${n};\n` : `\n;export { ${n} as __lg_c_${n} };\n`;

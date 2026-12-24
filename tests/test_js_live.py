@@ -260,3 +260,10 @@ def test_with_the_real_tools(tmp_path, make_cfg, tool):
     assert r.status == diff.DIFFERENT and set(live) == {"sums", "empty"} and f"in {next(iter(tests))} > " in live["sums"], r
     r = check(tmp_path / "same", make_cfg, old, old.replace("sum += p", "sum = sum + p"), tests, name, {"package.json": pkg}, links)["total"]
     assert r.status == diff.DONE and r.live_compared == 2, r
+
+
+def test_source_text_quoted_in_an_error_of_a_recorded_call_is_not_a_change():
+    said = "Cannot assign to read only property 'name' of function '() => { return %s; }'"
+    one, two = ({"k": "raise", "type": "TypeError", "v": said % text, "args1": None, "self1": None} for text in ("x + 1", "1 + x"))
+    assert js_live._outcome(one) == js_live._outcome(two)
+    assert js_live._outcome({**one, "type": "Error"}) != js_live._outcome({**two, "type": "Error"})

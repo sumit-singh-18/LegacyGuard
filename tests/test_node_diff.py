@@ -239,3 +239,62 @@ def test_the_text_names_what_changed_in_an_argument():
     assert before.endswith("arguments unchanged") and after.endswith("arguments changed")
     same = {**done, "state": {"args": lst(1), "self": None}}
     assert node_diff.pair_text(same, same) == ("returns undefined", "returns undefined")
+
+
+def _package(root: Path, name: str, meta: str, files: dict) -> None:
+    pkg = root / "node_modules" / name
+    pkg.mkdir(parents=True)
+    (pkg / "package.json").write_text(meta)
+    for rel, text in files.items():
+        (pkg / rel).write_text(text)
+
+
+# Functions put on the export by a loop: Node lists none of them for `import * as`, the compiler copies them all.
+KIT = 'const fns = { twice: (x) => 2 * x, half: (x) => x / 2 };\nfor (const k of Object.keys(fns)) exports[k] = fns[k];\n'
+
+
+@pytest.mark.parametrize("head", ["", "enum Kind { A, B }\n"])
+def test_a_whole_package_import_has_every_function_as_when_compiled(tmp_path, head):
+    old_text = head + "import * as kit from 'kit';\nconst start = kit.twice(1);\nexport function f(x: number) {\n  return kit.twice(x) + start;\n}\n"
+    old, new = trees(tmp_path, old_text, old_text.replace("kit.twice(x)", "kit.half(x)"), "src/k.ts")
+    for root in (old, new):
+        (Path(root) / "package.json").write_text('{"name": "p"}')
+        _package(Path(root), "kit", '{"name": "kit", "main": "index.js"}', {"index.js": KIT})
+    line = 4 + bool(head)
+    r = node_diff.check(old, new, "src/k.ts", "f", [{"id": 1, "args": [8]}], [line], [line])
+    assert r.status == "different", r.reason
+    assert (r.counterexample["old"]["v"]["v"], r.counterexample["new"]["v"]["v"]) == (18, 6)
+    assert (r.reached_old, r.reached_new) == ([line], [line])
+
+
+def test_a_whole_package_import_is_left_alone_where_node_reads_it_itself(tmp_path):
+    text = "import * as kit from 'kit';\nimport * as path from 'path';\nexport function f(x: number) {\n  return [typeof kit.twice, typeof kit.default, path.basename('a/b'), x].join();\n}\n"
+    dual = '{"name": "kit", "exports": {"import": "./index.mjs", "require": "./index.js"}}'
+    cases = {"own": (None, '{"name": "kit", "main": "index.js"}', "undefined,object,b,1"),  # a project of modules: no compiler rule
+             "dual": ('{"name": "p"}', dual, "function,undefined,b,1")}
+    for case, (project, meta, want) in cases.items():
+        old, new = trees(tmp_path / case, text, text, "src/k.ts")
+        for root in (old, new):
+            (Path(root) / "package.json").write_text(project or '{"name": "p", "type": "module"}')
+            _package(Path(root), "kit", meta, {"index.js": KIT, "index.mjs": "export const twice = (x) => 2 * x;\n"})
+        out = node_diff.run_tree(new, "src/k.ts", "f", [{"id": 1, "args": [1]}])[0]
+        assert out["k"] == "return", (case, out)
+        assert out["v"]["v"] == want, case
+
+
+def test_source_text_quoted_in_an_error_is_not_a_change(tmp_path):
+    base = ("'use strict';\nexport function f(x: number) {\n  const g = () => { return x + 1; };\n  Object.freeze(g);\n"
+            "  (g as any).extra.y = 1;\n}\nexport function mark(x: number) {\n  const g = () => { return x + 1; };\n"
+            "  (g as any).name = 'n';\n  return x;\n}\nexport function take(meta: any) {\n  const { req } = meta;\n  return req;\n}\n")
+    old, new = trees(tmp_path, base, base.replace("x + 1", "1 + x").replace("(meta: any)", "(info: any)").replace("= meta;", "= info;"), "src/m.ts")
+    r = node_diff.check(old, new, "src/m.ts", "mark", [{"id": 1, "args": [1]}], [], [])
+    assert r.status == "verified", r.reason
+    r = node_diff.check(old, new, "src/m.ts", "take", [{"id": 1, "args": [None]}], [13], [13])
+    assert r.status == "verified", r.reason
+    a = {"k": "raise", "type": "TypeError", "v": "Cannot assign to read only property 'name' of function '() => { a; }'"}
+    assert node_diff.comparable(a) != node_diff.comparable({**a, "v": a["v"].replace("'name'", "'length'")})
+    assert node_diff.comparable({**a, "type": "Error"})["v"] == a["v"]  # only the engine's own errors
+    own = {**a, "v": "Argument 1 of function 'add' must be a number"}  # a project's own message is compared whole
+    assert node_diff.comparable(own)["v"] == own["v"]
+    then = {"k": "return", "v": 1, "then": a}
+    assert node_diff.comparable(then)["then"]["v"].endswith("'<its source>'") and then["then"]["v"] == a["v"]  # the record itself is left as it was

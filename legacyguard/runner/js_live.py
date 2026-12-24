@@ -334,9 +334,11 @@ def _outcome(r: dict) -> dict:
     """The compared form: {"k", "v", "type"?, "state"}; what the call left unchanged is None."""
     def load(x):
         return json.loads(x) if isinstance(x, str) and x else None
+    from runner import node_diff
     out = {"k": r["k"], "v": load(r["v"]) if r["k"] == "return" else r["v"]}
     if r["k"] == "raise":
         out["type"] = r.get("type")
+        out["v"] = node_diff.engine_text(out["type"], out["v"])
     out["state"] = {"args": load(r.get("args1")), "self": load(r.get("self1"))}
     return out
 

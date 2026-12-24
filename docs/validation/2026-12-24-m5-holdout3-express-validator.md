@@ -66,3 +66,15 @@ One project, and one with good tests: live replay needs tests that call the edit
 down before the run). The sorting into "shows the change" and "incidental" is one reader's judgement.
 
 The project is spent: any number on it after a change is not clean.
+
+## After the run: two fixes (not clean numbers)
+
+1. **Whole-package imports** (`runners/node/loader-hooks.mjs`): `import * as _ from 'pkg'` of a CommonJS package now gives every function, as
+   compilers and bundlers do. Not in a project of modules (`"type": "module"`), not for packages with their own build for `import`.
+2. **Quoted source text** (`node_diff.engine_text`): Node's own errors that quote a function's text or name a variable are compared without it.
+
+The same 57 commits with the fixed guard: 33 found, 14 quiet, 0 broken, 10 unchecked. The totals hardly move; what changed is inside the
+commits: no function is called BROKEN any more (2 before), 9 untested functions now show a difference, and 5 differences that were only quoted
+text are gone. One commit got worse: 6cac357 was unchecked and now passes, on inputs without the value that matters. Alarms on the no-change
+commits are the same 6. On class-validator, tinycolor and ufo every function has
+the same status as before.

@@ -1,4 +1,4 @@
-# Handoff (2026-12-23, after live replay for TypeScript)
+# Handoff (2026-12-24, after the third held-out TypeScript project)
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
@@ -6,12 +6,18 @@ Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read 
 TypeScript. The project's own vitest and jest tests run for TypeScript since 2026-12-23. The running log is `docs/PROGRESS.md`; results are in
 `docs/validation/`; the current behaviour and limits are in `CLAUDE.md`.
 
+**Where the project stands:** `docs/ROADMAP.md` section 3f (milestones, targets, what blocks what).
+
+**Clean TypeScript number (2026-12-24):** express-validator, 33 of 57 found, 13 quiet, 11 unchecked; 13 found without live replay. All four TypeScript
+projects are spent; the next clean number needs a new one.
+
 **Next, in this order (Claude's recommendation):**
-1. A clean TypeScript number for the guard with live replay: a project never used here, pre-registered before any run. By the rule
-   used for class-validator (jest, by stars) the next candidate is express-validator. ufo, tinycolor and class-validator are spent.
-2. M6, the Go runner (`docs/research/2026-12-03-build-order-v1.md`). Go is not installed on this machine.
-3. JSX/TSX, then Express and Fastify routes.
-4. Weak passes from live calls in TypeScript (5 of 26 wrongly quiet): planted bugs on recorded calls, as Python has.
+1. Harmless TypeScript alarms: an unset optional parameter passed on (`[]` against `[undefined]`), a renamed class.
+2. Passes that say too much (13 of 57): planted bugs on recorded TypeScript calls, as Python has; live calls varied for methods too; what is
+   passed to a stand-in the test supplies.
+3. M7: one benchmark manifest over the Python and TypeScript cases that exist, plus harmless edits, at least 60 of each per language.
+4. M8 needs the user: which model runs the experiments (cluster access), a co-author, the method's name.
+5. M6 Go (needs Go installed), JSX/TSX, Express and Fastify routes: after the first preprint, unless the user decides otherwise.
 
 **Running the suite:** one run at a time per temp folder. In parts at once it needs a separate `TMPDIR` per part (5 parts: about
 5 minutes instead of 13). Set `LEGACYGUARD_TEST_JS` to a folder with vitest and jest (here `~/lg-validation/js-tools`).

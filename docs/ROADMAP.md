@@ -439,13 +439,44 @@ build order and fixed contracts: [build order v1](research/2026-12-03-build-orde
 | M4 | Python validation, **decision gate** | unchecked share on held-out set 2 clearly below run 4's 8/9, no new type-C false alarms **Failed 2026-12-07** ([M4](validation/2026-12-07-m4.md): 8 of 9). **M4b passed 2026-12-12** ([plan](research/2026-12-12-m4b-plan.md), [results](validation/2026-12-12-m4b.md)): held-out set 3, scripted v2, 4 of 8 unchecked (limit 4), no type-C DIFFERENT; Claude column 1 of 8 |
 | M4b mined set | 27 fresh Python bugs, reported apart | **run 2026-12-16** ([results](validation/2026-12-16-mined-results.md)): 7 found by the rule (4 show the bug, 1 false alarm, since fixed), 6 missed, 14 unchecked. Biggest gap: objects the guard cannot build. Claude-written harnesses not measured on it |
 | Live replay | the project's own tests run on old and new code, each call into an edited function compared in place | **built 2026-12-17** ([results](validation/2026-12-17-live-replay-results.md)): 49 fresh bugs, 16 found (9 without it), 14 missed (10), 19 unchecked (30); 1 false alarm in 152 edited functions, since fixed. Deeper variations (2026-12-17, [results](validation/2026-12-17-deeper-variations-results.md)): on 46 new fresh bugs 24 found (previous guard 23), 14 missed, 8 unchecked, 2 false alarms in 139. Next: passes on live calls that never take the bug's path, values derived from tree paths |
-| M5-M6 | TypeScript/JavaScript runner, then Go | same verdict kinds as the Python fixtures **M5 built 2026-12-14** ([plan](research/2026-12-13-m5-plan.md)): fixtures give DIFFERENT, VERIFIED, untested (reach, block), BROKEN. First real project (ufo, a tuning project): 3 of 65 behaviour-changing commits found at first, 54 after fixes, 7 wrongly verified ([results](validation/2026-12-16-m5-ufo.md)). **Held-out project (tinycolor): 9 of 20 found, 6 quiet, 5 unchecked** ([results](validation/2026-12-16-m5-holdout-tinycolor.md)). Own vitest and jest tests run since 2026-12-23 ([results](validation/2026-12-23-ts-own-tests.md)). **Second held-out project (class-validator): 4 of 26 found, 20 unchecked** ([results](validation/2026-12-23-m5-holdout2-class-validator.md)). Live replay for TypeScript built after it ([results](validation/2026-12-23-ts-live-replay.md), not clean: 14 of 26). M6 (Go) not started: needs Go installed |
+| M5-M6 | TypeScript/JavaScript runner, then Go | same verdict kinds as the Python fixtures **M5 built 2026-12-14** ([plan](research/2026-12-13-m5-plan.md)): fixtures give DIFFERENT, VERIFIED, untested (reach, block), BROKEN. First real project (ufo, a tuning project): 3 of 65 behaviour-changing commits found at first, 54 after fixes, 7 wrongly verified ([results](validation/2026-12-16-m5-ufo.md)). **Held-out project (tinycolor): 9 of 20 found, 6 quiet, 5 unchecked** ([results](validation/2026-12-16-m5-holdout-tinycolor.md)). Own vitest and jest tests run since 2026-12-23 ([results](validation/2026-12-23-ts-own-tests.md)). **Second held-out project (class-validator): 4 of 26 found, 20 unchecked** ([results](validation/2026-12-23-m5-holdout2-class-validator.md)). Live replay for TypeScript built after it ([results](validation/2026-12-23-ts-live-replay.md), not clean: 14 of 26). **Third held-out project (express-validator): 33 of 57 found, 13 quiet, 11 unchecked** ([results](validation/2026-12-24-m5-holdout3-express-validator.md)). M6 (Go) not started: needs Go installed |
 | M7-M9 | RegBench-X, experiments and preprint, in-the-loop study | see the build order |
 
 Open before M1 (the user decides): language order, API key or cluster model for CI/experiments, method name, hours per
 week, faculty co-author at M4.
 Answered 2026-12-03: TypeScript first; CI/experiment author likely the cluster model (access pending); name open
 (working: LegacyGuard tool, CADS method); hours not given; co-author being sought.
+
+## 3f. Where we are (2026-12-24)
+
+**The plan's schedule** ([build order](research/2026-12-03-build-order-v1.md); started 2026-12-03, day 21 today):
+
+| Milestone | Planned | State |
+|---|---|---|
+| M0 to M4 (Python: baseline, adapter, harnesses, assurance, gate) | 9 to 11 weeks | done 2026-12-12; the gate failed once and passed exactly at its limit |
+| M5 TypeScript/JavaScript | 4 to 5 weeks | done 2026-12-24 as planned (functions, methods, callers, own tests, live replay). JSX and routes were never part of it |
+| M6 Go | 3 to 4 weeks | not started; Go is not installed |
+| M7 benchmark (RegBench-X), at least 60 bugs and 60 harmless edits per language | 3 to 4 weeks | the replay tools and the Python and TypeScript cases exist; not yet one benchmark with one manifest |
+| M8 experiments and preprint | 4 weeks | not started; needs a model for the experiments (cluster access) and, by the plan, a co-author |
+| M9 study with Claude Code in the loop (stretch) | 3 to 4 weeks | not started; needs the same access |
+
+By planned effort that is 13 to 16 of 23 to 28 weeks up to the preprint (M0 to M8), a bit more than half.
+
+**Against the targets in section 4:**
+
+| Target | Python | TypeScript |
+|---|---|---|
+| Found, of those checked: over 70% | 24 of 38 (63%), mined set 3 | 33 of 46 (72%); 25 of 46 (54%) if only the main change counts |
+| False alarms on harmless edits: under 5% | 2 of 139 functions (1.4%) | 5 of 34 functions (15%), all from true but harmless internal differences: **missed** |
+| Not checked: under 30% | 8 of 46 (17%) | 11 of 57 (19%) |
+| 95% of checks under 10 s | 33 s per bug (several functions each): **missed** | 8.4 s per file |
+| SWE-bench patches (PatchDiff style) | not started | not planned |
+
+Different projects and rules, one run each: read them as a position, not as a comparison between languages. The Django time was never measured.
+
+**What this says about the order:** the tool part is close to its targets, the paper part has barely started. The harmless TypeScript alarms and the
+wrong passes matter more to a user than a third language. Recommended: (1) those two, (2) M7 for Python and TypeScript, (3) M8 on two languages, with
+Go after the first preprint unless the paper needs it. The research plan's risk table names scope creep as the likeliest way nothing finishes.
 
 ## 4. Success metrics to publish
 

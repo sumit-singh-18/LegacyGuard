@@ -447,3 +447,13 @@ until the reviewer passes it. Newest entries at the bottom.
 - **Review found:** the keyword `function` counted as a nested function; calls paired without the test file; a `var` named like a
   parameter; a probe reading a shadowed name; a hang in the new code only could pass; a changed argument was not shown; the replay
   tool mixed up inputs when it ran commits in threads (published run repeated: same result).
+
+## 2026-12-24
+
+- **Third held-out TypeScript project (express-validator, pre-registered in 06d7c9c, guard a414d86):** 33 of 57 behaviour-changing commits found, 13 wrongly
+  quiet, 11 unchecked; without live replay 13, 7, 36 and 1 broken. 25 of the 33 show the commit's own change.
+  `docs/validation/2026-12-24-m5-holdout3-express-validator.md`. Now spent.
+- **Fixed after it:** `import * as _` of a CommonJS package lacked its functions (two files wrongly called BROKEN); errors that quote source text read
+  as changes. Review found one mistake before any run: the live path used a name it had not imported, which would have shown only as "replaying them failed".
+- **Position review:** `docs/ROADMAP.md` section 3f.
+- Suite after it: 1285 passed, 11 skipped (3.12).

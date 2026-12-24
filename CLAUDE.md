@@ -1103,9 +1103,16 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
 - **Inputs and loading (2026-12-23):** `unknown`, `any` and type parameters get one value of every kind, function types get stand-in
   callbacks (`{"t": "js_fn"}`), `symbol` a symbol. The loader finds package files imported without their ending; a file only a
   compiler or bundler can load is untested, not BROKEN.
+- **Third held-out project (2026-12-24, express-validator, guard a414d86, pre-registered; `docs/validation/2026-12-24-m5-holdout3-express-validator.md`):**
+  33 of 57 found (13 without live replay), 13 quiet, 11 unchecked; 5 harmless alarms and 1 real in 58 no-change commits. Spent.
+- **Fixes after it:** `import * as x from "pkg"` of a CommonJS package is rewritten in place, at the same length, to the default import
+  (`loader-hooks.mjs::wholePackages`), because Node lists only the names it can read from the package's text; not under `"type": "module"`, not
+  for packages with an `import` build, not when `x.default` is used. `node_diff.engine_text` drops source text that V8 quotes in its own
+  TypeErrors (ordinary and live comparison). Limits: named imports Node cannot read are still untested; plain `.js` files other than the
+  edited one are not rewritten.
 - `tools/ts_replay.py --jobs` uses processes: `ts_inputs` keeps the current target in module variables, so threads mixed them up.
 - Tests: `tests/test_js_tests.py` (real tools when `LEGACYGUARD_TEST_JS` names a folder with vitest and jest; CI installs them),
-  `tests/test_js_live.py` (16), `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (9), `tests/test_node_diff.py` (21),
+  `tests/test_js_live.py` (17), `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (9), `tests/test_node_diff.py` (25),
   `tests/test_ts_adapter.py` (15), `tests/test_ts_check.py` (15), `tests/test_ts_project.py` (7); Node tests skip without Node's type stripping. CI sets
   up Node 24.
 

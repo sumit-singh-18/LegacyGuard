@@ -171,8 +171,26 @@ def _opaque(o: dict) -> bool:
     return o.get("k") == "return" and "then" not in o and isinstance(o.get("v"), dict) and o["v"].get("t") == "callable"
 
 
+# "Cannot assign to read only property 'x' of function '<all of its text>'"; the engine's exact wording, never a project's own
+_QUOTED = re.compile(r"^(Cannot assign to read only property '[^']*' of function )'.*", re.S)
+_UNPACKED = re.compile(r"^Cannot destructure (property '[^']*' of )?'.*' as it is ", re.S)
+
+
+def engine_text(kind: str | None, message):
+    """The engine words some of its own errors with the source text they happened in; another spelling is no other behaviour."""
+    if kind != "TypeError" or not isinstance(message, str):
+        return message
+    return _QUOTED.sub(r"\1'<its source>'", _UNPACKED.sub("Cannot destructure <its source> as it is ", message))
+
+
 def comparable(o: dict) -> dict:
-    return {k: o.get(k) for k in COMPARED_KEYS if k in o}
+    out = {k: o.get(k) for k in COMPARED_KEYS if k in o}
+    if out.get("k") == "raise":
+        out["v"] = engine_text(out.get("type"), out.get("v"))
+    then = out.get("then")
+    if isinstance(then, dict) and then.get("k") == "raise":
+        out["then"] = {**then, "v": engine_text(then.get("type"), then.get("v"))}
+    return out
 
 
 def _show(o: dict) -> str:
