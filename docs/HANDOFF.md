@@ -1,4 +1,4 @@
-# Handoff (2026-12-28, after the harmless TypeScript alarms)
+# Handoff (2026-12-28, after the fourth held-out TypeScript project)
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
@@ -8,16 +8,20 @@ TypeScript. The project's own vitest and jest tests run for TypeScript since 202
 
 **Where the project stands:** `docs/ROADMAP.md` section 3f (milestones, targets, what blocks what).
 
-**Clean TypeScript number (2026-12-24):** express-validator, 33 of 57 found, 13 quiet, 11 unchecked; 13 found without live replay. All four TypeScript
-projects are spent; the next clean number needs a new one.
+**Clean TypeScript numbers:** htmlparser2 (2026-12-28, `docs/validation/2026-12-28-m5-holdout4-htmlparser2.md`): 31 of 58 found, 10 quiet, 17 unchecked, harmless
+alarms on 25 of 222 edited functions (target below 5%: missed). express-validator (2026-12-24): 33 of 57 found, 13 quiet, 11 unchecked. All five
+TypeScript projects are spent; the next clean number needs a new one. Scripts and results: `~/lg-validation/ts/hp-*`.
 
 **Next, in this order (Claude's recommendation):**
-1. A clean check of the alarm rules (`runner/js_shape.py`, built 2026-12-28 from used projects): a new TypeScript project, pre-registered.
-2. Passes that say too much (13 of 57): planted bugs on recorded TypeScript calls, as Python has; live calls varied for methods too; what is
-   passed to a stand-in the test supplies.
-3. M7: one benchmark manifest over the Python and TypeScript cases that exist, plus harmless edits, at least 60 of each per language.
-4. M8 needs the user: which model runs the experiments (cluster access), a co-author, the method's name.
-5. M6 Go (needs Go installed), JSX/TSX, Express and Fastify routes: after the first preprint, unless the user decides otherwise.
+1. **Fault, open:** under `"target": "es5"` live replay's recording code is compiled with the project and loses the content of a `Set` (lines that ran are
+   not counted; `Map` and `Set` in recorded values not examined). The recording code must not go through the project's compiler.
+2. **Alarms from private state:** one general rule in place of the forms in `runner/js_shape.py`. Measure on the used projects what it costs in finds, then
+   check it on a new project, pre-registered.
+3. Passes that say too much (13 of 57, 10 of 58): new entries of a table outside the function as inputs; planted bugs on recorded
+   TypeScript calls, as Python has; live calls varied for methods too; what is passed to a stand-in the test supplies.
+4. M7: one benchmark manifest over the Python and TypeScript cases that exist, plus harmless edits, at least 60 of each per language.
+5. M8 needs the user: which model runs the experiments (cluster access), a co-author, the method's name.
+6. M6 Go (needs Go installed), JSX/TSX, Express and Fastify routes: after the first preprint, unless the user decides otherwise.
 
 **Running the suite:** one run at a time per temp folder. In parts at once it needs a separate `TMPDIR` per part (5 parts: about
 5 minutes instead of 13). Set `LEGACYGUARD_TEST_JS` to a folder with vitest and jest (here `~/lg-validation/js-tools`).

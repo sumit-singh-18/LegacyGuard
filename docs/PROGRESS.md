@@ -466,3 +466,9 @@ until the reviewer passes it. Newest entries at the bottom.
 - **Found while building it:** live replay again used a name it had not imported, which showed only as "replaying them failed".
   `tests/test_undefined_names.py` now checks every file of the guard for such names.
 - Suite after it: 1407 passed, 11 skipped (3.12).
+- **Fourth held-out TypeScript project (htmlparser2, pre-registered in cd90942, guard c4d8887):** 31 of 58 behaviour-changing commits found (21 show the
+  commit's own change), 10 wrongly quiet, 17 unchecked. Harmless alarms on 25 of 222 edited functions, 10 of 58 no-change commits: the
+  target is missed and the rules of the same day did not carry over. `docs/validation/2026-12-28-m5-holdout4-htmlparser2.md`. Now spent.
+- **Found by it, open:** in projects that compile to ES5, live replay does not count the lines that ran.
+- `tools/ts_oracle.py` and `tools/ts_replay.py` know `__tests__` and jest settings in `package.json`; `tests/test_ts_tools.py` (10).
+- Suite after it: 1417 passed, 11 skipped (3.12).

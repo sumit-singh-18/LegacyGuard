@@ -1117,6 +1117,10 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   (`Result.overlooked`, `diff.overlooked_text`: pass note, ledger, CI). A private field now in another container cannot be compared: untested
   when the call changed it (`Result.stored`), else overlooked. The function's own lists and public fields are never overlooked. On the used projects: no harmless alarm left of 5 and 2, one find gone
   that rested on an empty field only (class-validator 13 of 26).
+- **Fourth held-out project (2026-12-28, htmlparser2, guard c4d8887, pre-registered; `docs/validation/2026-12-28-m5-holdout4-htmlparser2.md`):** 31 of 58
+  found, 10 quiet, 17 unchecked; harmless alarms on 25 of 222 edited functions (private state in forms `js_shape` does not know). Spent.
+  **Open fault:** with `"target": "es5"` the recording code of live replay is compiled too, `[...set]` becomes an empty list there, and changed
+  lines that ran are reported as not reached.
 - `tests/test_undefined_names.py` finds names nobody defined in the guard's code: hooks fail open, so a missing import only made a check do less.
 - `tools/ts_replay.py --jobs` uses processes: `ts_inputs` keeps the current target in module variables, so threads mixed them up.
 - Tests: `tests/test_js_tests.py` (real tools when `LEGACYGUARD_TEST_JS` names a folder with vitest and jest; CI installs them),
