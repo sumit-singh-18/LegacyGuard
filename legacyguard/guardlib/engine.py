@@ -861,7 +861,7 @@ def targets_for(cfg, rel: str, data: dict, skipped: list | None = None) -> list[
     for t in targets.values():
         decl = intent.declaration_for(data, t.file, t.qualname)
         if decl and t.kind != "route":
-            t.declared = decl["examples"]
+            t.declared, t.scope = decl["examples"], decl.get("scope") or ""
     if after is not None and before is not None:
         now = {s.qualname: s for s in symbols.extract(after)[0]}
         then = {s.qualname: s for s in symbols.extract(before)[0]}
@@ -935,6 +935,22 @@ def prune_skipped(data: dict, changed: list[str]) -> None:
         store.pop(key, None)
 
 
+def _record_slowdown(cfg, data: dict, r, via: dict, wake: list) -> None:
+    # Task 6.6: its own finding kind, never a behavior difference. It wakes Claude in guarded and strict mode only,
+    # and nothing blocks on it.
+    evidence = "; ".join(differ.slowdown_text(s) for s in r.slowdowns[:differ.MAX_SHOWN]) or r.reason
+    waived = waivers.is_waived(cfg, "slowdown", r.file, r.qualname, r.code_hash)
+    f, new = ledger.add_finding(data, kind="slowdown", status=ledger.SLOWDOWN, source="diff", subject=r.subject, file=r.file, item=r.qualname,
+                                evidence=evidence, code_hash=r.code_hash, state="waived" if waived else "open",
+                                extra={"slowdowns": r.slowdowns[:differ.MAX_SHOWN], "inputs_compared": r.inputs_compared, **via}, reopen=True)
+    for old in data["findings"]:
+        if old is not f and old["file"] == r.file and old["item"] == r.qualname and (
+                old["kind"] in ("verified", "untested") or (old["kind"] == "slowdown" and old["state"] == "open")):
+            old["state"] = "superseded"
+    if new and f["state"] == "open" and cfg.mode in ("guarded", "strict"):
+        wake.append((f, r))
+
+
 def record(cfg, data: dict, results: list[differ.Result]) -> list[tuple[dict, differ.Result]]:
     """Add findings to the ledger. Returns new, unwaived differences (and, in guarded or strict mode, new slowdowns):
     the ones that may wake Claude."""
@@ -983,19 +999,7 @@ def record(cfg, data: dict, results: list[differ.Result]) -> list[tuple[dict, di
             if r.status == differ.SLOWDOWN and (source_status or differ.SLOWDOWN in statuses):
                 continue  # the edited function's own result already shows it
         if r.status == differ.SLOWDOWN:
-            # Task 6.6: its own finding kind, never a behavior difference. It wakes Claude in guarded and strict mode only,
-            # and nothing blocks on it.
-            evidence = "; ".join(differ.slowdown_text(s) for s in r.slowdowns[:differ.MAX_SHOWN]) or r.reason
-            waived = waivers.is_waived(cfg, "slowdown", r.file, r.qualname, r.code_hash)
-            f, new = ledger.add_finding(data, kind="slowdown", status=ledger.SLOWDOWN, source="diff", subject=r.subject, file=r.file, item=r.qualname,
-                                        evidence=evidence, code_hash=r.code_hash, state="waived" if waived else "open",
-                                        extra={"slowdowns": r.slowdowns[:differ.MAX_SHOWN], "inputs_compared": r.inputs_compared, **via}, reopen=True)
-            for old in data["findings"]:
-                if old is not f and old["file"] == r.file and old["item"] == r.qualname and (
-                        old["kind"] in ("verified", "untested") or (old["kind"] == "slowdown" and old["state"] == "open")):
-                    old["state"] = "superseded"
-            if new and f["state"] == "open" and cfg.mode in ("guarded", "strict"):
-                wake.append((f, r))
+            _record_slowdown(cfg, data, r, via, wake)
         elif r.status in (differ.DIFFERENT, differ.BROKEN):
             status = ledger.DIFFERENCE if r.status == differ.DIFFERENT else ledger.FAILURE
             shown = [{k: d[k] for k in ("call", "before", "after", "source")} for d in r.differences[:differ.MAX_SHOWN]]
@@ -1009,7 +1013,11 @@ def record(cfg, data: dict, results: list[differ.Result]) -> list[tuple[dict, di
                 callee = r.via.split()[-1]
                 callee_decl = next((d for k, d in (data.get("declarations") or {}).items()
                                     if k.startswith(f"{r.via_file}::") and k.rsplit("::", 1)[1].rsplit(".", 1)[-1] == callee), None)
-            intended = not r.declared_failures and (decl is not None or callee_decl is not None)
+            # A declaration with a scope covers only differences judged to lie inside that very scope; one stored while
+            # this check was running has judged nothing yet.
+            scope = (decl or {}).get("scope") or ""
+            covered = decl is not None and (not scope or (r.scope == scope and r.scope_only))
+            intended = not r.declared_failures and (covered or callee_decl is not None)
             if r.declared_failures:
                 evidence = "; ".join(f"{d['call']} declared {d['expected']} got {d['got']}" for d in r.declared_failures[:differ.MAX_SHOWN])
             if r.unreached_note:
@@ -1020,6 +1028,13 @@ def record(cfg, data: dict, results: list[differ.Result]) -> list[tuple[dict, di
                 evidence += f". {r.clock_note}"
             if getattr(r, "feedback_only", False):
                 evidence += f". {differ.FEEDBACK_ONLY_TEXT}"
+            if r.scope_note:
+                evidence += f". {r.scope_note}"
+            elif scope and r.scope != scope and not intended:
+                evidence += f". The change was declared for calls where `{scope}` while this check ran, so that scope was not applied to it"
+            if intended and not covered and callee_decl.get("scope"):
+                evidence += (f". The change was declared in {callee} for calls where `{callee_decl['scope']}`; that scope is about "
+                             f"{callee}'s arguments and was not applied to this caller")
             state = "waived" if waived else "intended" if intended else "open"
             extra = {"counterexamples": r.differences[:differ.MAX_SHOWN], "inputs_compared": r.inputs_compared,
                      "statements": [r.statements_reached, r.statements_total], **via}
@@ -1031,11 +1046,20 @@ def record(cfg, data: dict, results: list[differ.Result]) -> list[tuple[dict, di
                 extra["carved"] = {"captured": r.carved_captured, "added": r.carved_added, "replayed": r.carved_replayed,
                                    "already": r.carved_already, "unstored": r.carved_unstored}
             if intended:
-                extra["intent"] = (decl or callee_decl)["description"]
+                extra["intent"] = (decl if covered else callee_decl)["description"]
+            if r.scope:
+                extra["scope"], extra["scope_note"] = r.scope, r.scope_note
             if r.declared_failures:
                 extra["declared_failures"] = r.declared_failures[:differ.MAX_SHOWN]
             f, new = ledger.add_finding(data, kind="behavior_difference", status=status, source="diff", subject=r.subject, file=r.file, item=r.qualname, evidence=evidence,
                                         code_hash=r.code_hash, state=state, extra=extra, reopen=True)
+            if not new and r.scope and r.scope == scope and f["state"] in ("open", "intended"):
+                # The same code judged under a scope declared since: the finding takes this judgement, and one that was
+                # intended and no longer is counts as new.
+                new = f["state"] == "intended" and state == "open"
+                if new:
+                    data["stop_blocked_for"] = [i for i in data.get("stop_blocked_for") or [] if i != f["id"]]
+                f.update({"evidence": evidence, "state": state, **extra})
             for old in data["findings"]:
                 if old is not f and old["kind"] == "behavior_difference" and old["file"] == r.file and old["item"] == r.qualname and old["state"] == "open":
                     old["state"] = "superseded"
@@ -1044,6 +1068,13 @@ def record(cfg, data: dict, results: list[differ.Result]) -> list[tuple[dict, di
                     old["state"] = "superseded"
             if new and state == "open":
                 wake.append((f, r))
+            slow = differ.slowdown_outside(r)
+            if slow is not None:
+                _record_slowdown(cfg, data, slow, via, wake)
+            elif r.scope_only:
+                for old in data["findings"]:
+                    if old["kind"] == "slowdown" and old["state"] == "open" and old["file"] == r.file and old["item"] == r.qualname:
+                        old["state"] = "resolved"
         elif r.status == differ.DONE:
             for old in data["findings"]:
                 if old["file"] == r.file and old["item"] == r.qualname and old["kind"] in ("behavior_difference", "slowdown", "untested", "verified") and old["state"] in ("open", "recorded"):
@@ -1063,6 +1094,7 @@ def record(cfg, data: dict, results: list[differ.Result]) -> list[tuple[dict, di
                                                  (f"; {live.text(r)}" if getattr(r, "live_calls", 0) else "") +
                                                  (f"; {differ.placeholder_text(r)}" if r.placeholder_inputs else "") +
                                                  (f"; {differ.overlooked_text(r)}" if getattr(r, "overlooked", None) else "") +
+                                                 (f"; {r.scope_note}" if getattr(r, "scope_note", "") else "") +
                                                  (f"; {r.reason}" if getattr(r, "route", False) and r.reason else ""),
                                         code_hash=r.code_hash, state="recorded",
                                         extra={"inputs_compared": r.inputs_compared, "mutants": [r.mutants_killed, r.mutants_total],
@@ -1072,12 +1104,15 @@ def record(cfg, data: dict, results: list[differ.Result]) -> list[tuple[dict, di
                                                "assurance": getattr(r, "assurance", None) or {}, **via})
             if not new:
                 f["state"] = "recorded"
+                if getattr(r, "scope_note", "") and r.scope_note not in f["evidence"]:
+                    f["evidence"] += f"; {r.scope_note}"
         else:
             for old in data["findings"]:
                 if old["file"] == r.file and old["item"] == r.qualname and old["kind"] in ("verified", "untested") and old["state"] == "recorded":
                     old["state"] = "superseded"
             f, new = ledger.add_finding(data, kind="untested", status=ledger.UNTESTED, source="diff", subject=r.subject, file=r.file, item=r.qualname,
-                                        evidence=f"untested because it {r.reason}" if r.reason.startswith(("needs", "writes", "starts")) else f"untested because: {r.reason}",
+                                        evidence=(f"untested because it {r.reason}" if r.reason.startswith(("needs", "writes", "starts")) else
+                                                  f"untested because: {r.reason}") + (f"; {r.scope_note}" if getattr(r, "scope_note", "") else ""),
                                         code_hash=r.code_hash, state="recorded")
             if not new:
                 f["state"] = "recorded"

@@ -35,6 +35,7 @@ import time
 import types
 
 import lg_codec
+import lg_scope
 import lg_worker
 
 CFG: dict = {}
@@ -528,6 +529,7 @@ def _child(fn, code, args: dict, change, target, body, fd) -> None:
         if change is not None:
             _put(args, *change)  # behind the blocks: a setter or a constructor of the project may run
         _, forms = _entry(code, args)
+        judged = lg_scope.judge(target["scope"], args) if target.get("scope") else None
         if body is not None:
             fn.__code__ = body
         pos, kw = _call_args(code, args)
@@ -560,6 +562,8 @@ def _child(fn, code, args: dict, change, target, body, fd) -> None:
         except Exception as exc:  # noqa: BLE001
             out = _outcome("raise", exc, code, args, forms)
         out["lines"] = sorted(lines)
+        if judged is not None:
+            out["scope"] = judged
     except BaseException:  # noqa: BLE001
         out = {"outcome": "lost"}
     try:
@@ -714,7 +718,8 @@ def _begin(frame, target):
     except Exception:  # noqa: BLE001
         pass
     return {"frame": frame, "target": target, "args": args, "forms": forms, "lines": set(), "exc": None, "yields": None,
-            "in": sig, "n": n, "shown": _shown(args)}
+            "in": sig, "n": n, "shown": _shown(args),
+            "scope": lg_scope.judge(target["scope"], args) if target.get("scope") else None}  # now: the call may change them
 
 
 def _finish(call, frame, arg) -> bool:
@@ -737,7 +742,7 @@ def _finish(call, frame, arg) -> bool:
            else _outcome("return", arg, code, call["args"], call["forms"], yields))
     rec["read"] += READ[0] - began
     rec["kept"].append({"test": STATE["test"], "in": call["in"], "n": call["n"], "lines": sorted(call["lines"]), "o": out,
-                        "call": call["shown"]})
+                        "call": call["shown"], **({"scope": call["scope"]} if call["scope"] else {})})
     return True
 
 

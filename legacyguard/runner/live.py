@@ -28,7 +28,7 @@ from indexer.coverage_map import clean_env
 from runner import affected_tests, examples, lg_codec, mutants, os_sandbox, scratch
 
 RUNNER = Path(__file__).resolve().parent
-PLUGIN_FILES = ("lg_codec.py", "lg_live.py", "lg_stubs.py", "lg_worker.py", "lgrand.py")
+PLUGIN_FILES = ("lg_codec.py", "lg_live.py", "lg_scope.py", "lg_stubs.py", "lg_worker.py", "lgrand.py")
 DEFAULTS = {"enabled": True, "timeout_s": 40, "max_files": 8, "vary": True}
 MAX_BASES = 5
 SPARE_BASES = 7
@@ -177,7 +177,8 @@ def _watch(t, tree_root: str, old: bool, edit: dict | None) -> dict | None:
     return {"key": t.qualname, "file": t.file, "name": t.qualname.rsplit(".", 1)[-1], "first": found[0], "def": found[1],
             "last": found[2], "gate": gate, "attrs": _chains(t.source, t.new_source),
             "patterns": (edit or {}).get("patterns") or [], "matched": (edit or {}).get("matched") or [],
-            "probed": _probed(t.source, t.new_source), "want": MAX_BASES, "pool": _pool(t, edit), "vary_s": VARY_S}
+            "probed": _probed(t.source, t.new_source), "want": MAX_BASES, "pool": _pool(t, edit), "vary_s": VARY_S,
+            "scope": t.scope}
 
 
 # ---- one pytest run ----
@@ -260,6 +261,15 @@ def _same_depth(x: dict, y: dict) -> bool:
     return all(dx[k] == dy[k] for k in set(dx) & set(dy))
 
 
+def _sort_scope(got: dict, scope: str, judged: dict | None, row: dict | None) -> None:
+    """Count one compared call and file its difference: under "intended" when a declared scope is true for the call."""
+    from runner import diff
+    judged = diff._scope_of({"scope": judged}) if scope else None
+    got["outside"] += judged is not None and not judged["in"]
+    if row is not None:
+        got["intended" if judged and judged["in"] else "differences"].append({**row, "scope": judged} if judged else row)
+
+
 def _difference(call: str, test: str, ca: dict, cn: dict, source: str) -> dict:
     from runner import diff
     same_state = lg_codec.same(ca.get("s") or {}, cn.get("s") or {})
@@ -270,9 +280,10 @@ def _difference(call: str, test: str, ca: dict, cn: dict, source: str) -> dict:
             "noise": same_state and ca["k"] == cn["k"] == "return" and diff._float_noise(ca["v"], cn["v"]), "clock_only": False, "test": test}
 
 
-def _compare(name: str, a: dict, b: dict, n: dict, masks: tuple) -> dict:
+def _compare(name: str, a: dict, b: dict, n: dict, masks: tuple, scope: str = "") -> dict:
     """{"differences", "compared", "returned", "noisy", "lines_old", "lines_new", "bases"} for one function's calls."""
-    got = {"differences": [], "compared": 0, "returned": 0, "noisy": 0, "lines_old": set(), "lines_new": set(), "bases": []}
+    got = {"differences": [], "intended": [], "outside": 0, "compared": 0, "returned": 0, "noisy": 0, "lines_old": set(), "lines_new": set(),
+           "bases": []}
     ib, i_n = ({(r["test"], r["in"], r["n"]): r for r in x["kept"]} for x in (b, n))
     # Everything the old code was seen to do on one input within one test, in either run. A result that depends on
     # something the digest does not show (a cache, a drawn value) gives several, and then one of them in the new code is
@@ -303,9 +314,10 @@ def _compare(name: str, a: dict, b: dict, n: dict, masks: tuple) -> dict:
             got["returned"] += ca["k"] == "return"
             got["lines_old"] |= set(ra["lines"])
             got["lines_new"] |= set(rn["lines"])
-            got["differences"].append(_difference(f"{name}({ra['call']}) in {ra['test']}", ra["test"], ca, cn, "live"))
+            _sort_scope(got, scope, rn.get("scope"), _difference(f"{name}({ra['call']}) in {ra['test']}", ra["test"], ca, cn, "live"))
         elif not (ra["o"].get("opaque") or rn["o"].get("opaque")):
             # A returned function or iterator: equal names say nothing about what it does, so it is no evidence.
+            _sort_scope(got, scope, rn.get("scope"), None)
             got["compared"] += 1
             got["returned"] += ca["k"] == "return"
             got["lines_old"] |= set(ra["lines"])
@@ -331,8 +343,8 @@ def _pick(bases: list[dict]) -> list[list]:
     return [[r["test"], r["in"], r["n"]] for r in out]
 
 
-def _compare_varied(name: str, a: dict, b: dict, n: dict, masks: tuple) -> dict:
-    got = {"differences": [], "compared": 0, "returned": 0, "noisy": 0, "lines_old": set(), "lines_new": set(), "killed": 0, "total": 0,
+def _compare_varied(name: str, a: dict, b: dict, n: dict, masks: tuple, scope: str = "") -> dict:
+    got = {"differences": [], "intended": [], "outside": 0, "compared": 0, "returned": 0, "noisy": 0, "lines_old": set(), "lines_new": set(), "killed": 0, "total": 0,
            "survived": []}
     from runner import diff
     ib, i_n = ({tuple(v["base"]): v for v in x["varied"]} for x in (b, n))
@@ -362,9 +374,9 @@ def _compare_varied(name: str, a: dict, b: dict, n: dict, masks: tuple) -> dict:
             got["returned"] += ca["k"] == "return"
             got["lines_old"] |= set(oa.get("lines") or ())
             got["lines_new"] |= set(on.get("lines") or ())
-            if not same:
-                change = text.rsplit("#", 1)[0]
-                got["differences"].append(_difference(f"{name}({va['call']}) in {va['base'][0]}, with {change}", va["base"][0], ca, cn, "live-varied"))
+            change = text.rsplit("#", 1)[0]
+            _sort_scope(got, scope, on.get("scope"), None if same else
+                        _difference(f"{name}({va['call']}) in {va['base'][0]}, with {change}", va["base"][0], ca, cn, "live-varied"))
     got["total"], got["killed"] = len(caught), sum(caught.values())
     got["survived"] = [c for c, hit in caught.items() if not hit][:5]
     return got
@@ -382,6 +394,8 @@ def _merge(t, r, got: dict) -> None:
     from runner import diff
     r.live_compared += got["compared"]
     r.live_noisy += got["noisy"]
+    r.intended += sorted(got["intended"], key=_rank)   # inside a declared scope: agreement as far as the rest goes
+    r.outside_compared += got["outside"]
     if got["differences"]:
         useless = r.status == diff.DIFFERENT and diff.placeholder_only(r)
         r.differences = sorted(got["differences"], key=_rank) + r.differences
@@ -483,7 +497,7 @@ def run(cfg, conn, baseline_root: str, work_root: str, targets: list, results: d
         r = results[t.qualname]
         ra, rb, rn = (x["records"][t.qualname] for x in (a, b, n))
         name = t.qualname.rsplit(".", 1)[-1]
-        got = _compare(name, ra, rb, rn, masks)
+        got = _compare(name, ra, rb, rn, masks, t.scope)
         r.live_calls = len(ra["kept"])
         if not ra["kept"]:
             r.live_note = NOTE["calls"]
@@ -513,7 +527,7 @@ def run(cfg, conn, baseline_root: str, work_root: str, targets: list, results: d
     masks = tuple(x.get("masked") or [] for x in (a, b, n))
     for t, _, _ in again:
         r = results[t.qualname]
-        got = _compare_varied(t.qualname.rsplit(".", 1)[-1], *(x["records"][t.qualname] for x in (a, b, n)), masks)
+        got = _compare_varied(t.qualname.rsplit(".", 1)[-1], *(x["records"][t.qualname] for x in (a, b, n)), masks, t.scope)
         r.live_varied = got["compared"]
         if got["total"] and (not r.mutants_total or got["killed"] / got["total"] > r.mutants_killed / r.mutants_total):
             r.mutants_total, r.mutants_killed, r.mutants_survived = got["total"], got["killed"], got["survived"]

@@ -42,6 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import lg_codec  # noqa: E402
+import lg_scope  # noqa: E402
 import lg_stubs  # noqa: E402
 import lgrand  # noqa: E402
 
@@ -1702,6 +1703,7 @@ class FrozenDate(_dt.date, metaclass=_SameAsReal):
         return _REAL["date"].fromtimestamp(_tick())
 
 
+lg_scope.trust(FrozenDatetime, FrozenDate)
 _SWAPS = {id(_REAL["dt"]): FrozenDatetime, id(_REAL["date"]): FrozenDate, id(_REAL["time"]): _fake_time,
           id(_REAL["time_ns"]): _fake_time_ns, id(_REAL["uuid4"]): _fake_uuid4, id(_REAL["uuid1"]): _fake_uuid1,
           id(_REAL["sleep"]): _fake_sleep, id(_REAL["get_ident"]): _fake_get_ident,
@@ -2990,7 +2992,7 @@ def run_function(spec, root_real):
         position = indexes[index] if index < len(indexes) else index
         if per_call is not None:
             per_call[0] = set()
-        results.append(_call_once(fn, item, make_self, position, trace, limit))
+        results.append(_call_once(fn, item, make_self, position, trace, limit, spec.get("scope") or ""))
         seconds[-1], limits[-1], clock_reads[-1] = LAST_CALL["seconds"], limit, LAST_CALL.get("clock_reads")
         if per_call is not None:
             input_lines[-1] = sorted(per_call[0])
@@ -3256,7 +3258,33 @@ def _raise_facts(exc) -> dict:
     return out
 
 
-def _call_once(fn, item, make_self, index: int, trace=None, seconds: float = CALL_TIMEOUT_S) -> dict:
+SCOPE_S = 1.0  # one evaluation of a declared change's scope
+
+
+def _in_scope(scope: str, fn, pos: list, kw: dict) -> dict:
+    """lg_scope.judge on the arguments this call is about to get, defaults filled in. It runs behind the same blocks as
+    the call. What it blocked or recorded is forgotten: that is not the function's own doing."""
+    if LAST_CALL.get("call"):
+        return lg_scope.unjudged("the harness's own call() decides the arguments, so the scope could not be applied")
+    try:
+        got = inspect.signature(fn).bind(*pos, **kw)
+        got.apply_defaults()
+    except Exception as exc:  # noqa: BLE001
+        return lg_scope.unjudged(f"its arguments could not be matched to the parameters ({type(exc).__name__}: {str(exc)[:120]})")
+    blocks, events = len(BLOCKS), len(lg_stubs.EVENTS)
+    was, _IN_CALL["active"] = _IN_CALL["active"], True
+    setup_was, SETUP["on"] = SETUP["on"], False
+    try:
+        return _with_timeout(lambda: lg_scope.judge(scope, dict(got.arguments)), SCOPE_S)
+    except CallTimeout:
+        return lg_scope.unjudged("the scope did not finish within its time limit")
+    finally:
+        _IN_CALL["active"], SETUP["on"] = was, setup_was
+        del BLOCKS[blocks:]
+        del lg_stubs.EVENTS[events:]
+
+
+def _call_once(fn, item, make_self, index: int, trace=None, seconds: float = CALL_TIMEOUT_S, scope: str = "") -> dict:
     """One input through fn, with a fresh seed, clock and instance. The outcome as the comparison reads it.
 
     While the call runs (self snapshot, the call, its value, message and state), input numbers that equal a registered
@@ -3264,12 +3292,12 @@ def _call_once(fn, item, make_self, index: int, trace=None, seconds: float = CAL
     if CHAR["on"]:
         seconds = min(seconds, CHAR["call_limit"])
     try:
-        return _call_once_inner(fn, item, make_self, index, trace, seconds)
+        return _call_once_inner(fn, item, make_self, index, trace, seconds, scope)
     finally:
         lg_codec.clear_collisions()
 
 
-def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> dict:
+def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float, scope: str = "") -> dict:
     start = len(BLOCKS)
     LAST_CALL["seconds"] = LAST_CALL["clock_reads"] = None
     for key in ("recipe", "args_canon", "call", "harness_self", "then_call"):
@@ -3298,6 +3326,8 @@ def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> 
         lg_codec.set_collisions(numbers)
     except Exception:  # noqa: BLE001 - fail open: today's masking
         lg_codec.clear_collisions()
+    # Before the call: the function may change its arguments. Beside the outcome, never compared.
+    judged = _in_scope(scope, fn, pos, kw) if scope else None
     self_before = _self_before(fn, watched)
     # Sprint 7.7 (characterize, run A): did the call draw from a seeded generator or read the clock (_count_read)?
     watch = CHAR["on"] and DET["on"]
@@ -3367,6 +3397,8 @@ def _call_once_inner(fn, item, make_self, index: int, trace, seconds: float) -> 
             outcome["io"] = list(lg_stubs.EVENTS)
     if len(BLOCKS) > start:
         outcome["blocked_kinds"] = sorted(set(BLOCKS[start:]))
+    if judged is not None:
+        outcome["scope"] = judged
     return _with_recipe(outcome)
 
 

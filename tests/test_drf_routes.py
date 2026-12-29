@@ -1205,8 +1205,8 @@ def test_worker_never_imports_rest_framework():
     """Acceptance 5: the target-side files import only the standard library (and each other) at import time, and never
     rest_framework; the guard-side readers are ast only."""
     import ast
-    std = set(sys.stdlib_module_names) | {"lg_codec", "lg_stubs", "lgrand", "__future__"}
-    for name in ("lg_worker.py", "lg_codec.py", "legacyguard_harvest.py"):
+    std = set(sys.stdlib_module_names) | {"lg_codec", "lg_scope", "lg_stubs", "lgrand", "__future__"}
+    for name in ("lg_worker.py", "lg_codec.py", "lg_scope.py", "legacyguard_harvest.py"):
         tree = ast.parse((diff.WORKER.parent / name).read_text())
         top = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))]
         mods = {a.name.split(".")[0] for n in top if isinstance(n, ast.Import) for a in n.names}

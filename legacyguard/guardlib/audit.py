@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from guardlib import baseline, checks, contracts_parse as cp, engine, ledger, paths, symbol_diff, symbols, virtual, waivers
+from guardlib import baseline, checks, contracts_parse as cp, engine, intent, ledger, paths, symbol_diff, symbols, virtual, waivers
 from indexer import db as idb
 from runner import diff as differ
 from runner import scratch
@@ -292,6 +292,7 @@ def _behavior_findings(cfg, data, changed):
             targets = engine.targets_for(cfg, rel, data)
             checked = {(f["item"], f["code_hash"]) for f in data["findings"] if f["file"] == rel and f["kind"] in ("verified", "untested", "behavior_difference", "slowdown")
                        and f["state"] in ("open", "recorded", "waived")}
+            checked -= {(f["item"], f["code_hash"]) for f in data["findings"] if f["file"] == rel and intent.awaits_scope(data, f)}
             todo = [t for t in targets if (t.qualname, t.code_hash) not in checked]
             if todo:
                 engine.record(cfg, data, differ.run(cfg, str(baseline.baseline_dir(cfg)), root, todo))

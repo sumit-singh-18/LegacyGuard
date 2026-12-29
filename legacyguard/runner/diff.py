@@ -9,7 +9,7 @@ import re
 import subprocess
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from guardlib import config as cfgmod
@@ -51,6 +51,7 @@ class Target:
     new_source_start: int = 0                      # first line of `new_source` in the edited file (Task 6.8e)
     requests: list = field(default_factory=list)   # kind "route": the HTTP requests to send (roadmap C3)
     declared: list = field(default_factory=list)   # inputs with an "expect" from declare_change (roadmap D1)
+    scope: str = ""                                # the declaration's scope: an expression over the arguments (lg_scope)
     # A caller (via) passes only if its inputs ran the edited function's changed statements. Two steps away, that is
     # still the edited function, not the caller in between.
     # Every edited function this caller reaches counts (see caller_gate): new-tree statements, plus old-tree ones for
@@ -100,6 +101,13 @@ class Result:
     inputs_with_io: int = 0         # inputs whose run made database or HTTP calls (answered by stand-ins, roadmap C1)
     declared_failures: list = field(default_factory=list)  # declared examples that do not hold on the new code (roadmap D1)
     declared_checked: int = 0
+    # A declaration with a scope: differences on inputs inside it are kept in `intended`, and `differences` holds the
+    # others, until settle_scope. With none outside, scope_only is set and `differences` shows the intended ones.
+    scope: str = ""
+    intended: list = field(default_factory=list)
+    scope_only: bool = False
+    scope_note: str = ""
+    outside_compared: int = 0       # compared inputs the scope is not true for
     mutants_total: int = 0          # planted bugs run after a pass (roadmap B6)
     mutants_killed: int = 0
     mutants_survived: list = field(default_factory=list)
@@ -680,6 +688,67 @@ def drop_blind_passes(targets: list, results: dict) -> None:
         r.reason = f"{BLIND_REASON}: none of {r.mutants_total} bugs planted in them changed a result"
 
 
+NOT_JUDGED = "its arguments could not be judged"
+
+
+def _scope_of(outcome: dict) -> dict:
+    """The new run's judgement of one input: {"in", "why"}. The declaration describes the current code, so its
+    parameters and defaults count. An input nothing judged is outside, and says so."""
+    return outcome.get("scope") or {"in": False, "why": NOT_JUDGED}
+
+
+def _declared_difference(item: dict, oa: dict, ob: dict, on: dict, ids: tuple, use_self_diff: bool) -> dict | None:
+    """A declared example on which old and new code differ: the declared change, observed. None when they agree or the
+    old code gave nothing to compare."""
+    ca, cb, cn = _comparable(oa), _comparable(ob), _comparable(on)
+    if ca is None or cn is None or (use_self_diff and (cb is None or not lg_codec.same_run(ca, cb, ids[0], ids[1]))):
+        return None
+    if lg_codec.same_run(ca, cn, _excusable(ca, cb if use_self_diff else None, ids[0], ids[1]), ids[2]):
+        return None
+    return {"call": item.get("call") or "", "before": _show_outcome(ca, cn), "after": _show_outcome(cn, ca), "source": "declared",
+            "args": item["args"], "has_self": item.get("has_self", False), "before_raw": ca, "after_raw": cn, "special": False,
+            "state": False, "placeholder_self": False, "noise": False, "clock_only": False, "scope": _scope_of(on)}
+
+
+def settle_scope(t: Target, r: Result) -> None:
+    """Say how a scoped declaration fared once every source of inputs has been compared (declare_change with a scope).
+    Until here an intended difference was treated as agreement, so the status tells about the calls outside the scope."""
+    if not t.scope:
+        return
+    r.scope = t.scope
+    if r.status == BROKEN:
+        return
+    where, n = f"calls where `{t.scope}`", len(r.intended)
+    inside = f"{n} differing input{'s' if n != 1 else ''}"
+    if r.differences:
+        r.scope_note = (f"The change was declared only for {where}. "
+                        + (f"{inside} inside that scope count{'s' if n == 1 else ''} as intended; the ones shown lie outside it" if n else
+                           "None of the differing inputs lies inside that scope: declared but not observed"))
+        failed = [d["scope"]["why"] for d in r.differences if (d.get("scope") or {}).get("why")]
+        if failed:
+            r.scope_note += (f". On {len(failed)} of the differing inputs the scope gave no answer, which counts as outside "
+                             f"({failed[0]})")
+        return
+    if not n:
+        if r.inputs_compared:
+            r.scope_note = f"The change declared for {where} was declared but not observed: no compared input inside that scope differs"
+        return
+    if r.outside_compared:
+        rest = f"{r.outside_compared} compared inputs lie outside it and none of them differs"
+    else:
+        rest = "no compared input lies outside it, so nothing is known about other calls"
+    if r.status == UNTESTED and r.reason:
+        rest += f"; this is not a pass for them: {r.reason}"
+    slow = [s for s in r.slowdowns if (s.get("scope") or {}).get("in")]   # the others get a finding of their own (engine.record)
+    if slow:
+        rest += f"; an input inside it also ran longer: {slowdown_text(slow[0])}"
+    r.scope_note = f"The change was declared for {where}. All {inside} found lie inside that scope; {rest}" if n > 1 else \
+        f"The change was declared for {where}. The one differing input found lies inside that scope; {rest}"
+    if not r.declared_failures:
+        r.status, r.reason, r.scope_only = DIFFERENT, "", True
+        r.differences = list(r.intended)
+
+
 def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | None, n: dict | None, use_self_diff: bool) -> Result:
     r = Result(target.file, target.qualname, UNTESTED, target.code_hash, inputs_tried=len(items))
     if a is None or n is None or (use_self_diff and b is None):
@@ -725,6 +794,10 @@ def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | Non
             if not intent.matches(item["expect"], on, ids_n):
                 r.declared_failures.append({"call": item.get("call", show_call(target, item)), "expected": intent.describe(item["expect"]),
                                             "got": intent.got_text(on)})
+            if target.scope:
+                seen = _declared_difference(item, oa, ob, on, (ids_a, ids_b, ids_n), use_self_diff)
+                if seen is not None:
+                    (r.intended if seen["scope"]["in"] else r.differences).append(seen)
             continue
         blocked.update(oa.get("blocked_kinds", []))
         blocked.update(on.get("blocked_kinds", []))
@@ -763,17 +836,20 @@ def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | Non
             r.inputs_with_io += 1
         if ca["k"] == "return":
             r.inputs_completed += 1
+        judged = _scope_of(on) if target.scope else None
+        r.outside_compared += judged is not None and not judged["in"]
         ids_o = _excusable(ca, cb, ids_a, ids_b)
         if not lg_codec.same_run(ca, cn, ids_o, ids_n):
             # lg_codec.same_run: an input number that equals a live pid on one side is written as a token there, and is
             # equal to the pid label or the number in that position.
             same_state = (lg_codec.same_run(ca.get("s") or {}, cn.get("s") or {}, ids_o, ids_n)
                           and lg_codec.same_run({"x": ca.get("io")}, {"x": cn.get("io")}, ids_o, ids_n))
-            r.differences.append({"call": show_call(target, item, oa), "before": _show_outcome(ca, cn), "after": _show_outcome(cn, ca), "source": item["source"],
+            (r.intended if judged and judged["in"] else r.differences).append({"call": show_call(target, item, oa), "before": _show_outcome(ca, cn), "after": _show_outcome(cn, ca), "source": item["source"],
                                   **({"recipe": oa.get("recipe"), "harness": item["harness"]} if item.get("harness") else {}),
                                   **({"base": item["base"]} if item.get("base") else {}), "args": item["args"], "has_self": item.get("has_self", False), "before_raw": ca, "after_raw": cn,
                                   "special": _has_special(item), "state": not same_state, "placeholder_self": on_placeholder,
                                   "noise": same_state and ca["k"] == "return" and cn["k"] == "return" and _float_noise(ca["v"], cn["v"]),
+                                  **({"scope": judged} if judged else {}),
                                   "clock_only": _clock_only(reads_a[i] if i < len(reads_a) else None,
                                                              reads_n[i] if i < len(reads_n) else None, ca, cn)})
     # A pass must rest on inputs that ran every changed statement (D-043). Guessed values for an untyped parameter often
@@ -1434,6 +1510,8 @@ def function_spec(cfg, conn, t: Target, harvest: dict, work_root: str, alias_cac
         return None, [], sym, "", NO_INPUTS_REASON, ex
     module, sys_rel = module_for(t.file, work_root)
     spec = {"module": module, "qualname": t.qualname, "inputs": items}
+    if t.scope:
+        spec["scope"] = t.scope
     self_calls = _self_calls(cfg, conn, t, work_root)
     if self_calls:
         spec["self_calls"] = self_calls
@@ -2187,6 +2265,8 @@ def _run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest
         if os.environ.get("LG_LIVE_DEBUG"):
             raise
     drop_blind_passes(targets, results)
+    for t in targets:
+        settle_scope(t, results[t.qualname])
     for r in results.values():
         with contextlib.suppress(Exception):
             name_hidden_differences(r)
@@ -2368,7 +2448,7 @@ def set_verdicts(targets: list, runnable: dict, results: dict, a: dict | None, n
             r.strength = rec.get("strength") or "weak"
             if not r.assurance:
                 r.assurance = {**rec, "samples": "none"}
-        r.verdict = assurance.verdict(r.status, r.reason, strength_label=r.strength or None)
+        r.verdict = assurance.verdict(r.status, r.reason, intended=r.scope_only, strength_label=r.strength or None)
 
 
 SHRINK_ROUND_S = 15.0  # one OLD-A, OLD-B, NEW round on a single candidate recipe
@@ -2398,7 +2478,7 @@ def shrink_harness_differences(cfg, py: str, baseline_root: str, work_root: str,
             break
         seen: dict = {}
 
-        def holds(log, key=key, template=template, t=t, seen=seen):
+        def holds(log, key=key, template=template, t=t, seen=seen, found=found):
             item = {**template, "recipe": {"log": log, "tail": "low"}}
             spec_o = {k: v for k, v in old_by[key].items() if k not in ("input_lines",)}
             spec_n = {k: v for k, v in new_by[key].items() if k not in ("input_lines",)}
@@ -2417,8 +2497,11 @@ def shrink_harness_differences(cfg, py: str, baseline_root: str, work_root: str,
             if ca is None or cn is None or cb is None or not lg_codec.same_run(ca, cb, _masked(ra), _masked(rb)) \
                     or lg_codec.same_run(ca, cn, _excusable(ca, cb if use_self else None, _masked(ra), _masked(rb)), _masked(rn)):
                 return False
+            judged = _scope_of(on) if t.scope else None
+            if judged and (judged["in"] or (judged["why"] and not found["scope"]["why"])):
+                return False  # it must stay outside a declared scope, and not by making the scope fail
             drawn = oa.get("recipe") or log
-            seen[json.dumps(drawn, default=str)] = (item, oa, ca, cn)
+            seen[json.dumps(drawn, default=str)] = (item, oa, ca, cn, judged)
             return drawn
 
         original = found["recipe"]
@@ -2427,10 +2510,10 @@ def shrink_harness_differences(cfg, py: str, baseline_root: str, work_root: str,
         if not stats["kept"] or got is None:
             found["shrunk"] = {"from": len(original), "to": len(original), "tried": stats["tried"], "stopped": stats["stopped"]}
             continue
-        item, oa, ca, cn = got
+        item, oa, ca, cn, judged = got
         call = show_call(t, {**item, "recipe": {"log": best}}, oa)
         call = f"{call[:-1]}, shrunk from {len(original)} draws{'' if stats['stopped'] == 'minimal' else ' (time ran out first)'}]"
-        shrunk = {**found, "call": call, "before": _show_outcome(ca, cn),
+        shrunk = {**found, **({"scope": judged} if judged else {}), "call": call, "before": _show_outcome(ca, cn),
                   "after": _show_outcome(cn, ca), "recipe": best, "before_raw": ca, "after_raw": cn,
                   "shrunk": {"from": len(original), "to": len(best), "tried": stats["tried"], "stopped": stats["stopped"]}}
         r.differences.insert(0, shrunk)
@@ -2486,11 +2569,19 @@ def confirm_slowdowns(cfg, py: str, baseline_root: str, work_root: str, paths_ol
                     continue
                 r = results[t.qualname]
                 r.slowdowns.append({"call": show_call(t, by_key[key]["inputs"][c["index"]]), "new_limit_s": CALL_TIMEOUT_S,
-                                    "old_seconds": max(old_s, c["old_seconds"]), "source": c["source"], "old_runs": c.get("old_runs", 1)})
+                                    "old_seconds": max(old_s, c["old_seconds"]), "source": c["source"], "old_runs": c.get("old_runs", 1),
+                                    **({"scope": _scope_of(outcomes[j])} if t.scope else {})})
                 if r.status not in (DIFFERENT, BROKEN):
                     r.status = SLOWDOWN
     except Exception:  # noqa: BLE001 - a slowdown check that cannot run must never change or hide the diff's result
         return
+
+
+def slowdown_outside(r: Result) -> Result | None:
+    """For a result that shows only intended differences: the same result as a slowdown, when some input that is not
+    inside the declared scope ran past the limit. The declaration says nothing about that input."""
+    slow = [s for s in r.slowdowns if not (s.get("scope") or {}).get("in")] if r.scope_only else []
+    return replace(r, status=SLOWDOWN, slowdowns=slow, differences=[], scope_only=False) if slow else None
 
 
 def slowdown_text(s: dict) -> str:
@@ -2519,13 +2610,17 @@ def format_note(results: list[Result]) -> str:
             lines.append(f"LegacyGuard ran {r.subject} before and after this edit: no difference on {r.inputs_compared} inputs "
                          f"({r.inputs_completed} returned a value{reach}). " + (f"{carved}. " if carved else "") + (f"{conf}. " if conf else "") + io +
                          (f"{placeholder_text(r)[:1].upper()}{placeholder_text(r)[1:]}. " if r.placeholder_inputs else "") +
-                         (f"{overlooked_text(r)}. " if r.overlooked else "") +
+                         (f"{overlooked_text(r)}. " if r.overlooked else "") + (f"{r.scope_note}. " if r.scope_note else "") +
                          "The inputs are the repo's own examples plus guesses, so this is not a proof; values it did not try can still differ.")
         elif r.status == UNTESTED:
             from runner import live
             carved = ". ".join(x for x in (carved_text(r), live.text(r)) if x)
             lines.append(f"LegacyGuard could not check {r.subject} by running it: {r.reason}. " + (f"{carved}. " if carved else "") +
+                         (f"{r.scope_note}. " if r.scope_note else "") +
                          "Nothing is known about this edit from execution.")
+        elif r.scope_only:
+            lines.append(f"LegacyGuard recorded the differences in {r.subject} as intended. {r.scope_note}. This is evidence on the inputs "
+                         "tried, not a proof.")
         elif r.status == SLOWDOWN and r.slowdowns:
             extra = len(r.slowdowns) - 1
             more = f" ({extra} more such input{'s' if extra > 1 else ''})" if extra else ""
@@ -2541,6 +2636,11 @@ def format_note(results: list[Result]) -> str:
     return "\n".join(lines)
 
 
+def _difference_line(d: dict) -> str:
+    why = (d.get("scope") or {}).get("why")
+    return f"{d['call']}  before {d['before']}  after {d['after']}  [{d['source']}]" + (f"  (outside the declared scope: {why})" if why else "")
+
+
 def format_wake(result: Result, finding_id: str) -> str:
     """The counterexample text Claude receives (FR-15). Factual, replayable, within the context limit."""
     total = result.inputs_compared
@@ -2550,13 +2650,19 @@ def format_wake(result: Result, finding_id: str) -> str:
         lines = [f"LegacyGuard declared change not holding [{finding_id}] in {result.subject}: "
                  f"{len(result.declared_failures)} of {result.declared_checked} declared examples fail on the current code."]
         lines += [f"{d['call']}  declared {d['expected']}  got {d['got']}" for d in result.declared_failures[:MAX_SHOWN]]
+        if result.scope and result.differences:
+            lines.append(f"Separately, {len(result.differences)} inputs outside the declared scope differ:")
+            lines += [_difference_line(d) for d in result.differences[:MAX_SHOWN]]
+            lines.append(f"{result.scope_note}.")
         lines.append("Revise the code, or call declare_change again if the intended change itself is different.")
         return "\n".join(lines)
     lines = [f"LegacyGuard behavior difference [{finding_id}] in {result.subject}: {len(result.differences)} of {total} inputs differ between the session baseline and the current code."]
     if result.via:
         lines.append(f"This function was not edited. It {result.via}, which was edited in {result.via_file}.")
     for d in result.differences[:MAX_SHOWN]:
-        lines.append(f"{d['call']}  before {d['before']}  after {d['after']}  [{d['source']}]")
+        lines.append(_difference_line(d))
+    if result.scope_note:
+        lines.append(f"{result.scope_note}. If these differences are intended too, call declare_change again with a scope that covers them.")
     if any(d.get("source") == "carved" for d in result.differences[:MAX_SHOWN]):
         lines.append("Inputs marked [carved] are calls a caller of this function made on the code before the edit, recorded and replayed.")
     sources = {d.get("source") for d in result.differences[:MAX_SHOWN]}

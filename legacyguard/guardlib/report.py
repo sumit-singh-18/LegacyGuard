@@ -53,6 +53,13 @@ def _first_example(f: dict) -> str:
     return _clean(f["evidence"])[:200]
 
 
+def _scope_text(f: dict) -> str:
+    """For a change declared with a scope: the scope, and what lay inside and outside it."""
+    if not f.get("scope"):
+        return ""
+    return f"{_clean(f.get('scope_note') or 'The change was declared for calls where `' + f['scope'] + '`')}. "
+
+
 def story(data: dict) -> list[dict]:
     """What was asked, what changed, what broke and what fixed it, in order and in plain words (FR-31).
 
@@ -82,9 +89,9 @@ def story(data: dict) -> list[dict]:
                 steps.append({"kind": "accepted", "id": f["id"], "text": f"You accepted the change to {name} with /legacyguard:waive."})
             elif f["state"] == "intended":
                 steps.append({"kind": "accepted", "id": f["id"], "text": f"Claude declared this change ({_clean(f.get('intent', ''))[:200]}); "
-                              f"its declared examples hold. Check that it is what you asked for, or turn it back."})
+                              f"{_scope_text(f)}its declared examples hold. Check that it is what you asked for, or turn it back."})
             elif f["state"] == "open":
-                steps.append({"kind": "open", "id": f["id"], "text": f"{name} still behaves differently from the original. If you asked for that, accept it with /legacyguard:waive {f['id']} \"<reason>\"."})
+                steps.append({"kind": "open", "id": f["id"], "text": f"{name} still behaves differently from the original. {_scope_text(f)}If you asked for that, accept it with /legacyguard:waive {f['id']} \"<reason>\"."})
         elif f["kind"] == "verified" and f["state"] != "superseded" and key not in had_difference:
             if f.get("via"):
                 steps.append({"kind": "checked", "id": f["id"], "text": f"{name} was not edited; it {f['via']}, so it was run too, and old and new code agree: {f['evidence']}."})
