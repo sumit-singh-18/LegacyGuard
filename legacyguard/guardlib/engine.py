@@ -1062,6 +1062,7 @@ def record(cfg, data: dict, results: list[differ.Result]) -> list[tuple[dict, di
                                                  (f"; {differ.carved_text(r)}" if differ.carved_text(r) else "") +
                                                  (f"; {live.text(r)}" if getattr(r, "live_calls", 0) else "") +
                                                  (f"; {differ.placeholder_text(r)}" if r.placeholder_inputs else "") +
+                                                 (f"; {differ.overlooked_text(r)}" if getattr(r, "overlooked", None) else "") +
                                                  (f"; {r.reason}" if getattr(r, "route", False) and r.reason else ""),
                                         code_hash=r.code_hash, state="recorded",
                                         extra={"inputs_compared": r.inputs_compared, "mutants": [r.mutants_killed, r.mutants_total],

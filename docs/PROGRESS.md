@@ -457,3 +457,12 @@ until the reviewer passes it. Newest entries at the bottom.
   as changes. Review found one mistake before any run: the live path used a name it had not imported, which would have shown only as "replaying them failed".
 - **Position review:** `docs/ROADMAP.md` section 3f.
 - Suite after it: 1285 passed, 11 skipped (3.12).
+
+## 2026-12-28
+
+- **Harmless TypeScript alarms:** differences that follow from the edit's own form (a renamed class or private field, a new empty field, an optional
+  parameter only handed on) no longer wake; they are named in the pass note. A private field kept in another container is reported as not
+  checked. `runner/js_shape.py`, `docs/validation/2026-12-28-ts-harmless-alarms.md`. Not measured on a new project yet.
+- **Found while building it:** live replay again used a name it had not imported, which showed only as "replaying them failed".
+  `tests/test_undefined_names.py` now checks every file of the guard for such names.
+- Suite after it: 1407 passed, 11 skipped (3.12).

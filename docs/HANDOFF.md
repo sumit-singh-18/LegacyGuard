@@ -1,4 +1,4 @@
-# Handoff (2026-12-24, after the third held-out TypeScript project)
+# Handoff (2026-12-28, after the harmless TypeScript alarms)
 
 Start a new session in `/Users/sumit/Documents/LegacyGuard/repo` and say: "Read docs/HANDOFF.md and continue."
 
@@ -12,7 +12,7 @@ TypeScript. The project's own vitest and jest tests run for TypeScript since 202
 projects are spent; the next clean number needs a new one.
 
 **Next, in this order (Claude's recommendation):**
-1. Harmless TypeScript alarms: an unset optional parameter passed on (`[]` against `[undefined]`), a renamed class.
+1. A clean check of the alarm rules (`runner/js_shape.py`, built 2026-12-28 from used projects): a new TypeScript project, pre-registered.
 2. Passes that say too much (13 of 57): planted bugs on recorded TypeScript calls, as Python has; live calls varied for methods too; what is
    passed to a stand-in the test supplies.
 3. M7: one benchmark manifest over the Python and TypeScript cases that exist, plus harmless edits, at least 60 of each per language.

@@ -1110,9 +1110,17 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   for packages with an `import` build, not when `x.default` is used. `node_diff.engine_text` drops source text that V8 quotes in its own
   TypeErrors (ordinary and live comparison). Limits: named imports Node cannot read are still untested; plain `.js` files other than the
   edited one are not rewritten.
+- **Harmless alarms (2026-12-28, `runner/js_shape.py`; results `docs/validation/2026-12-28-ts-harmless-alarms.md`):** `read` finds in the edit a
+  renamed class (same members), a renamed private field, a field only one side declares, a new optional parameter that is only handed on (last
+  argument, the function otherwise word for word the same, callee not in `_STORES`), a private field whose declaration changed. `settle`,
+  called where two outcomes differ (`node_diff.compare`, `js_live.compare`), overlooks a difference made of nothing else and names it
+  (`Result.overlooked`, `diff.overlooked_text`: pass note, ledger, CI). A private field now in another container cannot be compared: untested
+  when the call changed it (`Result.stored`), else overlooked. The function's own lists and public fields are never overlooked. On the used projects: no harmless alarm left of 5 and 2, one find gone
+  that rested on an empty field only (class-validator 13 of 26).
+- `tests/test_undefined_names.py` finds names nobody defined in the guard's code: hooks fail open, so a missing import only made a check do less.
 - `tools/ts_replay.py --jobs` uses processes: `ts_inputs` keeps the current target in module variables, so threads mixed them up.
 - Tests: `tests/test_js_tests.py` (real tools when `LEGACYGUARD_TEST_JS` names a folder with vitest and jest; CI installs them),
-  `tests/test_js_live.py` (17), `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (9), `tests/test_node_diff.py` (25),
+  `tests/test_js_shape.py` (20), `tests/test_js_live.py` (17), `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (9), `tests/test_node_diff.py` (25),
   `tests/test_ts_adapter.py` (15), `tests/test_ts_check.py` (15), `tests/test_ts_project.py` (7); Node tests skip without Node's type stripping. CI sets
   up Node 24.
 

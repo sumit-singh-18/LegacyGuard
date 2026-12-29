@@ -161,6 +161,8 @@ class Result:
     live_noisy: int = 0
     live_reached: int = 0
     live_note: str = ""
+    overlooked: dict = field(default_factory=dict)  # TS/JS (runner/js_shape.py): {what follows from the edit's own form: calls}
+    stored: list = field(default_factory=list)      # TS/JS: private fields whose contents could not be compared across the edit
     reached_lines: dict = field(default_factory=dict)  # TS/JS: {"old": [...], "new": [...]} changed lines the built inputs ran
 
     @property
@@ -1176,6 +1178,15 @@ def assurance_text(r: Result) -> str:
     """M3: the strength clause of a verified result ("" otherwise)."""
     from guardlib import assurance
     return assurance.text(r.assurance) if r.status == DONE and r.assurance else ""
+
+def overlooked_text(r: Result) -> str:
+    """Differences left out because the edit's own form explains them (TS/JS, runner/js_shape.py), always named."""
+    notes = r.overlooked
+    if not notes:
+        return ""
+    shown = [f"{what} ({n} call{'s' if n != 1 else ''})" for what, n in list(notes.items())[:4]]
+    more = f"; and {len(notes) - 4} more" if len(notes) > 4 else ""
+    return "Not counted as a difference, since it follows from the edit's own form: " + "; ".join(shown) + more
 
 
 def confidence_text(r: Result) -> str:
@@ -2508,6 +2519,7 @@ def format_note(results: list[Result]) -> str:
             lines.append(f"LegacyGuard ran {r.subject} before and after this edit: no difference on {r.inputs_compared} inputs "
                          f"({r.inputs_completed} returned a value{reach}). " + (f"{carved}. " if carved else "") + (f"{conf}. " if conf else "") + io +
                          (f"{placeholder_text(r)[:1].upper()}{placeholder_text(r)[1:]}. " if r.placeholder_inputs else "") +
+                         (f"{overlooked_text(r)}. " if r.overlooked else "") +
                          "The inputs are the repo's own examples plus guesses, so this is not a proof; values it did not try can still differ.")
         elif r.status == UNTESTED:
             from runner import live

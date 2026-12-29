@@ -467,7 +467,7 @@ By planned effort that is 13 to 16 of 23 to 28 weeks up to the preprint (M0 to M
 | Target | Python | TypeScript |
 |---|---|---|
 | Found, of those checked: over 70% | 24 of 38 (63%), mined set 3 | 33 of 46 (72%); 25 of 46 (54%) if only the main change counts |
-| False alarms on harmless edits: under 5% | 2 of 139 functions (1.4%) | 5 of 34 functions (15%), all from true but harmless internal differences: **missed** |
+| False alarms on harmless edits: under 5% | 2 of 139 functions (1.4%) | 5 of 34 functions (15%), all from true but harmless internal differences: **missed**. Fixed 2026-12-28 ([results](validation/2026-12-28-ts-harmless-alarms.md)): 0 of 34 on the same project, which is not a clean number |
 | Not checked: under 30% | 8 of 46 (17%) | 11 of 57 (19%) |
 | 95% of checks under 10 s | 33 s per bug (several functions each): **missed** | 8.4 s per file |
 | SWE-bench patches (PatchDiff style) | not started | not planned |

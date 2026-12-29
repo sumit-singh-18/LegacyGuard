@@ -162,6 +162,8 @@ class NodeResult:
     blocked: dict = field(default_factory=dict)
     differences: list = field(default_factory=list)
     outcomes: dict = field(default_factory=dict)
+    overlooked: dict = field(default_factory=dict)  # runner.js_shape: {what the edit's form explains: calls}
+    stored: list = field(default_factory=list)      # private fields whose contents could not be compared
 
 
 OPAQUE_REASON = "it returns a function on every input, and a call alone does not show what that function does"
@@ -202,8 +204,9 @@ def _show(o: dict) -> str:
 
 
 def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[dict], changed_old: list[int],
-            changed_new: list[int], qualname: str = "target") -> NodeResult:
-    compared, noisy, blocked, diffs = [], 0, {}, []
+            changed_new: list[int], qualname: str = "target", shape=None) -> NodeResult:
+    from runner import js_shape
+    compared, noisy, blocked, diffs, overlooked, stored = [], 0, {}, [], {}, {}
     imp = [o for o in new if o.get("k") == "setup_failed" and str(o.get("error", "")).startswith("import:")]
     if new and len(imp) == len(new) and any(o.get("k") in ("return", "raise", "blocked") for o in old_a):
         why = str(imp[0].get("error", ""))[8:]
@@ -226,6 +229,14 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
             noisy += 1
             continue
         if comparable(a) != comparable(n):
+            settled = js_shape.settle(comparable(a), comparable(n), shape, (a.get("args_canon"), n.get("args_canon")))
+            if settled:
+                for what in settled.notes:
+                    overlooked[what] = overlooked.get(what, 0) + 1
+                stored.update(dict.fromkeys(settled.stored))
+                if not settled.stored:
+                    compared.append((a, n))
+                continue
             diffs.append({"input": it, "old": comparable(a), "new": comparable(n), "recipe": n.get("recipe"),
                           "args_canon": a.get("args_canon")})
         compared.append((a, n))
@@ -246,7 +257,11 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
                           differences=diffs, reached_old=reached_old, reached_new=reached_new,
                           unreached={"old": miss_old, "new": miss_new})
     res = NodeResult("untested", compared=len(compared), reached_old=reached_old, reached_new=reached_new,
-                     unreached={"old": miss_old, "new": miss_new}, noisy=noisy, blocked=blocked)
+                     unreached={"old": miss_old, "new": miss_new}, noisy=noisy, blocked=blocked, overlooked=overlooked,
+                     stored=list(stored))
+    if stored:
+        res.reason = js_shape.stored_reason(res.stored)
+        return res
     if not compared:
         if blocked:
             res.reason = "needs " + ", ".join(f"{k} ({v})" for k, v in sorted(blocked.items()))
@@ -273,15 +288,15 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
 
 def check(old_root: str, new_root: str, file: str, qualname: str, items: list[dict], changed_old: list[int],
           changed_new: list[int], *, sandbox: str = "auto", item_timeout_s: float = ITEM_TIMEOUT_S,
-          gate_file: str | None = None, deadline: float | None = None) -> NodeResult:
+          gate_file: str | None = None, deadline: float | None = None, shape=None) -> NodeResult:
     """OLD-A, OLD-B and NEW in parallel, then compare. `gate_file`: the file the changed lines are in, when it is not
-    the target's (a caller of an edited function)."""
+    the target's (a caller of an edited function). `shape`: runner.js_shape.read of the edit."""
     with ThreadPoolExecutor(3) as pool:
         futs = [pool.submit(run_tree, root, file, qualname, items, sandbox=sandbox, item_timeout_s=item_timeout_s,
                             gate_file=gate_file, deadline=deadline)
                 for root in (old_root, old_root, new_root)]
         old_a, old_b, new = (f.result() for f in futs)
-    res = compare(old_a, old_b, new, items, changed_old, changed_new, qualname)
+    res = compare(old_a, old_b, new, items, changed_old, changed_new, qualname, shape)
     res.outcomes = {"old_a": old_a, "old_b": old_b, "new": new}
     return res
 
@@ -589,6 +604,26 @@ def _read(root: str, rel: str) -> str | None:
         return None
 
 
+MAX_SHAPE_FILES = 20  # (guess) files a target imports that are read for renamed classes and fields
+
+
+def shape_of(baseline_root: str, work_root: str, t):
+    """runner.js_shape.read for a target: its own file, the edited function's file for a caller, and the project files these
+    import, since the edit may have renamed a class there."""
+    from lang import typescript as T
+    from runner import js_shape, ts_inputs
+    own = [t.file, *([t.callee_file] if t.via and t.callee_file and t.callee_file != t.file else [])]
+    texts = {f: (_read(baseline_root, f), _read(work_root, f)) for f in own}
+    try:
+        near = [f for g in own for root, src in zip((baseline_root, work_root), texts[g]) if src
+                for _, f in ts_inputs.relative_imports(root, g, src, types=True)]
+    except Exception:  # noqa: BLE001 - the own files are enough
+        near = []
+    for f in list(dict.fromkeys(near))[:MAX_SHAPE_FILES]:
+        texts.setdefault(f, (_read(baseline_root, f), _read(work_root, f)))
+    return js_shape.read([(old, new, T.dialect_for(f)) for f, (old, new) in texts.items()], "" if t.via else t.qualname)
+
+
 def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
     """The TS/JS part of runner.diff.run: one Result per target, same statuses and fields the ledger, notes and wakes
     read. Inputs: stored TS harnesses, then runner.ts_inputs (literal calls, annotation grid)."""
@@ -635,7 +670,8 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
         old_lines = [ln for a, b in og for ln in range(a, b + 1)]
         new_lines = [ln for a, b in ng for ln in range(a, b + 1)]
         res = check(baseline_root, work_root, t.file, t.qualname, items, old_lines, new_lines, sandbox=sandbox,
-                    gate_file=t.callee_file if t.via else None, deadline=deadline)
+                    gate_file=t.callee_file if t.via else None, deadline=deadline, shape=shape_of(baseline_root, work_root, t))
+        r.overlooked, r.stored = dict(res.overlooked), list(res.stored)
         r.inputs_tried = len(items)
         r.inputs_compared = res.compared
         r.dropped_nondeterministic = res.noisy

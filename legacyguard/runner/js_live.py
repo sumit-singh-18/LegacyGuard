@@ -343,9 +343,10 @@ def _outcome(r: dict) -> dict:
     return out
 
 
-def compare(a: dict, b: dict, n: dict) -> dict:
+def compare(a: dict, b: dict, n: dict, shape=None) -> dict:
     """One watched function's calls in the three runs."""
-    got = {"differences": [], "compared": 0, "returned": 0, "noisy": 0, "opaque": 0, "lines_old": set(), "lines_new": set(),
+    from runner import js_shape
+    got = {"overlooked": {}, "stored": {}, "differences": [], "compared": 0, "returned": 0, "noisy": 0, "opaque": 0, "lines_old": set(), "lines_new": set(),
            "opaque_old": set(), "opaque_new": set(), "held": set()}
     seen: dict = {}
     for r in [*a.values(), *b.values()]:
@@ -359,6 +360,14 @@ def compare(a: dict, b: dict, n: dict) -> dict:
         if oa != ob or (oa != on and on in seen[key[:3]]):
             got["noisy"] += 1
             continue
+        settled = js_shape.settle(oa, on, shape) if oa != on else None
+        if settled:
+            for what in settled.notes:
+                got["overlooked"][what] = got["overlooked"].get(what, 0) + 1
+            got["stored"].update(dict.fromkeys(settled.stored))
+            if settled.stored:
+                continue
+            on = oa
         if oa == on and (ra.get("opaque") or rn.get("opaque")):
             got["opaque"] += 1
             got["opaque_old"] |= set(ra["lines"])
@@ -397,8 +406,11 @@ def _merge(t, r, total: dict, needs: tuple, fresh: set) -> list | None:
     """As runner/live.py: a difference decides; otherwise the function passes only when every changed line ran, in the
     other inputs or in these calls; a pass already given stays. Returns the (side, line) no call ran when that is what keeps
     the function untested, for the varied calls to reach."""
-    from runner import diff, node_diff
+    from runner import diff, js_shape, node_diff
     r.live_compared, r.live_noisy = total["compared"], total["noisy"]
+    for what, k in total["overlooked"].items():
+        r.overlooked[what] = r.overlooked.get(what, 0) + k
+    r.stored += [x for x in total["stored"] if x not in r.stored]
     if total["differences"]:
         rows = []
         for d in total["differences"]:
@@ -412,6 +424,9 @@ def _merge(t, r, total: dict, needs: tuple, fresh: set) -> list | None:
         r.status, r.reason = diff.DIFFERENT, ""
         r.inputs_compared += total["compared"]
         r.inputs_completed += total["returned"]
+        return None
+    if r.stored:
+        r.status, r.reason = diff.UNTESTED, js_shape.stored_reason(r.stored)
         return None
     never = sorted(fresh - total["held"])
     factory = total["nested"] and not r.reached_lines.get("new")
@@ -467,6 +482,7 @@ def run(cfg, baseline_root: str, work_root: str, targets: list, results: dict, l
 
 
 def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
+    from runner import node_diff
     dialect = T.dialect_for(file)
 
     def note(kind, targets=mine):
@@ -527,11 +543,15 @@ def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
     hung = ended.get("a") and ended.get("b") and not ended.get("n")
     for t, old, new in watched:
         r = results[(t.file, t.qualname)]
-        total = {"differences": [], "compared": 0, "returned": 0, "noisy": 0, "opaque": 0, "lines_old": set(), "lines_new": set(),
+        shape = node_diff.shape_of(baseline_root, work_root, t)
+        total = {"overlooked": {}, "stored": {}, "differences": [], "compared": 0, "returned": 0, "noisy": 0, "opaque": 0, "lines_old": set(), "lines_new": set(),
                  "opaque_old": set(), "opaque_new": set(), "nested": 0, "held": set()}
         for place in old[0].keys() & new[0].keys():
             uid = f"{t.qualname}|{place}"
-            got = compare(a.get(uid, {}), b.get(uid, {}), n.get(uid, {}))
+            got = compare(a.get(uid, {}), b.get(uid, {}), n.get(uid, {}), shape)
+            for what, k in got["overlooked"].items():
+                total["overlooked"][what] = total["overlooked"].get(what, 0) + k
+            total["stored"].update(got["stored"])
             r.live_calls += len(a.get(uid, {}))
             for k in ("compared", "returned", "noisy", "opaque"):
                 total[k] += got[k]
@@ -552,7 +572,7 @@ def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
             continue
         missed = _merge(t, r, total, (old[1], new[1]), fresh[t.qualname])
         if not r.differences and end - time.monotonic() > 2:
-            _vary(cfg, baseline_root, work_root, t, r, list(a.get(f"{t.qualname}|", {}).values()), missed, end)
+            _vary(cfg, baseline_root, work_root, t, r, shape, list(a.get(f"{t.qualname}|", {}).values()), missed, end)
 
 
 def _taken(fn, other) -> list | None:
@@ -657,7 +677,7 @@ def varied(records: list[dict], consts: list) -> list[dict]:
     return items
 
 
-def _vary(cfg, baseline_root, work_root, t, r, records: list[dict], missed: list | None, end: float) -> None:
+def _vary(cfg, baseline_root, work_root, t, r, shape, records: list[dict], missed: list | None, end: float) -> None:
     from runner import diff, node_diff
     lines = [(t.source or "").split("\n")[ln - t.source_start] for a, b in t.old_gate for ln in range(a, b + 1)
              if 0 <= ln - t.source_start < len((t.source or "").split("\n"))]
@@ -668,7 +688,7 @@ def _vary(cfg, baseline_root, work_root, t, r, records: list[dict], missed: list
         return
     gates = [[ln for a, b in g for ln in range(a, b + 1)] for g in (t.old_gate, t.new_gate)]
     res = node_diff.check(baseline_root, work_root, t.file, t.qualname, items, *gates,
-                          sandbox=str(cfg.behavioral_diff.get("os_sandbox", "auto")), deadline=end)
+                          sandbox=str(cfg.behavioral_diff.get("os_sandbox", "auto")), deadline=end, shape=shape)
     if res.status == "broken":
         return
     # A changed value is a guess: two different complaints about it are no news.
@@ -683,6 +703,13 @@ def _vary(cfg, baseline_root, work_root, t, r, records: list[dict], missed: list
         r.differences.sort(key=lambda d: (d["before_raw"]["k"] != "return", d["after_raw"]["k"] != "return", len(d["call"])))
         r.status, r.reason = diff.DIFFERENT, ""
         r.inputs_compared += res.compared
+        return
+    for what, k in res.overlooked.items():
+        r.overlooked[what] = r.overlooked.get(what, 0) + k
+    if res.stored and not r.stored:
+        r.stored = list(res.stored)
+        r.status, r.reason = diff.UNTESTED, res.reason
+    if r.stored:
         return
     kinds = Counter(o.get("k") for o in res.outcomes.get("new", []))
     r.inputs_compared += res.compared
