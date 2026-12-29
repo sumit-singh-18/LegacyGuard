@@ -472,3 +472,8 @@ until the reviewer passes it. Newest entries at the bottom.
 - **Found by it, open:** in projects that compile to ES5, live replay does not count the lines that ran.
 - `tools/ts_oracle.py` and `tools/ts_replay.py` know `__tests__` and jest settings in `package.json`; `tests/test_ts_tools.py` (10).
 - Suite after it: 1417 passed, 11 skipped (3.12).
+
+## 2026-12-29
+
+- **Plan reviewed against the record:** `docs/ROADMAP.md` section 3f. M0 to M5 done, M6 to M9 not started. Found while reading: confidence ratings exist for
+  Python only, `declare_change` has no scope (contribution C4), and live replay is close to what the plan calls a baseline.

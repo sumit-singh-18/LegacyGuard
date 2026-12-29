@@ -447,20 +447,39 @@ week, faculty co-author at M4.
 Answered 2026-12-03: TypeScript first; CI/experiment author likely the cluster model (access pending); name open
 (working: LegacyGuard tool, CADS method); hours not given; co-author being sought.
 
-## 3f. Where we are (2026-12-24, TypeScript targets updated 2026-12-28)
+## 3f. Where we are (reviewed 2026-12-29)
 
-**The plan's schedule** ([build order](research/2026-12-03-build-order-v1.md); started 2026-12-03, day 21 today):
+**Plan against record** ([build order](research/2026-12-03-build-order-v1.md), started 2026-12-03; planned effort was a guess for the user plus Claude Code):
 
-| Milestone | Planned | State |
+| Milestone | Planned | Actually | State |
+|---|---|---|---|
+| Before the plan: sprints 1 to 7 (Python tool, API routes, contracts, CI) | not planned in weeks | 2026-11-06 to 2026-12-03 | done |
+| M0 to M3: baseline, language adapter, input writer (harness), confidence ratings | 7 to 9 weeks | 2026-12-03 to 12-04 | done for Python |
+| M4: Python gate | 2 weeks | 2026-12-04 to 12-12 | failed once (8 of 9 unchecked), then passed exactly at its limit (4 of 8) |
+| M5: TypeScript/JavaScript | 4 to 5 weeks | 2026-12-13 to 12-24 | built; four held-out projects run; alarm target missed, confidence ratings not built for it |
+| Not in the plan: live replay (Python 12-17, TypeScript 12-23), 122 mined Python bugs | none | 2026-12-16 to 12-23 | done |
+| M6: Go | 3 to 4 weeks | | not started, Go is not installed |
+| M7: benchmark (RegBench-X) | 3 to 4 weeks | | cases exist, no common manifest |
+| M8: experiments and preprint | 4 weeks | | not started |
+| M9: study with an agent in the loop (stretch) | 3 to 4 weeks | | not started |
+
+By planned effort 13 to 16 of 20 to 24 weeks are done if Go is left out (about two thirds), of 23 to 28 with Go (a bit more than half). In
+calendar time that took three weeks. **The rest will not go that fast:** building was the part Claude Code speeds up; experiments wait for a
+model, a paper for people.
+
+**What the paper promised, and what exists** ([contributions](research/2026-12-03-research-plan-v1.md), section 3):
+
+| | Promise | State |
 |---|---|---|
-| M0 to M4 (Python: baseline, adapter, harnesses, assurance, gate) | 9 to 11 weeks | done 2026-12-12; the gate failed once and passed exactly at its limit |
-| M5 TypeScript/JavaScript | 4 to 5 weeks | done 2026-12-24 as planned (functions, methods, callers, own tests, live replay). JSX and routes were never part of it |
-| M6 Go | 3 to 4 weeks | not started; Go is not installed |
-| M7 benchmark (RegBench-X), at least 60 bugs and 60 harmless edits per language | 3 to 4 weeks | the replay tools and the Python and TypeScript cases exist; not yet one benchmark with one manifest |
-| M8 experiments and preprint | 4 weeks | not started; needs a model for the experiments (cluster access) and, by the plan, a co-author |
-| M9 study with Claude Code in the loop (stretch) | 3 to 4 weeks | not started; needs the same access |
+| C1 | the agent writes an input generator, not tests | built for both languages; measured with a real model on 17 Python bugs only |
+| C2 | a pass says how sure it is, and that rating predicts misses | ratings built for Python only; whether they predict misses was never tested. The data for Python exists |
+| C3 | the same design in several languages | Python and TypeScript; no Go |
+| C4 | an intended change can be limited by a scope | **not built**: `declare_change` takes examples, no scope |
+| C5 | a public benchmark | Python: 158 bugs, 43 harmless edits (goal 60). TypeScript: 161 held-out commits that change behaviour, 190 that show none. No single manifest, no harmless edits made by tools for TypeScript |
 
-By planned effort that is 13 to 16 of 23 to 28 weeks up to the preprint (M0 to M8), a bit more than half.
+**The open question for the paper:** most of the recent gains came from live replay, which runs the project's own tests on both versions. The plan lists that idea
+as a *baseline* (8.3, RealDiff). C1 and C2 have to show something beyond it, or the paper's claim has to change. This has to be
+answered with an experiment before writing, not after.
 
 **Against the targets in section 4:**
 
@@ -474,9 +493,27 @@ By planned effort that is 13 to 16 of 23 to 28 weeks up to the preprint (M0 to M
 
 Different projects and rules, one run each: read them as a position, not as a comparison between languages. The Django time was never measured.
 
-**What this says about the order:** the tool part is close to its targets, the paper part has barely started. The harmless TypeScript alarms and the
-wrong passes matter more to a user than a third language. Recommended: (1) those two, (2) M7 for Python and TypeScript, (3) M8 on two languages, with
-Go after the first preprint unless the paper needs it. The research plan's risk table names scope creep as the likeliest way nothing finishes.
+**What is left, in order.** Dates are Claude's estimate from the pace so far, not a promise; the venue dates were read on the official pages on 2026-12-29.
+
+| By | Step | Done when | Needs the user |
+|---|---|---|---|
+| 2027-01-08 | A. Finish the tool: ES5 fault, private-field alarms, table entries as inputs, confidence ratings for TypeScript, scope for `declare_change` (C4) | one new held-out TypeScript project with harmless alarms below 5% | no |
+| 2027-01-15 | B. **Freeze the tool.** No new features after this, faults only | the frozen commit is named here | no |
+| 2027-01-22 | C. M7: one manifest over all cases, at least 17 more harmless Python edits, harmless edits made by tools for TypeScript, held-out part marked | every case reruns from its entry | disk space (12 GB free) |
+| 2027-01-31 | D. Experiments without a model: found and false alarms with confidence intervals, do the ratings predict misses (RQ3), time (RQ4), against "only the project's tests" and "trace comparison only", parts switched off one by one | the tables exist; the open question above is answered | no |
+| 2027-01-31 | **Decision: which claim, which venue** | written here | **yes** |
+| 2027-02-14 | E. Experiments with a model: input writer (RQ2), scope against a model's judgement (RQ5), same or fresh author (RQ6) | 3 runs each | **model access** (cluster or API key), by the end of January |
+| 2027-03-10 | F. Paper, figures, artifact, preprint | submitted | **co-author, method name, own writing and review** |
+
+**Venues:** AIware 2027 paper 26 February (8 pages); **ASE 2027** abstract 4 March, paper 10 March; ICSE 2028 abstract 23 June, paper 30 June. ASE answers on
+10 June, before the ICSE date, so ASE first and ICSE as the fallback fit together. ISSTA 2027 (11 January) is too early.
+
+**Without model access** the fallback of the research plan holds in part: a paper on C2 and the benchmark in two languages, without RQ2, RQ5 and RQ6.
+
+**Left out until after the preprint:** Go (M6), JSX/TSX, Express and Fastify routes, the study in the loop (M9), a database mode for Django, the 10-second target.
+
+**Largest risk, as the plan said: scope creep.** The last three days with commits (23, 24 and 28 December) all went into measuring and repairing TypeScript. Each new project showed
+new gaps, and it will go on doing so. The freeze in step B is there to stop that.
 
 ## 4. Success metrics to publish
 

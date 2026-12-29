@@ -12,6 +12,8 @@ TypeScript. The project's own vitest and jest tests run for TypeScript since 202
 alarms on 25 of 222 edited functions (target below 5%: missed). express-validator (2026-12-24): 33 of 57 found, 13 quiet, 11 unchecked. All five
 TypeScript projects are spent; the next clean number needs a new one. Scripts and results: `~/lg-validation/ts/hp-*`.
 
+**Plan with dates up to the paper:** `docs/ROADMAP.md` section 3f, "What is left" (tool freeze 2027-01-15, decision on claim and venue 2027-01-31, ASE 2027 paper 2027-03-10).
+
 **Next, in this order (Claude's recommendation):**
 1. **Fault, open:** under `"target": "es5"` live replay's recording code is compiled with the project and loses the content of a `Set` (lines that ran are
    not counted; `Map` and `Set` in recorded values not examined). The recording code must not go through the project's compiler.
