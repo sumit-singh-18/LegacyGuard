@@ -41,6 +41,8 @@ def export(repo: str, commit: str, to: Path) -> None:
 
 
 def is_test(path: str) -> bool:
+    if {"__tests__", "__fixtures__", "__snapshots__", "__mocks__"} & set(path.split("/")[:-1]):
+        return True
     return any(path.endswith(f".{kind}.{ext}") for kind in ("spec", "test") for ext in ("ts", "tsx", "js", "mjs", "cjs"))
 
 
@@ -69,6 +71,12 @@ def session_tree(repo: str, commit: str, src: str, root: Path) -> cfgmod.Config:
 
 
 def no_type_checks(tree: Path) -> None:
+    package = tree / "package.json"
+    data = json.loads(package.read_text()) if package.exists() else {}
+    if isinstance(data.get("jest"), dict):
+        options = data["jest"].setdefault("globals", {}).setdefault("ts-jest", {})
+        options["diagnostics"] = False
+        package.write_text(json.dumps(data, indent=2))
     f = tree / "jest.config.js"
     if f.exists() and "module.exports" in f.read_text():
         with f.open("a") as out:
@@ -111,7 +119,7 @@ def replay(repo: str, commit: str, src: str, tests: bool = False, untyped: bool 
                 row["results"].append({
                     "target": f"{t.file}::{t.qualname}", "via": t.via, "status": r.status, "reason": r.reason,
                     "inputs": r.inputs_tried, "compared": r.inputs_compared, "differences": len(r.differences),
-                    "live": [r.live_calls, r.live_compared, r.live_noisy], "live_note": r.live_note, "source": first.get("source"),
+                    "live": [r.live_calls, r.live_compared, r.live_noisy], "live_note": r.live_note, "source": first.get("source"), "overlooked": r.overlooked, "stored": r.stored,
                     "reached": [r.statements_reached, r.statements_total], "mutants": [r.mutants_killed, r.mutants_total],
                     "call": first.get("call"), "before": first.get("before"), "after": first.get("after"), "file_s": spent})
         if tests:

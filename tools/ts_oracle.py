@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from ts_replay import export, git
+from ts_replay import export, git, is_test
 
 
 def statuses(report: dict) -> dict:
@@ -55,6 +55,24 @@ def run_jest(repo: str, root: Path) -> dict:
     return statuses(json.loads(out.read_text()))
 
 
+def run_own_jest(repo: str, root: Path) -> dict:
+    """With the jest settings in the project's package.json, types not checked. For a clone whose packages are those of the commits."""
+    mods = Path(repo).resolve() / "node_modules"
+    if not (root / "node_modules").exists():
+        (root / "node_modules").symlink_to(mods)
+    config = json.loads((root / "package.json").read_text()).get("jest") or {}
+    config = {**config, "rootDir": str(root), "cacheDirectory": str(root / ".oracle-cache"),
+              "globals": {**config.get("globals", {}), "ts-jest": {"diagnostics": False, "isolatedModules": True}}}
+    (root / "oracle.config.json").write_text(json.dumps(config))
+    out = root / "oracle-out.json"
+    try:
+        subprocess.run([str(mods / ".bin/jest"), "--config", str(root / "oracle.config.json"), "--ci", "--json", f"--outputFile={out}",
+                        "--maxWorkers=2"], cwd=root, capture_output=True, timeout=180)
+    except subprocess.TimeoutExpired:
+        return {}
+    return statuses(json.loads(out.read_text())) if out.exists() else {}
+
+
 def run_tests(repo: str, root: Path, pattern: str) -> dict:
     for f in [*root.glob("vite*.config.*"), *root.glob("jest.config.*")]:
         f.unlink()
@@ -73,7 +91,8 @@ def run_tests(repo: str, root: Path, pattern: str) -> dict:
 
 
 def one(a, c: str) -> dict:
-    run = (lambda root: run_jest(a.repo, root)) if a.runner == "jest" else (lambda root: run_tests(a.repo, root, a.tests))
+    run = {"jest": lambda root: run_jest(a.repo, root), "own-jest": lambda root: run_own_jest(a.repo, root),
+           "vitest": lambda root: run_tests(a.repo, root, a.tests)}[a.runner]
     with tempfile.TemporaryDirectory(prefix="lg-oracle-") as tmp:
         tmp = Path(tmp).resolve()
         export(a.repo, c, tmp / "new")
@@ -81,14 +100,14 @@ def one(a, c: str) -> dict:
         export(a.repo, f"{c}~1", tmp / "parent")
         shutil.rmtree(tmp / "old" / a.src)
         shutil.copytree(tmp / "parent" / a.src, tmp / "old" / a.src)
-        for test in [*(tmp / "new" / a.src).rglob("*.spec.ts"), *(tmp / "new" / a.src).rglob("*.test.ts")]:
+        for test in [f for f in (tmp / "new" / a.src).rglob("*") if f.is_file() and is_test(f.relative_to(tmp / "new").as_posix())]:
             to = tmp / "old" / test.relative_to(tmp / "new")  # tests beside the source stay the commit's own
             to.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(test, to)
         new, old = run(tmp / "new"), run(tmp / "old")
     return {"subject": git(a.repo, "log", "-1", "--format=%s", c).decode().strip(),
             "passing": sum(v == "passed" for v in new.values()),
-            "changed": [k for k, v in new.items() if v == "passed" and old.get(k) != "passed"]}
+            "old_passing": sum(v == "passed" for v in old.values()), "changed": [k for k, v in new.items() if v == "passed" and old.get(k) != "passed"]}
 
 
 def main() -> None:
@@ -97,7 +116,7 @@ def main() -> None:
     ap.add_argument("--src", default="src")
     ap.add_argument("--files", default="src/*.ts")
     ap.add_argument("--tests", default="test/**/*.{test,spec}.ts")
-    ap.add_argument("--runner", choices=("vitest", "jest"), default="vitest")
+    ap.add_argument("--runner", choices=("vitest", "jest", "own-jest"), default="vitest")
     ap.add_argument("--since", default="")
     ap.add_argument("--commits", default="", help="only these, comma separated; other rows already in --out are kept")
     ap.add_argument("--jobs", type=int, default=1)
