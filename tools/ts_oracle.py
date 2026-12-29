@@ -73,6 +73,39 @@ def run_own_jest(repo: str, root: Path) -> dict:
     return statuses(json.loads(out.read_text())) if out.exists() else {}
 
 
+def run_own(repo: str, root: Path) -> dict:
+    """With the test tool and the settings the commit itself has (vitest or jest), types not checked. For a clone whose packages
+    are those of the commit (tools/ts_oracle_envs.py)."""
+    package = json.loads((root / "package.json").read_text())
+    mods = Path(repo).resolve() / "node_modules"
+    if not (root / "node_modules").exists():
+        (root / "node_modules").symlink_to(mods)
+    out = root / "oracle-out.json"
+    if (mods / ".bin/vitest").exists() and "vitest" in {**package.get("devDependencies", {}), **package.get("dependencies", {})}:
+        cmd = [str(mods / ".bin/vitest"), "run", "--reporter=json", f"--outputFile={out}"]
+    else:
+        config = package.get("jest") or {}
+        for f in root.glob("jest.config.*"):
+            shown = subprocess.run(["node", "-e", "import(process.argv[1]).then(async m => { let c = m.default ?? m; if (typeof c === 'function') c = await c(); "
+                                    "console.log(JSON.stringify(c)) })", str(f)], cwd=root, capture_output=True, text=True, timeout=30)
+            config = json.loads(shown.stdout) if shown.returncode == 0 and shown.stdout.strip() else config
+        old = config.get("globals", {}).get("ts-jest", {})
+        config = {**config, "rootDir": str(root), "cacheDirectory": str(root / ".oracle-cache"), "collectCoverage": False,
+                  "globals": {**config.get("globals", {}), "ts-jest": {**old, "diagnostics": False, "isolatedModules": True}}}
+        config.pop("coverageThreshold", None)
+        (root / "oracle.config.json").write_text(json.dumps(config))
+        cmd = [str(mods / ".bin/jest"), "--config", str(root / "oracle.config.json"), "--ci", "--json", f"--outputFile={out}", "--maxWorkers=2"]
+    try:
+        done = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=240,
+                              env={**os.environ, "CI": "1", "TZ": "America/New_York", "NODE_OPTIONS": "--unhandled-rejections=warn"})
+    except subprocess.TimeoutExpired:
+        return {}
+    if not out.exists():
+        run_own.last = ((done.stderr or "") + (done.stdout or "")).strip()[-600:]
+        return {}
+    return statuses(json.loads(out.read_text()))
+
+
 def run_tests(repo: str, root: Path, pattern: str) -> dict:
     for f in [*root.glob("vite*.config.*"), *root.glob("jest.config.*")]:
         f.unlink()
@@ -92,6 +125,7 @@ def run_tests(repo: str, root: Path, pattern: str) -> dict:
 
 def one(a, c: str) -> dict:
     run = {"jest": lambda root: run_jest(a.repo, root), "own-jest": lambda root: run_own_jest(a.repo, root),
+           "own": lambda root: run_own(a.repo, root),
            "vitest": lambda root: run_tests(a.repo, root, a.tests)}[a.runner]
     with tempfile.TemporaryDirectory(prefix="lg-oracle-") as tmp:
         tmp = Path(tmp).resolve()
@@ -116,7 +150,7 @@ def main() -> None:
     ap.add_argument("--src", default="src")
     ap.add_argument("--files", default="src/*.ts")
     ap.add_argument("--tests", default="test/**/*.{test,spec}.ts")
-    ap.add_argument("--runner", choices=("vitest", "jest", "own-jest"), default="vitest")
+    ap.add_argument("--runner", choices=("vitest", "jest", "own-jest", "own"), default="vitest")
     ap.add_argument("--since", default="")
     ap.add_argument("--commits", default="", help="only these, comma separated; other rows already in --out are kept")
     ap.add_argument("--jobs", type=int, default=1)
