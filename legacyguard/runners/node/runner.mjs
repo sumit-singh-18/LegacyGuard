@@ -19,10 +19,14 @@ import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { Session } from "node:inspector";
 import { Rng } from "./lgrand.mjs";
-import { canon, decode } from "./lgcanon.mjs";
+import { BUDGET, FOLDERS, canon, decode, isOpaque, thrown } from "./lgcanon.mjs";
 
 const spec = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const ROOT = spec.root.replace(/\/$/, "");
+if (spec.folders) { // {labels: {folder: name}, text: pattern}, runner/lg_codec's: named before anything is sorted, cut or put in a checksum
+  const { labels, text } = spec.folders, known = Object.keys(labels), find = new RegExp(text, "g");
+  FOLDERS.mask = (s) => (known.some((k) => s.includes(k)) ? s.replace(find, (_, path, state) => labels[path] + (labels[path] === "<project>" ? "" : state)) : s);
+}
 const TARGET_PATH = `${ROOT}/${spec.file}`;
 const TARGET_URL = pathToFileURL(TARGET_PATH).href;
 const [OWNER, ...REST] = spec.qualname.split(".");
@@ -360,6 +364,7 @@ for (const [position, item] of spec.items.entries()) {
   linesRun(); // drop the counts of building the input
   const ran = globalThis[Symbol.for("legacyguard.ran")] = new Set();
   const deadline = perfNow() + LIMIT;
+  BUDGET.cut = BUDGET.partial = false;
   CALLING = true;
   useFakeTimers(true);
   try {
@@ -370,13 +375,14 @@ for (const [position, item] of spec.items.entries()) {
         let then = got();
         if (then && typeof then.then === "function") then = await settle(Promise.resolve(then), deadline);
         out.then = { k: "return", v: canon(then) };
-      } catch (e) { out.then = { k: "raise", type: e?.name ?? typeof e, v: String(e?.message ?? e) }; }
+      } catch (e) { out.then = { k: "raise", ...thrown(e) }; }
     }
     out.k = "return";
     out.v = canon(got);
+    out.opaque = isOpaque(got);
   } catch (e) {
     if (e?.lgTimeout) out.k = "timeout";
-    else { out.k = "raise"; out.type = e?.name ?? typeof e; out.v = String(e?.message ?? e).slice(0, 500); }
+    else Object.assign(out, { k: "raise", ...thrown(e) });
   } finally {
     CALLING = false;
     useFakeTimers(false);
@@ -385,6 +391,8 @@ for (const [position, item] of spec.items.entries()) {
   out.lines = linesRun();
   if (globalThis[Symbol.for("legacyguard.marked")]) out.ran = [...ran];
   out.state = { args: canon(args), self: receiver === undefined || !METHOD || METHOD === "constructor" ? null : canon(receiver) };
+  out.cut = BUDGET.cut; // something of it could not be read
+  out.partial = BUDGET.partial;
   out.ms = Math.round(perfNow() - began);
   write(out);
 }

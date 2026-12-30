@@ -506,6 +506,7 @@ def _outcome(r: dict) -> dict:
     if r["k"] == "raise":
         out["type"] = r.get("type")
         out["v"] = node_diff.engine_text(out["type"], out["v"])
+        out["own"], out["ctor"] = r.get("own"), r.get("ctor")
     out["state"] = {"args": load(r.get("args1")), "self": load(r.get("self1"))}
     return out
 
@@ -519,14 +520,17 @@ def compare(a: dict, b: dict, n: dict, shape=None) -> dict:
     """One watched function's calls in the three runs."""
     from runner import js_shape
     got = {"overlooked": {}, "private": {}, "private_calls": 0, "differences": [], "compared": 0, "returned": 0, "noisy": 0, "opaque": 0, "lines_old": set(), "lines_new": set(),
-           "opaque_old": set(), "opaque_new": set(), "held": set()}
+           "opaque_old": set(), "opaque_new": set(), "held": set(), "unread": 0, "partial": 0}
     seen: dict = {}
     for r in [*a.values(), *b.values()]:
         if r["in"] and not r.get("unread"):
             seen.setdefault((r["file"], r["test"], r["in"]), []).append(_outcome(r))
     for key, ra in a.items():
         rb, rn = b.get(key), n.get(key)
-        if rb is None or rn is None or not ra["in"] or ra.get("unread") or rb.get("unread") or rn.get("unread"):
+        if rb is None or rn is None:
+            continue
+        if not ra["in"] or any(r.get("unread") for r in (ra, rb, rn)):
+            got["unread"] += 1
             continue
         oa, ob, on = _outcome(ra), _outcome(rb), _outcome(rn)
         if oa != ob or (oa != on and on in seen[key[:3]]):
@@ -543,12 +547,16 @@ def compare(a: dict, b: dict, n: dict, shape=None) -> dict:
                 for what in settled.notes:
                     got["overlooked"][what] = got["overlooked"].get(what, 0) + 1
                 on = oa
+        if oa == on and (ra.get("cut") or rn.get("cut")):  # something of it could not be read
+            got["unread"] += 1
+            continue
         if oa == on and (ra.get("opaque") or rn.get("opaque")):
             got["opaque"] += 1
             got["opaque_old"] |= set(ra["lines"])
             got["opaque_new"] |= set(rn["lines"])
             continue
         got["compared"] += 1
+        got["partial"] += bool(ra.get("partial") or rn.get("partial"))
         got["returned"] += oa["k"] == "return"
         got["lines_old"] |= set(ra["lines"])
         got["lines_new"] |= set(rn["lines"])
@@ -637,11 +645,11 @@ def _merge(t, r, total: dict, needs: tuple, fresh: set) -> list | None:
         r.unreached_chains = []
     elif missed:
         r.reason = (f"inputs reached {hit} of {hit + len(missed)} changed lines, calls from the project's own tests included; "
-                    f"{', '.join(missed[:4])} never ran")
+                    f"{', '.join(missed[:4])} never ran" + node_diff.unread_note(total["unread"]))
         r.unreached_chains = []
         return open_lines
     else:
-        r.status, r.reason, r.unreached_ranges, r.unreached_chains = diff.DONE, "", [], []
+        r.status, r.reason, r.unreached_ranges, r.unreached_chains = diff.DONE, node_diff.PARTIAL_NOTE if total["partial"] else "", [], []
     return None
 
 
@@ -726,7 +734,7 @@ def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
         r = results[(t.file, t.qualname)]
         shape = node_diff.shape_of(baseline_root, work_root, t)
         total = {"overlooked": {}, "private": {}, "private_calls": 0, "hidden": shape.unseen(), "differences": [], "compared": 0, "returned": 0, "noisy": 0, "opaque": 0, "lines_old": set(), "lines_new": set(),
-                 "opaque_old": set(), "opaque_new": set(), "nested": 0, "held": set()}
+                 "opaque_old": set(), "opaque_new": set(), "nested": 0, "held": set(), "unread": 0, "partial": 0}
         for place in old[0].keys() & new[0].keys():
             uid = f"{t.qualname}|{place}"
             got = compare(a.get(uid, {}), b.get(uid, {}), n.get(uid, {}), replace(shape, owner="") if place else shape)
@@ -734,7 +742,7 @@ def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
                 total["overlooked"][what] = total["overlooked"].get(what, 0) + k
             total["private"].update(got["private"])
             r.live_calls += len(a.get(uid, {}))
-            for k in ("compared", "returned", "noisy", "opaque", "private_calls"):
+            for k in ("compared", "returned", "noisy", "opaque", "private_calls", "unread", "partial"):
                 total[k] += got[k]
             for k in ("lines_old", "lines_new", "opaque_old", "opaque_new", "held"):
                 total[k] |= got[k]
@@ -784,7 +792,7 @@ def _plain(c: dict):
     """A canonical value as an input of the Node runner; _NotData for what cannot be rebuilt. An instance becomes a plain
     object with its fields, functions left out: code that calls a method on it throws in both versions, which is no news."""
     t, v = c.get("t"), c.get("v")
-    if t == "v":
+    if t in ("v", "bool"):
         return v
     if t in ("undefined", "bigint", "float", "js_date", "symbol"):
         return c
@@ -792,6 +800,12 @@ def _plain(c: dict):
         return _plain(c["state"])
     if t == "list":
         return [_plain(x) for x in v]
+    if t == "hole":
+        return {"t": "undefined"}
+    if t == "map" and all(k.get("t") != "rest" for k, _ in v):
+        return {"t": "js_map", "v": [[_plain(k), _plain(x)] for k, x in v]}
+    if t == "set":
+        return {"t": "js_set", "v": [_plain(x) for x in v]}
     if t == "dict" and all(k.get("t") == "v" and isinstance(k.get("v"), str) and k["v"] != "t" for k, _ in v):
         return {k["v"]: _plain(x) for k, x in v if x.get("t") not in ("callable", "class")}
     raise _NotData

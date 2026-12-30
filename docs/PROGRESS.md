@@ -490,4 +490,6 @@ until the reviewer passes it. Newest entries at the bottom.
 - **Alarms from private state:** one rule in place of a list of forms (`runner/js_shape.py`). On the used projects: htmlparser2 harmless alarms 25 -> 0
   functions, finds 31 -> 18 of 58; express-validator finds 33 -> 30 of 57. The lost finds are reported as not checked, with the fields named. Two review rounds.
 - **Found by the reviews, open on main (TypeScript, wrong passes):** `1` changed to `true`; a `Map` against an object; an error's own fields; items past the
-  200th; a function whose every input threw. Fixed on a branch, in review.
+  200th; a function whose every input threw. Fixed 2026-12-30 (`lgcanon.mjs`), four review rounds: they also found wrong passes and false alarms in the fix itself. Random
+  pairs against `assert.deepStrictEqual`: 0 misses, 0 false alarms in 90,000 (the reviewer's own). On 62 used commits 349 of 350 results unchanged, one more real find.
+- **Open, found on the way:** a function passes when most of its own inputs were cut off after five hangs (1 of 50 compared in the example).

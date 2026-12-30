@@ -288,8 +288,8 @@ def test_source_text_quoted_in_an_error_is_not_a_change(tmp_path):
             "  (g as any).name = 'n';\n  return x;\n}\nexport function take(meta: any) {\n  const { req } = meta;\n  return req;\n}\n")
     old, new = trees(tmp_path, base, base.replace("x + 1", "1 + x").replace("(meta: any)", "(info: any)").replace("= meta;", "= info;"), "src/m.ts")
     r = node_diff.check(old, new, "src/m.ts", "mark", [{"id": 1, "args": [1]}], [], [])
-    assert r.status == "verified", r.reason
-    r = node_diff.check(old, new, "src/m.ts", "take", [{"id": 1, "args": [None]}], [13], [13])
+    assert r.status == "untested" and "the same error in both versions" in r.reason, r.reason
+    r = node_diff.check(old, new, "src/m.ts", "take", [{"id": 1, "args": [None]}, {"id": 2, "args": [{"req": 1}]}], [13], [13])
     assert r.status == "verified", r.reason
     a = {"k": "raise", "type": "TypeError", "v": "Cannot assign to read only property 'name' of function '() => { a; }'"}
     assert node_diff.comparable(a) != node_diff.comparable({**a, "v": a["v"].replace("'name'", "'length'")})

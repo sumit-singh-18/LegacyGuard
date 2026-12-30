@@ -7,12 +7,13 @@
 (function (ROOT) {
 "use strict";
 __LG_CANON__
+FOLDERS.mask = (text) => text.split(ROOT).join("<project>");
 function state() {
   const key = Symbol.for("legacyguard.live");
   if (globalThis[key]) return globalThis[key];
   const get = typeof process === "object" && process ? process.getBuiltinModule : undefined;
   const out = get && process.env.LG_LIVE_OUT;
-  const S = { on: Boolean(out), busy: false, open: new Map(), counts: new Map(), kept: new Map(), canon, BUDGET };
+  const S = { on: Boolean(out), busy: false, open: new Map(), counts: new Map(), kept: new Map(), canon, thrown, BUDGET };
   if (S.on) {
     const fs = get.call(process, "fs"), crypto = get.call(process, "crypto");
     const append = fs.appendFileSync.bind(fs), hash = crypto.createHash.bind(crypto);
@@ -33,11 +34,11 @@ function currentTest() { // [test file, test name]; node:test runs one file per 
   }
   return [file || String(process.argv[1] ?? ""), ""];
 }
-function read(S, value) { // canonical JSON text of a value, or null when it is too large or cannot be read
+function read(S, value, how = S.canon) { // canonical JSON text of a value, or null when it is too large
   S.busy = true; // reading may run a getter of the project: not a call of its own
   S.BUDGET.left = 4000;
   try {
-    return JSON.stringify(S.canon(value), (k, v) => (typeof v === "bigint" ? v.toString() : v)).split(ROOT).join("<project>");
+    return JSON.stringify(how(value));
   } catch { return null; } finally { S.busy = false; }
 }
 // TypeScript before 5.3 or so, target ES5: `arguments` in an async function is that of a generated helper, its one argument the
@@ -99,21 +100,22 @@ return function call(id, owner, own, self, args, body, made, named) {
     const before = (text) => (text !== null && text.length <= 20000 ? text : null);
     const o = { id, test: name, file: file.startsWith(ROOT) ? file.slice(ROOT.length + 1) : file, in: given, n, args: before(args0), lines: [...lines], held: [...given_names],
       recv: self !== undefined, k: kind };
+    S.BUDGET.cut = S.BUDGET.partial = false;
     try {
       if (kind === "return") {
         const result = made ? made() : value;
-        o.opaque = (typeof result === "function" && !/^class[\s{]/.test(Function.prototype.toString.call(result)))
-          || (result !== null && typeof result === "object" && typeof result.next === "function");
+        o.opaque = isOpaque(result, true);
         o.v = read(S, result);
       } else {
-        o.type = String(value?.name ?? typeof value);
-        o.v = String(value?.message ?? value).split(ROOT).join("<project>").slice(0, 500);
+        Object.assign(o, JSON.parse(read(S, value, S.thrown)) ?? { v: null });
       }
       if (given) {
         const args1 = read(S, args), self1 = self === undefined ? "" : read(S, self);
         o.unread = args1 === null || self1 === null || o.v === null;
         o.args1 = args1 === args0 ? null : args1;
         o.self1 = self1 === self0 ? null : self1;
+        o.cut = S.BUDGET.cut; // something of it could not be read
+        o.partial = S.BUDGET.partial;
         if (self1 === self0) o.self = before(self0); // the other version may have changed it: then both sides are needed
       }
       S.write(o);
@@ -121,7 +123,7 @@ return function call(id, owner, own, self, args, body, made, named) {
   };
   let result;
   try { result = body(ran); } catch (e) { end("raise", e); throw e; }
-  if (typeof Promise === "function" && result instanceof Promise) result.then((v) => end("return", v), (e) => end("raise", e));
+  if (isPromise(result)) result.then((v) => end("return", v), (e) => end("raise", e));
   else end("return", result);
   return result;
 };

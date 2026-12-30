@@ -378,6 +378,7 @@ def test_an_object_handed_to_the_constructor_is_still_visible(texts, a, b, priva
     ("javascript", "{ a: { x = [] }, ...rest } = {}", "x", True),
     ("typescript", "o: { x: any[] }", "o.x", True),
     ("typescript", "o?: { a: { x: any[] } }", "o?.a.x ?? []", True),
+    ("javascript", "o", "o && o.x || []", True),
     ("typescript", "x: any[]", "[...x]", False),
     ("typescript", "x: any[]", "x.slice()", False),
     ("javascript", "y = x", "x", False),           # a default value is no parameter

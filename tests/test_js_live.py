@@ -369,7 +369,7 @@ def test_only_a_string_literal_holds_code_that_needs_more_than_es5():
     outside = tail.replace(whole, "")
     assert len(outside) < 2000 and not any(w in outside for w in ("=>", "...", "`", "?.", "??", "const ", "let ", " of ", "Map", "Set", "Symbol"))
     recorder = json.loads(whole)
-    assert "function canon(" in recorder and "[...value]" in recorder and "[...lines]" in recorder and "__LG_" not in recorder
+    assert "function canon(" in recorder and "[...names, ...symbols]" in recorder and "[...lines]" in recorder and "__LG_" not in recorder
 
 
 FORMS = """function own(a, b) {
@@ -636,7 +636,7 @@ def test_records_are_the_same_whatever_target_the_compiler_has(tmp_path):
     assert rows["ES5"] == rows["ES2020"]
     kept = [json.loads(r["v"]) for r in rows["ES5"] if r["id"] == "keep|"]
     one = {"t": "v", "v": 1}
-    assert kept[0] == {"t": "dict", "v": [[{"t": "v", "v": "a"}, one], [{"t": "v", "v": "b"}, {"t": "set", "v": [{"t": "v", "v": 2}]}]]}
+    assert kept[0] == {"t": "map", "v": [[{"t": "v", "v": "a"}, one], [{"t": "v", "v": "b"}, {"t": "set", "v": [{"t": "v", "v": 2}]}]]}
     assert len(kept[1]["v"]) == 2 and kept[2]["v"] == [1, 2] and kept[3] == {"t": "typed", "cls": "BigInt64Array", "v": ["5", "6"]}
     assert kept[4] == {"t": "bigint", "v": "12345678901234567890"} and '"bigint"' in json.dumps(kept[5]), kept
     assert all(r["lines"] for r in rows["ES5"] if not r["id"].startswith("maker|") or "check" in r["id"])

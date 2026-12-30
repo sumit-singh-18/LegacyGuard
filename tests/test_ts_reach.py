@@ -43,7 +43,10 @@ def test_a_line_behind_an_early_end_did_not_run(tmp_path, case):
     assert old.split("\n")[line - 1].count(a) == 1
     r = check(tmp_path, old, old.replace(a, b), [line], [[1], ["a"], [{}]])
     assert r.status == "untested" and r.unreached == {"old": [line], "new": [line]}, r.reason
-    assert f"new line {line}, old line {line} never ran" in r.reason and "0 of 2" in r.reason
+    if case == "a generator nobody advances":  # what it returned says nothing, whichever lines ran
+        assert r.reason == node_diff.OPAQUE_REASON
+    else:
+        assert f"new line {line}, old line {line} never ran" in r.reason and "0 of 2" in r.reason
 
 
 def test_inputs_that_return_and_inputs_that_throw_together_are_judged_as_before(tmp_path):
@@ -131,19 +134,23 @@ def test_a_line_without_a_place_for_a_report_does_not_count(tmp_path):
     assert r.status == "untested", r.reason
 
 
-@pytest.mark.parametrize("text, line", [
-    ("export function f(x: any) {\n  const n = x.size() + 0;\n  return n;\n}\n", 2),
-    ("export function f(x: any) {\n  return x\n    .size(0);\n}\n", 3),
-    ("export function f(x: any) {\n  return Math.max(\n    1,\n    x.size(0),\n  );\n}\n", 4),
-    ("export function f(x: any) {\n  if (x === undefined ||\n      x.size(0)) return 1;\n  return 2;\n}\n", 3),
-    ("export function f(x: any) {\n  if (x !== 0) throw new Error('no');\n  return 2;\n}\n", 2),
-    ("export function f({ size }: any = null) {\n  return size;\n}\n", 1),
+SIZE = {"size": {"t": "js_fn", "v": 1}}
+
+
+@pytest.mark.parametrize("text, line, fine", [  # fine: an input that returns, without which nothing passes
+    ("export function f(x: any) {\n  const n = x.size() + 0;\n  return n;\n}\n", 2, SIZE),
+    ("export function f(x: any) {\n  return x\n    .size(0);\n}\n", 3, SIZE),
+    ("export function f(x: any) {\n  return Math.max(\n    1,\n    x.size(0),\n  );\n}\n", 4, SIZE),
+    ("export function f(x: any) {\n  if (x === undefined ||\n      x.size(0)) return 1;\n  return 2;\n}\n", 3, SIZE),
+    ("export function f(x: any) {\n  if (x !== 0) throw new Error('no');\n  return 2;\n}\n", 2, 0),
+    ("export function f({ size }: any = null) {\n  return size;\n}\n", 1, SIZE),
 ])
-def test_the_line_that_throws_ran(tmp_path, text, line):
+def test_the_line_that_throws_ran(tmp_path, text, line, fine):
     changed = text.split("\n")
     changed[line - 1] = changed[line - 1].replace("0", " 0").replace("}: any", " }: any")
-    r = check(tmp_path, text, "\n".join(changed), [line], [[None], [None]])
-    assert r.status == "verified" and {o["k"] for o in r.outcomes["new"]} == {"raise"}, r.reason
+    r = check(tmp_path, text, "\n".join(changed), [line], [[None], [None], [fine]])
+    assert r.status == "verified" and [o["k"] for o in r.outcomes["new"]] == ["raise", "raise", "return"], r.reason
+    assert all(line in o["lines"] for side in ("old_a", "new") for o in r.outcomes[side]), r.outcomes
 
 
 def test_a_caller_is_judged_on_the_lines_of_the_edited_file(tmp_path):

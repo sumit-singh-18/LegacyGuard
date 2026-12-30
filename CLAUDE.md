@@ -1134,6 +1134,12 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   every `Map` was recorded empty. Eval refused: not recorded, with the reason. What `instrument` puts into the functions is still compiled, so no
   spread, for-of or `arguments` in the added arrow function: `_arguments_kind` decides how the name `arguments` moves with the body (renamed, left alone, or a
   `var`), and a wrong decision there hides changes. Check a change to it with random functions, original against recorded, not with hand-written cases only.
+- **Values that compared as equal (2026-12-30, `lgcanon.mjs`, `tests/test_js_values.py`):** `1` against `true`, a Map against an object, the fields of an error
+  (thrown ones too: `own`), items past the 200th (count and checksum), `-0`, values of another realm (jest: `kindOf` never relies on `instanceof` alone), wrapped
+  and subclassed collections (read through their own iterator). What could not be read is `unread` and supports no pass, on either side; items past the
+  checksum's limit are named in the pass. A function whose every input ended in the same error is untested. Folders are masked in the encoder, before the
+  checksum; stack frames in an error's fields are one mark. The header of `lgcanon.mjs` lists what is not told apart: keep it true. Check a change with random
+  pairs against `assert.deepStrictEqual`, with proxies and subclasses among them. Returned objects with a `next` method: `isOpaque`, stricter in live replay.
 - **Lines that really ran (2026-12-29, `runner/js_reach.py`, `node_diff._really_ran`):** V8 has no counter after a call that throws, nor for parts that may be
   left out (arguments of `x?.f(...)`, the right side of `a ??= b`, defaults), so such lines counted as run: wrong passes. A pass now needs one more run in
   each tree on a text whose changed lines report themselves. "every changed line counts as run, but some of these lines could not be followed exactly" (also in

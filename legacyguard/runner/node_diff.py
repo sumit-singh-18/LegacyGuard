@@ -30,7 +30,7 @@ from runner import lg_codec, os_sandbox, ts_config
 RUNNER = Path(__file__).resolve().parents[1] / "runners" / "node" / "runner.mjs"
 ITEM_TIMEOUT_S = 5.0  # per input, as the Python worker
 STARTUP_S = 10.0  # Node start, loader, imports (guess)
-COMPARED_KEYS = ("k", "v", "type", "then", "state")
+COMPARED_KEYS = ("k", "v", "type", "ctor", "own", "then", "state")
 _PROBED: dict[str, bool] = {}
 
 
@@ -106,8 +106,12 @@ def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox
     try:
         out = Path(work) / "out.jsonl"
         spec = Path(work) / "spec.json"
+        state = os.path.join(".legacyguard", "baseline")  # the baseline tree: the project it belongs to is masked too
+        trees = [root] + ([root[:-len(state)]] if root.rstrip(os.sep).endswith(os.sep + state) else [])
+        folders = lg_codec._folder_table(trees, [work])
         spec.write_text(json.dumps({"root": os.path.realpath(root), "file": file, "qualname": qualname, "out": str(out),
                                     "timeout_ms": int(item_timeout_s * 1000), "items": items,
+                                    "folders": {"labels": folders["labels"], "text": folders["text"].pattern},
                                     "aliases": ts_config.aliases(os.path.realpath(root)),
                                     **({"source": source} if source is not None else {}),
                                     **({"gate_file": gate_file} if gate_file and gate_file != file else {}),
@@ -127,8 +131,6 @@ def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox
         except subprocess.TimeoutExpired:
             err = "timeout"
         got = {}
-        state = os.path.join(".legacyguard", "baseline")  # the baseline tree: the project it belongs to is masked too
-        trees = [root] + ([root[:-len(state)]] if root.rstrip(os.sep).endswith(os.sep + state) else [])
         if out.exists():
             for line in out.read_text().splitlines():
                 try:
@@ -170,11 +172,18 @@ class NodeResult:
     unsure: bool = False  # a reached line is known only from V8's counts, or only roughly (LOOSE_NOTE)
 
 
-OPAQUE_REASON = "it returns a function on every input, and a call alone does not show what that function does"
+RAISED_REASON = "no input ran to completion: every one ended in the same error in both versions, which says nothing about a call that works"
+OPAQUE_REASON = "it returns a function or an iterator on every input, and a call alone does not show what that does"
+
+PARTIAL_NOTE = "items far down a long list, past the limit, were not compared"
+
+
+def unread_note(calls: int) -> str:
+    return f"; {calls} call{'s' if calls != 1 else ''} gave or took something that could not be read in full" if calls else ""
 
 
 def _opaque(o: dict) -> bool:
-    return o.get("k") == "return" and "then" not in o and isinstance(o.get("v"), dict) and o["v"].get("t") == "callable"
+    return o.get("k") == "return" and "then" not in o and bool(o.get("opaque"))
 
 
 # "Cannot assign to read only property 'x' of function '<all of its text>'"; the engine's exact wording, never a project's own
@@ -203,14 +212,19 @@ def _show(o: dict) -> str:
     if o.get("k") == "return":
         return f"returns {json.dumps(o.get('v'))}"
     if o.get("k") == "raise":
-        return f"throws {o.get('type')}: {o.get('v')}"
+        return _thrown_text(o)
     return o.get("k", "?")
+
+
+def _thrown_text(o: dict) -> str:
+    return (f"throws {o.get('type')}" + (f" (class {o['ctor']})" if o.get("ctor") else "") + f": {o.get('v')}"
+            + (f" with {js_display(o['own'])}" if o.get("own") else ""))
 
 
 def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[dict], changed_old: list[int],
             changed_new: list[int], qualname: str = "target", shape=None) -> NodeResult:
     from runner import js_shape
-    compared, noisy, blocked, diffs, overlooked, private, private_calls = [], 0, {}, [], {}, {}, 0
+    compared, noisy, blocked, diffs, overlooked, private, private_calls, unread = [], 0, {}, [], {}, {}, 0, 0
     imp = [o for o in new if o.get("k") == "setup_failed" and str(o.get("error", "")).startswith("import:")]
     if new and len(imp) == len(new) and any(o.get("k") in ("return", "raise", "blocked") for o in old_a):
         why = str(imp[0].get("error", ""))[8:]
@@ -232,7 +246,8 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
         if comparable(a) != comparable(b):
             noisy += 1
             continue
-        if comparable(a) != comparable(n):
+        alike = comparable(a) == comparable(n)
+        if not alike:
             settled = js_shape.settle(comparable(a), comparable(n), shape)
             if settled and settled.private:
                 private.update(dict.fromkeys(settled.private))
@@ -241,8 +256,11 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
             if settled:
                 for what in settled.notes:
                     overlooked[what] = overlooked.get(what, 0) + 1
-                compared.append((a, n))
-                continue
+                alike = True
+        if alike and (a.get("cut") or n.get("cut")):  # something of it could not be read: no evidence of sameness
+            unread += 1
+            continue
+        if not alike:
             diffs.append({"input": it, "old": comparable(a), "new": comparable(n), "recipe": n.get("recipe"),
                           "args_canon": a.get("args_canon")})
         compared.append((a, n))
@@ -275,6 +293,8 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
             res.reason = "needs " + ", ".join(f"{k} ({v})" for k, v in sorted(blocked.items()))
         elif noisy:
             res.reason = f"non-deterministic: old code disagreed with itself on {noisy} of {len(items)} inputs"
+        elif unread:
+            res.reason = f"no input could be judged{unread_note(unread)}"
         else:
             errors = Counter(str(o.get("error") or o.get("k")) for o in [*old_a, *new] if o.get("k") in ("setup_failed", "timeout", "crash"))
             why = errors.most_common(1)[0][0].replace("\n", " ")[:200] if errors else "set-up failed or timed out"
@@ -287,10 +307,13 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
     if miss_old or miss_new:
         where = [f"new line {ln}" for ln in miss_new] + [f"old line {ln}" for ln in miss_old]
         res.reason = (f"inputs reached {total - len(miss_old) - len(miss_new)} of {total} changed lines; "
-                      f"{', '.join(where[:4])} never ran")
+                      f"{', '.join(where[:4])} never ran" + unread_note(unread))
+        return res
+    if not any(a.get("k") == "return" for a, _ in compared):
+        res.reason = RAISED_REASON
         return res
     res.status = "verified"
-    res.reason = f"no difference on {len(compared)} inputs; every changed line ran"
+    res.reason = f"no difference on {len(compared)} inputs; every changed line ran" + (f"; {PARTIAL_NOTE}" if any(o.get("partial") for pair in compared for o in pair) else "")
     return res
 
 
@@ -534,6 +557,9 @@ def js_display(c, depth: int = 0) -> str:
     t, v = c.get("t"), c.get("v")
     if depth > 4:
         return "..."
+    if c.get("own"):  # the extra fields of a list, a Map, a Date
+        return f"{js_display({**c, 'own': None}, depth)} with {js_display(c['own'], depth + 1)}"
+    named = f"{c['cls']} " if c.get("cls") else ""
     if t == "v":
         return json.dumps(v) if v is not None else "null"
     if t == "undefined":
@@ -543,17 +569,21 @@ def js_display(c, depth: int = 0) -> str:
     if t == "bigint":
         return f"{v}n"
     if t == "list":
-        return "[" + ", ".join(js_display(x, depth + 1) for x in v) + "]"
+        return named + "[" + ", ".join(js_display(x, depth + 1) for x in v) + "]"
+    if t == "map":
+        return named + "Map{" + ", ".join(f"{js_display(k, depth + 1)} => {js_display(x, depth + 1)}" for k, x in v) + "}"
+    if t in ("rest", "hole", "unread"):
+        return {"rest": f"... {v}", "hole": "<empty>", "unread": f"<cannot be read: {v}>"}[t]
     if t == "dict":
         return "{" + ", ".join(f"{js_display(k, depth + 1)}: {js_display(x, depth + 1)}" for k, x in v) + "}"
     if t == "set":
-        return "Set{" + ", ".join(js_display(x, depth + 1) for x in v) + "}"
+        return named + "Set{" + ", ".join(js_display(x, depth + 1) for x in v) + "}"
     if t == "obj":
         return f"{c.get('cls')} " + js_display(c.get("state"), depth + 1)
     if t == "js_date":
         return f"Date({v})"
     if t == "error":
-        return f"{c.get('cls')}({json.dumps(v)})"
+        return f"{c.get('cls')}({json.dumps(v)})" + (f" of class {c['ctor']}" if c.get("ctor") else "") + (f" with {js_display(c['state'], depth + 1)}" if c.get("state") else "")
     if t in ("callable", "class"):
         return f"<{t} {v}>"
     return json.dumps(v) if v is not None else t
@@ -563,7 +593,7 @@ def _outcome_text(o: dict) -> str:
     if o.get("k") == "return":
         out = f"returns {js_display(o.get('v'))}"
     elif o.get("k") == "raise":
-        out = f"throws {o.get('type')}: {o.get('v')}"
+        out = _thrown_text(o)
     else:
         out = str(o.get("k"))
     st = o.get("state") or {}
@@ -576,7 +606,7 @@ def _outcome_text(o: dict) -> str:
 
 def _kind(c) -> str:
     c = c if isinstance(c, dict) else {}
-    return c.get("cls") or {"list": "array", "dict": "object", "v": type(c.get("v")).__name__.replace("str", "string")}.get(c.get("t")) or str(c.get("t"))
+    return c.get("cls") or {"list": "array", "dict": "object", "map": "Map", "bool": "boolean", "v": type(c.get("v")).__name__.replace("str", "string")}.get(c.get("t")) or str(c.get("t"))
 
 
 def _first_difference(x, y, path: str, hidden=()) -> tuple[str, str, str] | None:
@@ -586,16 +616,19 @@ def _first_difference(x, y, path: str, hidden=()) -> tuple[str, str, str] | None
     if isinstance(x, dict) and isinstance(y, dict) and x.get("t") == y.get("t"):
         t, a, b = x.get("t"), x.get("v"), y.get("v")
         if t == "list" and isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
-            return next((d for i, (p, q) in enumerate(zip(a, b)) if (d := _first_difference(p, q, f"{path}[{i}]", hidden))), None)
-        if t == "obj" and x.get("cls") == y.get("cls") and isinstance(x.get("state"), dict) and isinstance(y.get("state"), dict):
-            seen = [{**s, "v": [p for p in s["v"] if (x["cls"], p[0].get("v")) not in hidden]} if hidden and s.get("t") == "dict" else s
-                    for s in (x["state"], y["state"])]
+            if d := next((d for i, (p, q) in enumerate(zip(a, b)) if (d := _first_difference(p, q, f"{path}[{i}]", hidden))), None):
+                return d
+        key = "state" if t in ("obj", "error") else "own"
+        if (x.get(key) or y.get(key)) and all(x.get(k) == y.get(k) for k in ("cls", "ctor", *(["v"] if t != "list" else []))):  # only the fields differ
+            seen = [s.get(key) or {"t": "dict", "v": []} for s in (x, y)]
+            if hidden:
+                seen = [{**s, "v": [p for p in s["v"] if (x.get("ctor") or x.get("cls"), p[0].get("v")) not in hidden]} if s.get("t") == "dict" else s for s in seen]
             return _first_difference(*seen, path, hidden)
-        if t == "dict" and isinstance(a, list) and isinstance(b, list):
+        if t in ("dict", "map") and isinstance(a, list) and isinstance(b, list):
             left, right = ({json.dumps(k, sort_keys=True): (k, v) for k, v in side} for side in (a, b))
             for key in [*left, *(k for k in right if k not in left)]:
                 k = (left.get(key) or right[key])[0]
-                at = f"{path}.{k['v']}" if isinstance(k, dict) and isinstance(k.get("v"), str) else f"{path}[{js_display(k)}]"
+                at = f"{path}.{k['v']}" if k.get("t") == "v" and isinstance(k.get("v"), str) else f"{path}[{js_display(k)}]"
                 if key not in left or key not in right:
                     return (at, *(js_display(side[key][1]) if key in side else "absent" for side in (left, right)))
                 if d := _first_difference(left[key][1], right[key][1], at, hidden):
@@ -603,6 +636,8 @@ def _first_difference(x, y, path: str, hidden=()) -> tuple[str, str, str] | None
             if hidden:
                 return None
     old, new = js_display(x), js_display(y)
+    if old == new and isinstance(x, dict) and x.get("t") == y.get("t") == "set" and len(a) == len(b):  # deeper than is shown
+        return next((d for p, q in zip(a, b) if (d := _first_difference(p, q, f"{path}, a member", hidden))), None)
     if old == new and _kind(x) != _kind(y):  # an array that became a typed one prints the same
         old, new = f"{_kind(x)} {old}", f"{_kind(y)} {new}"
     return path, old, new
@@ -629,6 +664,8 @@ def pair_text(old: dict, new: dict, given: dict | None = None, private=()) -> tu
         add(_first_difference(sides[0]["self"], sides[1]["self"], "this"))
     if before == after and old.get("k") == new.get("k") == "return":
         add(_first_difference(old.get("v"), new.get("v"), "the result"))
+    if before == after and old.get("k") == new.get("k") == "raise":
+        add(_first_difference(old.get("own"), new.get("own"), "the error"))
     return before, after
 
 

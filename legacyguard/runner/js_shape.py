@@ -26,6 +26,7 @@ from lang import typescript as T
 # Calls that store their arguments one by one: a new `undefined` there is one more element.
 _STORES = {"push", "unshift", "splice", "concat", "of", "fill", "add", "set", "append", "call", "apply", "bind"}
 _UNDEFINED = {"t": "undefined"}
+_NO_FIELDS = {"t": "dict", "v": []}
 DECLARED, MARKED, VISIBLE = "private field", "field marked private by its underscore", ""  # how a field is private, in words
 
 
@@ -130,11 +131,11 @@ def _assigned(body) -> list[tuple]:
 
 
 def _values(node) -> list:
-    """The expressions whose value `node` may have: read through parentheses, type casts, `a ?? b`, `a || b` and `c ? a : b`."""
+    """The expressions whose value `node` may have: read through parentheses, type casts, `a ?? b`, `a || b`, `a && b` and `c ? a : b`."""
     if node.type in ("parenthesized_expression", "as_expression", "satisfies_expression", "non_null_expression", "type_assertion"):
         inner = [c for c in node.named_children if c.type != "comment"]
         return _values(inner[-1 if node.type == "type_assertion" else 0])
-    if node.type == "binary_expression" and T.text(node.child_by_field_name("operator")) in ("??", "||"):
+    if node.type == "binary_expression" and T.text(node.child_by_field_name("operator")) in ("??", "||", "&&"):
         return _values(node.child_by_field_name("left")) + _values(node.child_by_field_name("right"))
     if node.type == "ternary_expression":
         return _values(node.child_by_field_name("consequence")) + _values(node.child_by_field_name("alternative"))
@@ -306,7 +307,8 @@ class _Walk:
         if any(o.get(k) != n.get(k) for k in ("k", "type")) or bool(o.get("then")) != bool(n.get("then")):
             return False
         if o.get("k") != "return":
-            return o.get("v") == n.get("v")
+            a, b = ({**x, "cls": x.get("ctor") or x.get("type"), "own": x.get("own") or _NO_FIELDS} for x in (o, n))
+            return a["v"] == b["v"] and self._class(a["cls"], b["cls"]) and self._own_fields(a, b, "own")
         made = self.shape.owner if self.shape.made else ""
         return self.alike(o.get("v"), n.get("v"), root=True, owner=made) and (not o.get("then") or self.outcome(o["then"], n["then"]))
 
@@ -322,13 +324,27 @@ class _Walk:
             return self._class(o.get("cls"), n.get("cls")) and self._fields(o, n, root, owner)
         if t == "class":
             return self._class(a, b)
+        if not self._class(o.get("cls") or t, n.get("cls") or t):
+            return False
+        if t == "error":
+            a, b = ({**x, "cls": x.get("ctor") or x.get("cls")} for x in (o, n))
+            return o.get("v") == n.get("v") and self._class(a["cls"], b["cls"]) and self._own_fields(a, b, "state")
+        if not self._own_fields(o, n, "own"):
+            return False
+        if a == b:
+            return True
         if not isinstance(a, list) or not isinstance(b, list) or len(a) != len(b):
             return False
         if t == "list":
             return all(self.alike(x, y) for x, y in zip(a, b))
-        if t == "dict":
+        if t in ("dict", "map"):
             return all(p[0] == q[0] and self.alike(p[1], q[1]) for p, q in zip(a, b))
         return t == "set" and self._members([x for x in a if x not in b], [y for y in b if y not in a])
+
+    def _own_fields(self, o, n, key: str) -> bool:
+        """The fields an error, a list, a Map ... has besides its contents; without any there is no entry for them."""
+        x, y = ({"cls": o.get("cls"), "state": e.get(key) or _NO_FIELDS} for e in (o, n))
+        return x == y or self._fields(x, y, False, "")
 
     def _members(self, a: list, b: list) -> bool:
         """Of two sets: their order comes from the members' whole text, private state included."""
@@ -403,7 +419,7 @@ class _Walk:
 
 def _kind(c) -> str:
     """The kind of a value that has contents, "" for any other."""
-    return c.get("cls") or c["t"] if isinstance(c, dict) and c.get("t") in ("obj", "list", "dict", "set", "typed") else ""
+    return c.get("cls") or c["t"] if isinstance(c, dict) and c.get("t") in ("obj", "list", "dict", "map", "set", "typed", "buffer") else ""
 
 
 def _by_name(state: dict) -> dict | None:
