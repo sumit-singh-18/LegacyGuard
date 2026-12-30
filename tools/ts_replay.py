@@ -121,6 +121,7 @@ def replay(repo: str, commit: str, src: str, tests: bool = False, untyped: bool 
                     "inputs": r.inputs_tried, "compared": r.inputs_compared, "differences": len(r.differences),
                     "live": [r.live_calls, r.live_compared, r.live_noisy], "live_note": r.live_note, "source": first.get("source"), "overlooked": r.overlooked, "private": r.private, "private_calls": r.private_calls,
                     "reached": [r.statements_reached, r.statements_total], "mutants": [r.mutants_killed, r.mutants_total],
+                    "strength": r.strength or None, "verdict": r.verdict, "assurance": r.assurance, "reach_note": r.reach_note,
                     "call": first.get("call"), "before": first.get("before"), "after": first.get("after"), "file_s": spent})
         if tests:
             tested = [f for f in files if names.get(f)]  # as in a session: no changed function, no test run

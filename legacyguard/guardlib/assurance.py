@@ -183,7 +183,7 @@ def text(rec: dict) -> str:
         parts.append(f"{rec['n']} generator samples, {rec['species']} behaviours, {rec['f1']} seen once "
                      f"(unseen-behaviour estimate {rec['u_hat']:.2f}, next-sample difference bound {rec['p95']:.2f})")
     else:
-        parts.append("no generator samples, so no estimate of unseen behaviour")
+        parts.append(f"{rec.get('left_out') or 'no generator samples'}, so no estimate of unseen behaviour")  # left_out: runner/js_rating.py
     if rec.get("m") is not None:
         parts.append(f"planted-bug score {rec['m']:.2f}")
     return f"strength {rec['strength']}: " + "; ".join(parts) + f"; {GENERATOR_NOTE}"

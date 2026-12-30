@@ -1110,8 +1110,8 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   - A nested function counts by its own outcome only when called after the edited one ended (a returned validator, a stored callback).
     A returned function is no evidence, here and in the ordinary check (`node_diff.OPAQUE_REASON`; it used to pass as verified).
   - An edit that makes a returned function read a parameter that was undefined in every recorded call is untested, naming it.
-  - Plain-data calls are made again with one value changed (source `live-varied`, plain functions only); no planted bugs, so a pass
-    from live calls alone is weak. NEW running out of time where OLD ended gives no pass.
+  - Plain-data calls are made again with one value changed (source `live-varied`, plain functions only). A pass from live calls
+    gets planted bugs on those variations only; without variations it is weak. NEW running out of time where OLD ended gives no pass.
   - Limits: the object a method is called on is part of the digest, so an edit that also changes how it is built unpairs its calls;
     generators, derived constructors and a `var` named like a parameter are not recorded; type checks are off in the recorded copy
     only; needs `process.getBuiltinModule` (Node 22.3). Config `behavioral_diff.live` as for Python (`enabled`, `timeout_s`).
@@ -1163,6 +1163,15 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   checksum's limit are named in the pass. A function whose every input ended in the same error is untested. Folders are masked in the encoder, before the
   checksum; stack frames in an error's fields are one mark. The header of `lgcanon.mjs` lists what is not told apart: keep it true. Check a change with random
   pairs against `assert.deepStrictEqual`, with proxies and subclasses among them. Returned objects with a `next` method: `isOpaque`, stricter in live replay.
+- **Ratings (2026-12-30, `runner/js_rating.py`, `NodeResult.counted`, `tests/test_ts_ratings.py`):** a TS/JS result gets `assurance`, `strength` and `verdict` as a Python
+  one, through `assurance.record` with the same thresholds, in the same places (note, ledger, session map, CI) and in the rows of `tools/ts_replay.py`. Samples: the
+  seeded inputs of a stored harness. `js_rating.shape` knows every kind `lgcanon.mjs` writes (a test reads them from its text: add a new kind there) and is finer than
+  `assurance.shape`: the names and kinds of a plain object's fields count, so a result with keys made from the input is rated lower than in Python. `counted` leaves out
+  calls whose difference was overlooked and returned functions. Planted bugs (`mutant_score`): the old code runs first as a bug would, on the same inputs in one process;
+  only counted inputs on which it agrees with OLD-A judge, the others still run, so that a counter in the module is not a caught bug. A bug that the end of the time
+  cut off or kept from starting counts as not caught; only one that does not load is not counted. Bugs are planted last of all (`_plant_all`), when every
+  result is final: before, they could use up the check's time and a later function lost its result. Weak whatever the numbers: no planted bug noticed out of three or more (Python: untested), a pass
+  that needs overlooked calls. A line followed only roughly: never strong. No top-up round, since it could change a status: with one sample lost, 59 are not enough for strong.
 - **Lines that really ran (2026-12-29, `runner/js_reach.py`, `node_diff._really_ran`):** V8 has no counter after a call that throws, nor for parts that may be
   left out (arguments of `x?.f(...)`, the right side of `a ??= b`, defaults), so such lines counted as run: wrong passes. A pass now needs one more run in
   each tree on a text whose changed lines report themselves. "every changed line counts as run, but some of these lines could not be followed exactly" (also in

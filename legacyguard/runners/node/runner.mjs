@@ -369,7 +369,10 @@ for (const [position, item] of spec.items.entries()) {
   useFakeTimers(true);
   try {
     let got = harness?.call ? harness.call(fn.bind(receiver), { args, self: receiver }) : fn.apply(receiver, args);
-    if (got && typeof got.then === "function") got = await settle(Promise.resolve(got), deadline);
+    if (got && typeof got.then === "function") {
+      out.awaited = true; // not compared: runner/js_rating.py tells a promise from a plain result
+      got = await settle(Promise.resolve(got), deadline);
+    }
     if (harness && !harness.call && typeof got === "function" && !/^class[\s{]/.test(Function.prototype.toString.call(got))) {
       try {
         let then = got();

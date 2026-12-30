@@ -511,3 +511,7 @@ until the reviewer passes it. Newest entries at the bottom.
   own tests failed in 3 of 800 runs under load; more repeats for functions with few differing inputs ended that (0 of 3,200). Cost: 1 to 3 s on a check with a difference, 6 s at most.
 - **A local of the same name taken for a changed constant (TypeScript, classes compiled to ES5):** a wrong pass, found in a review. 16,390 reads in 1,200 library files agree
   with the TypeScript compiler; the review found forms such files do not show (default values beside a `var` of that name), fixed.
+- **A pass says how sure it is (TypeScript):** strong, moderate or weak, by Python's rules (`runner/js_rating.py`). Four review rounds. The first found "strong" without grounds: a
+  counter in the module made every planted bug look caught, and when the time ran out unnoticed ones vanished from the count. Later ones found that planting could cost
+  another function its result, then the wake. Bugs are now planted last of all, within the time a check could take before. On 21 used commits 29 passes are weak, 6 moderate, none strong
+  (these projects have no stored harness, and strong needs one).

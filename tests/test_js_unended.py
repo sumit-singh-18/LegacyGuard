@@ -135,11 +135,13 @@ def test_the_end_of_the_checks_time_is_not_the_inputs_fault(tmp_path):
     assert kinds == ["return", "timeout", "timeout"]
 
 
-def test_a_planted_bug_that_ran_out_of_time_is_no_verdict(monkeypatch):
+def test_a_planted_bug_that_ran_out_of_time_is_not_caught(monkeypatch, tmp_path):
+    (tmp_path / "a.ts").write_text("")
     items, old = [{"id": 0, "args": [0]}, {"id": 1, "args": [1]}], outcomes("return", "return")
-    for ran, want in ((("return", "not_run"), (0, 0)), (("return", "timeout"), (1, 1)), (("raise", "not_run"), (1, 1)), (("return", "return"), (0, 1))):
-        monkeypatch.setattr(node_diff, "run_tree", lambda *a, ran=ran, **k: outcomes(*ran))
-        got = node_diff.mutant_score("", "a.ts", "f", items, old, [1], plan=[{"line": 1, "col": 1, "from": "<", "to": "<=", "source": ""}])
+    for ran, want in ((("return", "not_run"), (0, 1)), (("return", "timeout"), (1, 1)), (("raise", "not_run"), (1, 1)), (("return", "return"), (0, 1))):
+        runs = iter([outcomes("return", "return"), outcomes(*ran)])  # the old code itself runs first
+        monkeypatch.setattr(node_diff, "run_tree", lambda *a, runs=runs, **k: next(runs))
+        got = node_diff.mutant_score(str(tmp_path), "a.ts", "f", items, old, [1], plan=[{"line": 1, "col": 1, "from": "<", "to": "<=", "source": ""}])
         assert (got["killed"], got["total"]) == want, ran
 
 

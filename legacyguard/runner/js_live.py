@@ -5,7 +5,8 @@ factory whose changed line sits in the function it returns, stayed untested alth
 each tree's private copy (runner/js_tests.py) gets the edited file with recording code added around the edited functions,
 the project's vitest, jest or node:test files run on OLD-A, OLD-B and NEW, and the recorded calls are paired by test, by
 what went in and by occurrence. The rules follow runner/live.py. When nothing differs, recorded calls whose arguments are
-plain data are made again in the ordinary Node check with one value changed (source "live-varied"); no planted bugs here.
+plain data are made again in the ordinary Node check with one value changed (source "live-varied"). A pass these calls gave
+gets its planted bugs there too, on the varied calls: the recorded ones alone cannot say what they would notice.
 
 Watched: the edited function and the functions nested in it. A nested function's own outcome counts only when it is
 called after the edited one has ended (it was returned or stored); called while that runs, it is a step on the way, and
@@ -922,8 +923,9 @@ def _merge(t, r, total: dict, needs: tuple, fresh: set) -> list | None:
     return None
 
 
-def run(cfg, baseline_root: str, work_root: str, targets: list, results: dict, left: float) -> None:
-    """Changes `results` ({(file, qualname): Result}) in place for the edited functions that want it."""
+def run(cfg, baseline_root: str, work_root: str, targets: list, results: dict, left: float, later: list | None = None) -> None:
+    """Changes `results` ({(file, qualname): Result}) in place for the edited functions that want it. later: gets what
+    node_diff._plant_all needs to plant bugs on the varied calls of a pass."""
     s = cfg.behavioral_diff.get("live")
     s = s if isinstance(s, dict) else {"enabled": s is not False}
     if not s.get("enabled", True):
@@ -935,10 +937,10 @@ def run(cfg, baseline_root: str, work_root: str, targets: list, results: dict, l
             by_file.setdefault(t.file, []).append(t)
     for file, mine in by_file.items():
         if end - time.monotonic() > 3:
-            _one_file(cfg, baseline_root, work_root, file, mine, results, end)
+            _one_file(cfg, baseline_root, work_root, file, mine, results, end, [] if later is None else later)
 
 
-def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
+def _one_file(cfg, baseline_root, work_root, file, mine, results, end, later: list) -> None:
     from runner import diff, node_diff
     dialect = T.dialect_for(file)
 
@@ -1044,7 +1046,7 @@ def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
                 continue
         missed = _merge(t, r, total, (old[1], new[1]), fresh[t.qualname])
         if not r.differences and end - time.monotonic() > 2:
-            _vary(cfg, baseline_root, work_root, t, r, shape, list(a.get(f"{t.qualname}|", {}).values()), missed, end)
+            _vary(cfg, baseline_root, work_root, t, r, shape, list(a.get(f"{t.qualname}|", {}).values()), missed, end, later)
 
 
 def _taken(fn, other) -> list | None:
@@ -1155,7 +1157,8 @@ def varied(records: list[dict], consts: list) -> list[dict]:
     return items
 
 
-def _vary(cfg, baseline_root, work_root, t, r, shape, records: list[dict], missed: list | None, end: float) -> None:
+def _vary(cfg, baseline_root, work_root, t, r, shape, records: list[dict], missed: list | None, end: float, later: list) -> None:
+    """later: see `run`."""
     from runner import diff, js_shape, node_diff
     lines = [(t.source or "").split("\n")[ln - t.source_start] for a, b in t.old_gate for ln in range(a, b + 1)
              if 0 <= ln - t.source_start < len((t.source or "").split("\n"))]
@@ -1205,6 +1208,9 @@ def _vary(cfg, baseline_root, work_root, t, r, shape, records: list[dict], misse
             shown = [f"{m[0]} line {m[1]}" for m in left if m]
             r.reason = (f"inputs reached {r.statements_reached} of {r.statements_total} changed lines, calls from the project's own tests and "
                         f"variations of them included; {', '.join(shown[:4]) or 'a returned function'} never ran")
+    if r.status == diff.DONE and not r.unended:
+        # Only varied calls that gave a value: an invented one that both versions refuse would notice a bug by its error's text.
+        later.append((r, items, replace(res, counted=[i for i in res.counted if res.outcomes["old_a"][i].get("k") == "return"]), gates[0]))
 
 
 def _pair_up(old: dict, new: dict) -> None:
