@@ -49,7 +49,7 @@ jobs:
           dir="$RUNNER_TEMP/js-tools"
           mkdir -p "$dir" && cd "$dir"
           echo '{"private": true}' > package.json
-          npm install --ignore-scripts --no-audit --no-fund vitest@4.1.12 jest@30.5.2
+          npm install --ignore-scripts --no-audit --no-fund vitest@4.1.12 jest@30.5.2 typescript@5.9.3 ts-jest@29.4.15 @types/jest@30.0.0
           echo "LEGACYGUARD_TEST_JS=$dir" >> "$GITHUB_ENV"
       - name: Run tests
         run: python -m pytest -q

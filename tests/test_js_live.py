@@ -267,3 +267,374 @@ def test_source_text_quoted_in_an_error_of_a_recorded_call_is_not_a_change():
     one, two = ({"k": "raise", "type": "TypeError", "v": said % text, "args1": None, "self1": None} for text in ("x + 1", "1 + x"))
     assert js_live._outcome(one) == js_live._outcome(two)
     assert js_live._outcome({**one, "type": "Error"}) != js_live._outcome({**two, "type": "Error"})
+
+
+# ---------------------------------------------------------------- the project's compiler and the recording code
+
+def _recorded(source, dialect, names):
+    """`source` with recording code around the named functions, every line of them marked as changed."""
+    watched = []
+    for name in names:
+        want = name.rsplit(".", 1)[-1]
+        start = next(i for i, s in enumerate(source.split("\n"), 1) if js_live._find(source, dialect, want, i) is not None)
+        top = js_live._find(source, dialect, want, start)
+        units, _ = js_live.read_units(source, dialect, name, start, list(range(start + 1, top.end_point[0] + 1)))
+        watched.append((name, units, {p: js_live._taken(u.node, None) for p, u in units.items()}, set()))
+    return js_live.instrument(source, dialect, watched)
+
+
+ES3 = {"program", "function_declaration", "function_expression", "identifier", "formal_parameters", "statement_block", "if_statement", "unary_expression",
+       "parenthesized_expression", "expression_statement", "assignment_expression", "call_expression", "arguments", "return_statement", "variable_declaration",
+       "variable_declarator", "try_statement", "catch_clause", "sequence_expression", "number", "string", "string_fragment", "escape_sequence",
+       "binary_expression", "member_expression", "property_identifier", "object", "pair", "comment", "empty_statement", "undefined"}
+
+
+def test_only_a_string_literal_holds_code_that_needs_more_than_es5():
+    """The project's compiler gets this text: with TypeScript's ES5 target `[...set]` is an empty list."""
+    tail = js_live._tail().replace(js_live.ROOT_MARK, '"/x"')
+    root = js_live.T.parse(tail, "javascript").root_node
+    kinds, texts = set(), []
+
+    def walk(n):
+        kinds.add(n.type)
+        if n.type == "string":
+            texts.append(js_live.T.text(n))
+        for c in n.children:
+            if c.is_named:
+                walk(c)
+    walk(root)
+    assert not root.has_error and kinds <= ES3, kinds - ES3
+    whole = max(texts, key=len)
+    assert whole.isascii() and "\n" not in whole
+    outside = tail.replace(whole, "")
+    assert len(outside) < 2000 and not any(w in outside for w in ("=>", "...", "`", "?.", "??", "const ", "let ", " of ", "Map", "Set", "Symbol"))
+    recorder = json.loads(whole)
+    assert "function canon(" in recorder and "[...value]" in recorder and "[...lines]" in recorder and "__LG_" not in recorder
+
+
+FORMS = """function own(a, b) {
+  "use strict";
+  const n = arguments.length;
+  return [n, this === undefined, { arguments }.arguments[0], (() => arguments.length)()];
+}
+function loose(a) {
+  arguments[0] = 5;
+  return [a, typeof this, (function () { return arguments.length; })(1, 2, 3)];
+}
+function __lg_call$(x) {
+  return x + 1;
+}
+module.exports = { own, loose, __lg_call$ };
+"""
+
+
+def test_strict_mode_arguments_and_names_stay_as_they_were(tmp_path):
+    made = _recorded(FORMS, "javascript", ["own", "loose", "__lg_call$"])
+    assert '"use strict";; var ' in made.split("\n")[1]  # still the first thing in the body, on its own line
+    (tmp_path / "old.cjs").write_text(FORMS)
+    (tmp_path / "new.cjs").write_text(made.replace(js_live.ROOT_MARK, json.dumps(str(tmp_path))))
+    out, ran = tmp_path / "out.jsonl", {}
+    for n in ("old.cjs", "new.cjs"):
+        ran[n] = _node(f'import m from "{(tmp_path / n).as_uri()}"; const {{ own, loose, __lg_call$ }} = m;'
+                       "console.log(JSON.stringify([own(1, 2, 3), loose(1), __lg_call$(1)]));", out=out)
+    assert ran["old.cjs"] == ran["new.cjs"] and json.loads(ran["new.cjs"]) == [[3, True, 1, 3], [5, "object", 3], 2]
+    assert {json.loads(x)["id"] for x in out.read_text().splitlines()} >= {"own|", "loose|", "__lg_call$|"}
+
+
+# Sloppy mode lets a function give the name `arguments` another value. Each is called with ({callee, arguments: [1, 2, 3]}, 5).
+BOUND = {
+    "destructured": "const { arguments } = node;\n  return arguments.length;",
+    "destructured with a default": "const { arguments = [] } = node;\n  return arguments.length;",
+    "let read in an arrow": "let arguments = node.arguments;\n  return [1].map(() => arguments.length)[0];",
+    "function": "function arguments() { return 1; }\n  return typeof arguments;",
+    "assigned, read in an arrow": "arguments = node.arguments;\n  return [1].map(() => arguments.length)[0];",
+    "read, then assigned": "const n = arguments.length;\n  arguments = node.arguments;\n  return [n, arguments.length];",
+    "assigned in an arrow": "[1].forEach(() => { arguments = node.arguments; });\n  return arguments.length;",
+    "assigned by a pattern": "({ arguments } = node);\n  return arguments.length;",
+    "counted up": "arguments++;\n  return String(arguments);",
+    "var without a value": "var arguments;\n  return arguments.length;",
+    "var pattern": "var { callee, arguments } = node, n = arguments.length;\n  return [callee, n];",
+    "loop": "let n = arguments.length;\n  for (const { arguments } of [node, node]) n += arguments.length;\n  return n;",
+    "loop without a declaration": "for (arguments of [node]) ;\n  return Object.keys(arguments);",
+    "catch": "try { throw [1, 2, 3, 4]; } catch (arguments) { node = arguments.length; }\n  return [node, arguments.length];",
+    "block": "if (node) { const arguments = [1]; node = arguments; }\n  return [node, arguments.length];",
+    "function in a block": "const n = arguments.length;\n  { function arguments() { return 1; } }\n  return [n, typeof arguments];",
+    "eval": "const n = arguments.length;\n  eval('var arguments = [1]');\n  return [n, arguments.length, eval('arguments[0]')];",
+    "with": "const n = arguments.length;\n  with (node) { return [n, arguments.length]; }",
+    "element set": "arguments[0] = 7;\n  return [node, arguments.length];",
+    "element set, name assigned": "arguments[0] = 7;\n  arguments = [];\n  return [node, arguments.length];",
+    "parameter set": "node = 8;\n  return [arguments[0], arguments.length];",
+    "element of a pattern": "[arguments[0]] = [6];\n  return [node, arguments.length];",
+    "an arrow's own": "const f = (arguments) => arguments.length, g = () => { const { arguments } = node; return arguments.length; };\n"
+                      "  return [f('abcd'), g(), arguments.length];",
+    "computed method name": "return Object.keys({ [arguments[1]]() { return 1; } });",
+}
+CALL_BOUND = 'const node = () => ({ callee: "c", arguments: [1, 2, 3] }); console.log(JSON.stringify(m.f(node(), 5)));'
+
+
+def _bound_source(form):
+    return f"function f(node) {{\n  {BOUND[form]}\n}}\nmodule.exports = {{ f }};\n"
+
+
+@pytest.mark.parametrize("form", BOUND)
+def test_a_function_that_binds_arguments_itself_gives_the_same_result(tmp_path, form):
+    source, out, ran = _bound_source(form), tmp_path / "out.jsonl", []
+    made = _recorded(source, "javascript", ["f"]).replace(js_live.ROOT_MARK, json.dumps(str(tmp_path)))
+    for n, text in (("old.cjs", source), ("new.cjs", made)):
+        (tmp_path / n).write_text(text)
+        ran.append(_node(f'import m from "{(tmp_path / n).as_uri()}"; {CALL_BOUND}', out=out))
+    assert ran[0] == ran[1] and ran[0].strip() not in ("", "undefined")
+    (r,) = [r for r in map(json.loads, out.read_text().splitlines()) if r["id"] == "f|"]
+    assert len(json.loads(r["args"])["v"]) == 2 and r["k"] == "return"
+
+
+def test_a_parameter_named_arguments(tmp_path):
+    source = "function f(arguments, b) {\n  const n = arguments.length;\n  return [n, [1].map(() => arguments.length)[0], b];\n}\nmodule.exports = { f };\n"
+    top = js_live._find(source, "javascript", "f", 1)
+    assert js_live._taken(top, None) == ["arguments", "b"]
+    (tmp_path / "old.cjs").write_text(source)
+    (tmp_path / "new.cjs").write_text(_recorded(source, "javascript", ["f"]).replace(js_live.ROOT_MARK, json.dumps(str(tmp_path))))
+    out = tmp_path / "out.jsonl"
+    ran = [_node(f'import m from "{(tmp_path / n).as_uri()}"; console.log(JSON.stringify(m.f([1, 2, 3], 5)));', out=out) for n in ("old.cjs", "new.cjs")]
+    assert ran[0] == ran[1] and json.loads(ran[1]) == [3, 3, 5]
+    args = [json.loads(r["args"])["v"] for r in map(json.loads, out.read_text().splitlines()) if r["id"] == "f|"]
+    assert [len(a) for a in args] == [2] and len(args[0][0]["v"]) == 3
+
+
+def test_strict_code_never_gets_a_variable_named_arguments():
+    """`var arguments` does not parse in strict mode; code that shows no sign of either mode and calls eval is sloppy."""
+    body = "{ eval('1'); return arguments.length; }"
+    for src, var in ((f"function f(a) {body}\n", True), (f"export function f(a) {body}\n", False), (f"'use strict';\nfunction f(a) {body}\n", False),
+                     ("function f(a) { 'use strict'; return eval('1') + arguments.length; }\n", False), (f"class A {{\nf(a) {body}\n}}\n", False),
+                     (f"#!/usr/bin/env node\n// c\n'other';\n'use strict';\nfunction f(a) {body}\n", False),
+                     (f"const x = 1;\n'use strict';\nfunction f(a) {body}\n", True), (f"{{ 'use strict'; }}\nfunction f(a) {body}\n", True),
+                     ("function f(a) { const x = 1; 'use strict'; return eval('1') + arguments.length; }\n", True)):
+        assert ("var arguments" in _recorded(src, "javascript", ["f"])) == var, src
+
+
+LAST = """function lastArg(node) {
+  const { arguments } = node.expression();
+  const last = arguments.length - 1;
+  return last;
+}
+module.exports = { lastArg };
+"""
+LAST_TEST = """const test = require("node:test");
+const { lastArg } = require("../src/m.js");
+test("last", () => { for (const v of [["a", "b", "c"], [1, 2]]) lastArg({ expression: () => ({ arguments: v }) }); });
+"""
+
+
+@pytest.mark.parametrize("form", ["const { arguments } = node.expression();", "arguments = node.expression().arguments;",
+                                  "var { arguments } = node.expression();", "'no directive'.length; 'use strict'; var { arguments } = node.expression();"])
+def test_a_change_behind_a_value_named_arguments_is_seen(tmp_path, make_cfg, form):
+    old = LAST.replace("const { arguments } = node.expression();", form)
+
+    def run(name, new):
+        return check(tmp_path / name, make_cfg, old, new, {"test/m.test.js": LAST_TEST}, name="src/m.js", extra={"package.json": "{}"})["lastArg"]
+    r = run("differs", old.replace("length - 1", "length > 1 ? 7 : 0"))
+    assert r.status == diff.DIFFERENT and ("returns 2", "returns 7") in {(d["before"], d["after"]) for d in r.differences}, r
+    r = run("same", old.replace("length - 1", "length + -1"))
+    assert r.status == diff.DONE and r.live_compared == 2, r
+
+
+def test_a_string_after_other_code_does_not_make_a_file_strict(tmp_path, make_cfg):
+    old = "const x = 1;\n'use strict';\n" + LAST.replace("const {", "var {")
+    r = check(tmp_path, make_cfg, old, old.replace("length - 1", "length > 1 ? 7 : 0"), {"test/m.test.js": LAST_TEST}, name="src/m.js",
+              extra={"package.json": "{}"})["lastArg"]
+    assert r.status == diff.DIFFERENT, r
+
+
+@pytest.mark.parametrize("form, first", [("arguments = node.expression().arguments;", "returns 2"), ("var { arguments } = node.expression();", "returns 0")])
+def test_a_default_value_that_reads_a_changed_arguments_later(tmp_path, make_cfg, form, first):
+    """An assignment reaches the function's own `arguments`, which the default value reads; a `var` is another variable."""
+    old = LAST.replace("const { arguments } = node.expression();", form).replace("(node)", "(node, get = () => arguments.length)") \
+        .replace("arguments.length - 1", "get() - 1")
+    r = check(tmp_path, make_cfg, old, old.replace("get() - 1", "get() + 6"), {"test/m.test.js": LAST_TEST}, name="src/m.js",
+              extra={"package.json": "{}"})["lastArg"]
+    assert r.status == diff.DIFFERENT and first in {d["before"] for d in r.differences}, r
+
+
+@pytest.mark.parametrize("default, body, last", [
+    ("set = (v) => { arguments = v; }", "set(node.expression().arguments);", "arguments.length"),
+    ("set = (v) => eval('arguments = v')", "set(node.expression().arguments);", "arguments.length"),
+    ("get = () => arguments.length", "eval('1'); arguments = node.expression().arguments;", "get()"),
+    ("get = () => arguments.length", "eval('arguments = node.expression().arguments');", "get()"),
+    ("get = () => ({ arguments })", "arguments = node.expression().arguments;", "get().arguments.length"),
+    ("set = (o) => { ({ arguments } = o); }", "set(node.expression());", "arguments.length"),
+    ("get = () => arguments.length", "[1].forEach(() => { for (var arguments of [[1]]) ; }); arguments = node.expression().arguments;", "get()")])
+def test_a_default_value_and_the_body_share_the_functions_arguments(tmp_path, make_cfg, default, body, last):
+    old = LAST.replace("const { arguments } = node.expression();", body).replace("(node)", f"(node, {default})") \
+        .replace("arguments.length - 1", f"{last} - 1")
+    r = check(tmp_path, make_cfg, old, old.replace(f"{last} - 1", f"{last} > 1 ? 7 : 0"), {"test/m.test.js": LAST_TEST}, name="src/m.js",
+              extra={"package.json": "{}"})["lastArg"]
+    assert r.status == diff.DIFFERENT and ("returns 2", "returns 7") in {(d["before"], d["after"]) for d in r.differences}, r
+
+
+def test_without_eval_the_code_runs_as_before_and_says_why_nothing_was_recorded(tmp_path):
+    (tmp_path / "m.mjs").write_text(_recorded(SHAPES, "javascript", ["shapes"]).replace(js_live.ROOT_MARK, json.dumps(str(tmp_path))))
+    (tmp_path / "old.mjs").write_text(SHAPES)
+    out, ran = tmp_path / "out.jsonl", []
+    for n in ("old.mjs", "m.mjs"):
+        p = subprocess.run([node_diff.node(), "--disallow-code-generation-from-strings", "--input-type=module", "-e",
+                            f'const m = await import("{(tmp_path / n).as_uri()}"); console.log(JSON.stringify([m.shapes(2, 0, "r"), m.shapes(1)]));'],
+                           capture_output=True, text=True, timeout=30, env={**os.environ, "LG_LIVE_OUT": str(out)})
+        assert p.returncode == 0, p.stderr
+        ran.append(p.stdout)
+    assert ran[0] == ran[1]
+    got = js_live._records(str(out), [], str(tmp_path))
+    assert list(got) == [js_live.BLOCKED] and "Code generation from strings disallowed" in got[js_live.BLOCKED][js_live.BLOCKED]
+
+
+NO_EVAL = 'globalThis.eval = () => { throw new EvalError("eval is not allowed here"); };\n'
+
+
+def test_a_place_without_eval_is_untested_with_that_reason(tmp_path, make_cfg):
+    new = CART.replace("sum += p", "sum = sum + p")
+    blocked = CART_TEST.replace('test("sums"', NO_EVAL + 'test("sums"')
+    r = check(tmp_path, make_cfg, CART, new, blocked)["total"]
+    assert r.status == diff.UNTESTED and "needs eval" in r.reason and "eval is not allowed here" in r.reason, r
+    assert "needs eval" in diff.format_note([r])
+    # Another test file records its calls: some are missing all the same, so no pass; a difference still counts.
+    two = {"test/a.test.ts": blocked, "test/m.test.ts": CART_TEST}
+    r = check(tmp_path / "two", make_cfg, CART, new, two)["total"]
+    assert r.status == diff.UNTESTED and r.live_calls and "needs eval" in r.reason, r
+    r = check(tmp_path / "differs", make_cfg, CART, CART.replace("sum = 0", "sum = 1"), two)["total"]
+    assert r.status == diff.DIFFERENT and r.differences[0]["source"] == "live", r
+
+
+COMPILER = Path(REAL or "/nonexistent") / "node_modules" / "typescript"
+TS_JEST = Path(REAL or "/nonexistent") / "node_modules" / "ts-jest"
+
+KINDS = """export function keep(box: any, more?: any) {
+  const out = box.pick();
+  return out;
+}
+export async function later(a: any, b?: any, ...rest: any[]) {
+  const n = await a.n();
+  return [n + (b || 2), rest];
+}
+export class Shelf {
+  items: any;
+  constructor(items: any) {
+    this.items = items;
+  }
+  count(...names: any[]) {
+    const n = arguments.length;
+    return [n, names, this.items];
+  }
+  async each(f: any) {
+    const all = [];
+    for (const x of [1, 2]) {
+      all.push(await f(x, this.items));
+    }
+    return all;
+  }
+}
+export function maker(limit: any) {
+  return {
+    check: (v: any) => {
+      return v < limit.max && limit;
+    },
+  };
+}
+"""
+KINDS_CALLS = """
+const { keep, later, Shelf, maker } = require(process.argv[1]);
+const box = (v) => ({ v, pick() { return this.v; } });
+(async () => {
+  for (const v of [new Map([["a", 1], ["b", new Set([2])]]), new Set([3, "x"]), new Uint8Array([1, 2]), new BigInt64Array([5n, 6n]), 12345678901234567890n,
+    { deep: [new Map([[{ k: 1 }, 1n]])] }]) keep(box(v), v);
+  await later({ n: async () => 1 });
+  await later({ n: async () => 1, tag: "t" }, 3, "x", new Map([[1, 2]]));
+  const s = new Shelf(new Map([["k", 1n]]));
+  s.count("a", "b");
+  await s.each(async (x, items) => [x, items]);
+  const { check } = maker({ max: 3, seen: new Set([1]) });
+  check(2); check(4);
+})();
+"""
+
+
+@pytest.mark.skipif(not COMPILER.is_dir(), reason="no typescript package in LEGACYGUARD_TEST_JS")
+def test_records_are_the_same_whatever_target_the_compiler_has(tmp_path):
+    """Map, Set, typed arrays and bigint, lines, `this`, `arguments` and async functions, compiled for ES5 and for ES2020."""
+    made = _recorded(KINDS, "typescript", ["keep", "later", "Shelf.count", "Shelf.each", "maker"])
+    (tmp_path / "m.ts").write_text(made.replace(js_live.ROOT_MARK, json.dumps(str(tmp_path))))
+    rows = {}
+    for target in ("ES5", "ES2020"):
+        _node(f"""import ts from "{(COMPILER / 'lib/typescript.js').as_uri()}"; import fs from "node:fs";
+              const compilerOptions = {{ target: ts.ScriptTarget.{target}, module: ts.ModuleKind.CommonJS }};
+              fs.mkdirSync("{tmp_path}/{target}");
+              fs.writeFileSync("{tmp_path}/{target}/m.js", ts.transpileModule(fs.readFileSync("{tmp_path}/m.ts", "utf8"), {{ compilerOptions }}).outputText);""")
+        assert ("=>" in (tmp_path / target / "m.js").read_text().split("var __lg_live$")[0]) == (target == "ES2020")
+        out = tmp_path / f"{target}.jsonl"
+        p = subprocess.run([node_diff.node(), "-e", KINDS_CALLS, str(tmp_path / target / "m.js")], capture_output=True, text=True, timeout=30,
+                           env={**os.environ, "LG_LIVE_OUT": str(out)})
+        assert p.returncode == 0, p.stderr
+        rows[target] = [{**json.loads(x), "file": ""} for x in out.read_text().splitlines()]  # `file` names the compiled file here
+    assert rows["ES5"] == rows["ES2020"]
+    kept = [json.loads(r["v"]) for r in rows["ES5"] if r["id"] == "keep|"]
+    one = {"t": "v", "v": 1}
+    assert kept[0] == {"t": "dict", "v": [[{"t": "v", "v": "a"}, one], [{"t": "v", "v": "b"}, {"t": "set", "v": [{"t": "v", "v": 2}]}]]}
+    assert len(kept[1]["v"]) == 2 and kept[2]["v"] == [1, 2] and kept[3] == {"t": "typed", "cls": "BigInt64Array", "v": ["5", "6"]}
+    assert kept[4] == {"t": "bigint", "v": "12345678901234567890"} and '"bigint"' in json.dumps(kept[5]), kept
+    assert all(r["lines"] for r in rows["ES5"] if not r["id"].startswith("maker|") or "check" in r["id"])
+    later = [json.loads(r["args"])["v"] for r in rows["ES5"] if r["id"] == "later|"]
+    assert [len(a) for a in later] == [1, 4] and later[1][2] == {"t": "v", "v": "x"} and later[1][3]["v"], later
+
+
+@pytest.mark.skipif(not COMPILER.is_dir(), reason="no typescript package in LEGACYGUARD_TEST_JS")
+def test_functions_that_bind_arguments_compiled_for_es5(tmp_path):
+    """Left out: forms where the ES5 output of the project's own code already means something else (a nested arrow function
+    that reads `arguments`)."""
+    forms = [f for f in BOUND if "arrow" not in f]
+    for i, form in enumerate(forms):
+        source = _bound_source(form)
+        (tmp_path / f"old{i}.js").write_text(source)
+        (tmp_path / f"new{i}.js").write_text(_recorded(source, "javascript", ["f"]).replace(js_live.ROOT_MARK, json.dumps(str(tmp_path))))
+    got = json.loads(_node(f"""import ts from "{(COMPILER / 'lib/typescript.js').as_uri()}"; import fs from "node:fs"; import {{ createRequire }} from "node:module";
+        const require = createRequire("{tmp_path}/x.js"), out = [];
+        const compilerOptions = {{ target: ts.ScriptTarget.ES5, module: ts.ModuleKind.CommonJS, allowJs: true, alwaysStrict: false, strict: false }};
+        for (let i = 0; i < {len(forms)}; i++) out.push(["old", "new"].map((k) => {{
+          const text = ts.transpileModule(fs.readFileSync(`{tmp_path}/${{k}}${{i}}.js`, "utf8"), {{ compilerOptions, fileName: "m.js" }}).outputText;
+          fs.writeFileSync(`{tmp_path}/${{k}}${{i}}.cjs`, text);
+          try {{ return JSON.stringify(require(`./${{k}}${{i}}.cjs`).f({{ callee: "c", arguments: [1, 2, 3] }}, 5)); }} catch (e) {{ return String(e); }}
+        }}));
+        console.log(JSON.stringify(out));"""))
+    assert {f: g for f, g in zip(forms, got) if g[0] != g[1]} == {}
+
+
+STOCK = """export interface Stock { all(): Map<string, number> }
+export function pick(stock: Stock, min: number) {
+  const out = new Map<string, number>();
+  stock.all().forEach((n, k) => {
+    if (n >= min) out.set(k, n);
+  });
+  return out;
+}
+"""
+STOCK_TEST = """import { pick } from "../src/m";
+describe("stock", () => {
+  it("picks", () => { expect(pick({ all: () => new Map([["a", 1], ["b", 2], ["c", 3]]) }, 2).size).toBe(2); });
+  it("none", () => { pick({ all: () => new Map() }, 1); });
+});
+"""
+
+
+@pytest.mark.skipif(not TS_JEST.is_dir(), reason="no ts-jest package in LEGACYGUARD_TEST_JS")
+@pytest.mark.parametrize("target", ["es5", "es2020"])
+def test_ts_jest_with_an_old_target_is_judged_as_with_a_new_one(tmp_path, make_cfg, target):
+    extra = {"package.json": '{"scripts": {"test": "jest"}, "jest": {"preset": "ts-jest", "testEnvironment": "node"}}',
+             "tsconfig.json": json.dumps({"compilerOptions": {"target": target, "module": "commonjs", "lib": ["es2020"], "strict": True, "types": ["jest"],
+                                                               "esModuleInterop": True}})}
+
+    def run(name, new):
+        return check(tmp_path / name, make_cfg, STOCK, new, STOCK_TEST, extra=extra, links=Path(REAL) / "node_modules")["pick"]
+    r = run("same", STOCK.replace("n >= min", "min <= n"))
+    assert r.status == diff.DONE and r.live_compared >= 2 and r.statements_reached == r.statements_total > 0, r
+    r = run("differs", STOCK.replace("n >= min", "n > min"))
+    shown = [(d["before"], d["after"]) for d in r.differences if d["source"] == "live"]
+    assert r.status == diff.DIFFERENT and len(shown) == 1 and all('"c"' in x for x in shown[0]) and '"b"' in shown[0][0] and '"b"' not in shown[0][1], r
+    r = run("never", STOCK.replace("out.set(k, n);", "out.set(k, n);\n    if (n > 99) {\n      out.clear();\n    }"))
+    assert r.status == diff.UNTESTED and "new line 7 never ran" in r.reason, r

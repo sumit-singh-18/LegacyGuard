@@ -15,8 +15,9 @@ TypeScript projects are spent; the next clean number needs a new one. Scripts an
 **Plan with dates up to the paper:** `docs/ROADMAP.md` section 3f, "What is left" (tool freeze 2027-01-15, decision on claim and venue 2027-01-31, ASE 2027 paper 2027-03-10).
 
 **Next, in this order (Claude's recommendation):**
-1. **Fault, open:** under `"target": "es5"` live replay's recording code is compiled with the project and loses the content of a `Set` (lines that ran are
-   not counted; `Map` and `Set` in recorded values not examined). The recording code must not go through the project's compiler.
+0. **Done 2026-12-29:** the ES5 fault (recording code no longer goes through the project's compiler) and `scope` for `declare_change` (Python).
+1. **Fault, open, a wrong pass:** in the ordinary Node check, changed lines behind an early throw count as run when every input throws. In work. The
+   published TypeScript numbers have to be measured again after it (some passes may become unchecked).
 2. **Alarms from private state:** one general rule in place of the forms in `runner/js_shape.py`. Measure on the used projects what it costs in finds, then
    check it on a new project, pre-registered.
 3. Passes that say too much (13 of 57, 10 of 58): new entries of a table outside the function as inputs; planted bugs on recorded

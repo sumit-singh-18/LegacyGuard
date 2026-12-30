@@ -481,3 +481,8 @@ until the reviewer passes it. Newest entries at the bottom.
   could use up an argument and so hide a difference. Random test by the reviewer: 60,000 scopes, no project code run. Not tried on a real project.
 - **Fresh TypeScript projects prepared, guard not run on them:** io-ts, diff2html, tempo; 428 commits with working tests, 173 change behaviour by
   their own tests. `tools/ts_oracle_envs.py`, run on the cluster.
+- **ES5 fault fixed:** recording code of live replay as a string, run in the test's realm; `Map` was recorded empty too. Five review rounds: the way the
+  name `arguments` moves with a function's body gave wrong passes in rare sloppy-mode forms. Last random run by the reviewer: of 2000 functions 3 behave
+  differently when recorded (411 before), all 3 also before. CI now compiles with the real `typescript` and `ts-jest`.
+- **Found by it, open:** a wrong pass in the ordinary Node check when every input throws before the changed line; live replay skipped for a file whose
+  function holds an empty nested function.

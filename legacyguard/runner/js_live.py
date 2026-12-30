@@ -36,9 +36,11 @@ FLOOR_S = 20.0     # as runner/live.py: what live calls get when the other input
 BUDGET_S = 40.0
 NOTE = {"none": "none of the project's tests load the file", "calls": "the tests tried never called it",
         "failed": "the project's tests could not be run", "form": "its form cannot be recorded (a generator, a constructor of a derived class, or a `var` named like a parameter)",
+        "eval": "the code that records calls could not be started: it needs eval, which the place where the project's tests run did not allow",
         "hung": "the project's tests ended on the old code but not on the new code within the time limit"}
 FUNCS = (*T.FUNC_NODES, "method_definition")
 ROOT_MARK = "__LG_ROOT__"
+BLOCKED = "blocked"  # in place of a unit id (those hold a "|"): the recorder could not be started
 GENERATORS = ("generator_function_declaration", "generator_function")
 
 
@@ -119,6 +121,8 @@ def _bound(node) -> list[str]:
     """Names a parameter pattern binds."""
     if node.type in ("identifier", "shorthand_property_identifier_pattern"):
         return [T.text(node)]
+    if node.type in ("member_expression", "subscript_expression"):
+        return []  # an assignment to `a[0]` or `a.b` gives the name `a` no value
     out = []
     for c in node.named_children:
         if c.type == "type_annotation" or node.type in ("assignment_pattern", "object_assignment_pattern") and c.id == node.child_by_field_name("right").id:
@@ -147,6 +151,122 @@ def _declared(node, kinds: tuple, into_functions: bool) -> set[str]:
         if into_functions or c.type not in FUNCS:
             out |= _declared(c, kinds, into_functions)
     return out
+
+
+def _prologue_end(body) -> int:
+    """The byte after a body's directives ("use strict"): code put in front of them would switch them off."""
+    end = body.start_byte + 1
+    for c in body.named_children:
+        if c.type == "comment":
+            continue
+        if c.type != "expression_statement" or [x.type for x in c.named_children] != ["string"]:
+            break
+        end = c.end_byte
+    return end
+
+
+def _own_arguments(node) -> list:
+    """Uses of `arguments` that mean the function whose body is `node`, those in nested functions left out."""
+    out = []
+    for c in node.children:
+        if c.type in ("identifier", "shorthand_property_identifier") and T.text(c) == "arguments":
+            out.append(c)
+        elif c.type not in FUNCS:
+            out += _own_arguments(c)
+        elif c.type == "method_definition":  # its computed name is read by the code around it
+            out += _own_arguments(c.child_by_field_name("name"))
+    return out
+
+
+def _strict(fn) -> bool:
+    """Strict-mode code as far as the file shows it. "use strict" counts only among the directives a file or a function begins with."""
+    node = fn.child_by_field_name("body")
+    while node is not None:
+        if node.type == "class_body" or node.type == "program" and any(c.type in ("import_statement", "export_statement") for c in node.named_children):
+            return True
+        if node.type == "program" or node.type == "statement_block" and node.parent.type in FUNCS:
+            for c in node.named_children:
+                if c.type in ("comment", "hash_bang_line"):
+                    continue
+                if c.type != "expression_statement" or [x.type for x in c.named_children if x.type != "comment"] != ["string"]:
+                    break
+                if T.text(c)[1:11] == "use strict" and T.text(c)[11:12] == T.text(c)[:1]:
+                    return True
+        node = node.parent
+    return False
+
+
+def _arguments_kind(fn) -> str:
+    """How the name `arguments` moves with the body of a function that is not an arrow function:
+    "renamed": it means what the call passed everywhere, so the body's own uses are renamed.
+    "local": a let, const or function declared directly in the body gives it one meaning everywhere: nothing to do. Nor when a
+    default value shares it, perhaps later, and one of the two sides assigns it (or may, with eval): both mean the function's own
+    (a `var` in the body would be another one).
+    "variable": the body gives it another value somewhere (or may: with, and eval in code that shows no strict mode). Only sloppy
+    mode allows that, and there the moved body gets a variable `arguments` that starts with the real one, as in the function."""
+    body = fn.child_by_field_name("body")
+    local, other, evals, var = False, "arguments" in _param_names(fn), False, False
+
+    def binds(node) -> bool:
+        return node is not None and "arguments" in _bound(node)
+
+    def walk(n, inner: bool):
+        nonlocal local, other, evals, var
+        for c in n.children:
+            if not c.is_named:
+                continue
+            if c.type in FUNCS and c.type != "arrow_function":  # it has its own `arguments`
+                if c.type.endswith("function_declaration") and not inner and binds(c.child_by_field_name("name")):
+                    local, other, var = local or n.id == body.id, other or n.id != body.id, var or n.id != body.id
+                if c.type == "method_definition":
+                    walk(c.child_by_field_name("name"), inner)
+                continue
+            if c.type == "variable_declarator" and binds(c.child_by_field_name("name")) and not inner and n.type == "lexical_declaration" \
+                    and n.parent.id == body.id:
+                local = True
+            elif c.type in ("assignment_expression", "augmented_assignment_expression", "for_in_statement") and binds(c.child_by_field_name("left")) \
+                    or c.type == "update_expression" and binds(c.child_by_field_name("argument")) \
+                    or not inner and binds(c.child_by_field_name({"catch_clause": "parameter", "variable_declarator": "name"}.get(c.type, ""))) \
+                    or c.type == "with_statement":
+                other = True
+                var = var or n.type == "variable_declaration" or not inner and c.type == "for_in_statement" and any(x.type == "var" for x in c.children)
+            elif c.type == "call_expression" and T.text(c.child_by_field_name("function")) == "eval":
+                evals = True
+            walk(c, inner or c.type == "arrow_function")  # what an arrow function declares is its own; it shares the rest
+    walk(body, False)
+    in_body, sloppy_eval = other, evals and not _strict(fn)
+    params, evals = fn.child_by_field_name("parameters"), False
+    if params is not None:
+        walk(params, False)
+    default_eval = evals and not _strict(fn)
+    if local or not var and (other or sloppy_eval or default_eval) and (default_eval or _default_reads_arguments(fn)):
+        return "local"
+    return "variable" if in_body or sloppy_eval else "renamed"
+
+
+def _default_reads_arguments(fn) -> bool:
+    params = fn.child_by_field_name("parameters")
+    if params is None:
+        return False
+    own = {(p.child_by_field_name("pattern") or p.child_by_field_name("left") or p).id for p in params.named_children}
+    stack = [params]
+    while stack:
+        n = stack.pop()
+        stack.extend(n.children)
+        if n.type in ("identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern") and T.text(n) == "arguments" \
+                and n.id not in own:
+            return True
+    return False
+
+
+def _by_name(fn) -> str:
+    """The parameters as a list expression, for a function whose `arguments` a compiler may have lost."""
+    ps = fn.child_by_field_name("parameters")
+    names, last = _param_names(fn), [c for c in ps.named_children if c.type != "comment"][-1:] if ps is not None else []
+    inner = last[0].child_by_field_name("pattern") or last[0] if last else None
+    if inner is not None and inner.type == "rest_pattern" and [c.type for c in inner.named_children] == ["identifier"]:
+        return f"[{', '.join(names[:-1])}].concat({names[-1]})"
+    return f"[{', '.join(names)}]"
 
 
 def _recordable(fn) -> bool:
@@ -230,7 +350,7 @@ def _anchor(source: bytes, fn, ln: int) -> tuple:
     body = fn.child_by_field_name("body")
     while node is not None and node.id != fn.id:
         p = node.parent
-        if node.id == body.id:
+        if node.id == body.id or p.id == body.id and body.type == "statement_block" and node.end_byte <= _prologue_end(body):
             return ("start",)
         if p.type in ("statement_block", "switch_case", "switch_default") and node.is_named and node.type != "comment" \
                 and node.id != getattr(p.child_by_field_name("value"), "id", None):
@@ -258,12 +378,27 @@ def _anchor(source: bytes, fn, ln: int) -> tuple:
     return ("start",)
 
 
+def _tail() -> str:
+    """What goes after the file's code: ES3 functions, and the recorder as a string literal (live-loader.js says why)."""
+    canon = re.sub(r"^export ", "", (NODE / "lgcanon.mjs").read_text(), flags=re.M)
+    recorder = (NODE / "live-recorder.js").read_text()
+    recorder = recorder[recorder.index("(function (ROOT)"):].strip().replace("__LG_CANON__", canon)
+    loader = (NODE / "live-loader.js").read_text()
+    # json.dumps writes ASCII only, so the literal is one line for every JavaScript version.
+    return loader[loader.index("var __lg_live$"):].replace("__LG_TEXT__", json.dumps(recorder))
+
+
 def instrument(source: str, dialect: str, watched: list[tuple]) -> str | None:
     """The file with the recording code. watched: [(target name, {place: Unit}, {place: parameter names, or None for
     `arguments`}, names the changed lines newly read)]. A
-    TypeScript file gets one line on top: type checks are off for the recorded copy. ROOT_MARK stands for the copy's folder."""
+    TypeScript file gets one line on top: type checks are off for the recorded copy. ROOT_MARK stands for the copy's folder.
+    The project's compiler compiles what is put into the functions too, perhaps for ES5: no spread, no for-of, and no
+    `arguments` inside the added arrow function (there TypeScript's ES5 output means the arrow's own)."""
     data = source.encode()
-    edits: list[tuple[int, int, str]] = []  # (byte, order at that byte, text)
+    edits: list[tuple] = []  # (byte, order at that byte, text, bytes replaced)
+    lg = "__lg_"
+    while lg in source:
+        lg = "_" + lg
     for name, units, names, fresh in watched:
         for place, u in units.items():
             fn, body = u.node, u.node.child_by_field_name("body")
@@ -274,7 +409,7 @@ def instrument(source: str, dialect: str, watched: list[tuple]) -> str | None:
                 how = _anchor(data, fn, ln)
                 reads = [n for n in sorted(fresh) if _visible(fn, n)]
                 values = ", {" + ", ".join(f"{json.dumps(n)}: {n}" for n in reads) + "}" if reads else ""
-                probe = f"__lg_r$({json.dumps(f'{ln}|{place}')}{values})"
+                probe = f"{lg}r$({json.dumps(f'{ln}|{place}')}{values})"
                 if how[0] == "start":
                     head_probes += probe + ", "
                 elif how[0] == "before":
@@ -290,32 +425,40 @@ def instrument(source: str, dialect: str, watched: list[tuple]) -> str | None:
             is_async = "async " if any(c.type == "async" for c in fn.children) else ""
             ctor = fn.type == "method_definition" and T.text(fn.child_by_field_name("name")) == "constructor"
             args = "arguments" if names[place] is None else "[" + ", ".join(names[place]) + "]"
-            call = f"__lg_call$({uid}, {json.dumps(name)}, {'false' if place else 'true'}, {'undefined' if ctor else 'this'}, {args}, {is_async}(__lg_r$) => "
+            call = f"{lg}call$({uid}, {json.dumps(name)}, {'false' if place else 'true'}, {'undefined' if ctor else 'this'}, {args}, {is_async}({lg}r$) => "
+            after = ", () => this" if ctor else f", undefined, {_by_name(fn)}" if is_async and args == "arguments" else ""
             if body.type == "statement_block":
                 start = f" {head_probes[:-2]}; " if head_probes else ""
-                edits.append((body.start_byte + 1, 1, f" {'' if ctor else 'return '}{call}{{{start}"))
-                edits.append((body.end_byte - 1, -1 - deep, f"}}{', () => this' if ctor else ''}); "))
+                at = _prologue_end(body)
+                kind = _arguments_kind(fn) if fn.type != "arrow_function" else ""
+                uses = _own_arguments(body) if kind == "renamed" else []
+                kept = f"{';' if at > body.start_byte + 1 else ''}{f' var {lg}a$ = arguments;' if uses or kind == 'variable' else ''}"
+                start = (f" var arguments = {lg}a$;" if kind == "variable" else "") + start
+                edits.append((at, 1, f"{kept} {'' if ctor else 'return '}{call}{{{start}"))
+                edits.append((body.end_byte - 1, -1 - deep, f"}}{after}); "))
+                for x in uses:
+                    key = "arguments: " if x.type == "shorthand_property_identifier" else ""
+                    edits.append((x.start_byte, 9, f"{key}{lg}a$", x.end_byte - x.start_byte))
             else:
                 edits.append((body.start_byte, 1, f"{call}({head_probes}"))
                 edits.append((body.end_byte, -1 - deep, "))"))
     out, at = [], 0
-    for pos, _, text in sorted(edits, key=lambda e: (e[0], e[1])):
+    for pos, _, text, *cut in sorted(edits, key=lambda e: (e[0], e[1])):
         out += [data[at:pos], text.encode()]
-        at = pos
+        at = pos + sum(cut)
     code = b"".join([*out, data[at:]]).decode()
     if T.has_errors(code, dialect) and not T.has_errors(source, dialect):
         return None
-    canon = re.sub(r"^export ", "", (NODE / "lgcanon.mjs").read_text(), flags=re.M)
-    tail = (NODE / "live-recorder.js").read_text()
-    tail = tail[tail.index("\nfunction __lg_state$"):].replace("__LG_CANON__", canon)
+    tail = _tail().replace("__lg_", lg)
     first, rest = code.split("\n", 1) if code.startswith("#!") and "\n" in code else ("", code)
-    return (first + "\n" if first else "") + ("" if dialect == "javascript" else "// @ts-nocheck\n") + rest + "\n;" + tail
+    return (first + "\n" if first else "") + ("" if dialect == "javascript" else "// @ts-nocheck\n") + rest + "\n;\n" + tail
 
 
 # ---------------------------------------------------------------- the runs and the comparison
 
 def _records(path: str, trees: list[str], copy: str) -> dict:
-    """{unit id: {(file, test, digest, occurrence): record}}; the first record of a key stays (a file loaded twice)."""
+    """{unit id: {(file, test, digest, occurrence): record}}; the first record of a key stays (a file loaded twice).
+    Under BLOCKED: why the recorder could not be started, when some test process refused it."""
     out: dict = {}
     try:
         lines = Path(path).read_text().splitlines()
@@ -324,6 +467,9 @@ def _records(path: str, trees: list[str], copy: str) -> dict:
     for line in lines:
         try:
             r = lg_codec.mask_folders(json.loads(line), trees, [copy])
+            if "id" not in r:
+                out[BLOCKED] = {BLOCKED: str(r[BLOCKED])}
+                continue
             out.setdefault(r["id"], {}).setdefault((r["file"], r["test"], r["in"], r["n"]), r)
         except (ValueError, KeyError, TypeError):
             continue
@@ -482,7 +628,7 @@ def run(cfg, baseline_root: str, work_root: str, targets: list, results: dict, l
 
 
 def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
-    from runner import node_diff
+    from runner import diff, node_diff
     dialect = T.dialect_for(file)
 
     def note(kind, targets=mine):
@@ -540,6 +686,7 @@ def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
                                                ("n", held_n, work_root, texts[1])))
     if a is None or b is None or n is None or not (a or b or n):
         return note("failed" if a is None or b is None or n is None else "calls")
+    refused = next((x[BLOCKED][BLOCKED] for x in (a, b, n) if BLOCKED in x), "")
     hung = ended.get("a") and ended.get("b") and not ended.get("n")
     for t, old, new in watched:
         r = results[(t.file, t.qualname)]
@@ -559,6 +706,13 @@ def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
                 total[k] |= got[k]
             total["nested"] += got["returned"] if place else 0
             total["differences"] += [{**d, "place": place} for d in got["differences"]]
+        if refused and not total["differences"]:  # calls are missing: those recorded elsewhere cannot give a pass
+            why = f"{NOTE['eval']} ({refused})"
+            if r.status == diff.UNTESTED:
+                r.reason = "; ".join(x for x in (r.reason, why) if x)
+            else:
+                r.live_note = why
+            continue
         if not r.live_calls:
             r.live_note = NOTE["calls"]
             continue
@@ -577,10 +731,10 @@ def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
 
 def _taken(fn, other) -> list | None:
     """What a call is told apart by: the parameters both versions have (an edit that adds one must not unpair every call),
-    or None for all `arguments` when both versions take the same."""
+    or None for all `arguments` when both versions take the same (and none is called `arguments`)."""
     mine = _param_names(fn)
     theirs = _param_names(other.node) if other is not None else mine
-    if mine == theirs and fn.type != "arrow_function":
+    if mine == theirs and fn.type != "arrow_function" and "arguments" not in mine:
         return None
     return [n for n in mine if n in theirs]
 

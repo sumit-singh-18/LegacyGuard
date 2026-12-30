@@ -1125,8 +1125,13 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   that rested on an empty field only (class-validator 13 of 26).
 - **Fourth held-out project (2026-12-28, htmlparser2, guard c4d8887, pre-registered; `docs/validation/2026-12-28-m5-holdout4-htmlparser2.md`):** 31 of 58
   found, 10 quiet, 17 unchecked; harmless alarms on 25 of 222 edited functions (private state in forms `js_shape` does not know). Spent.
-  **Open fault:** with `"target": "es5"` the recording code of live replay is compiled too, `[...set]` becomes an empty list there, and changed
-  lines that ran are reported as not reached.
+- **ES5 targets (2026-12-29):** the recorder and `lgcanon` are one string literal in the recorded file (`runners/node/live-loader.js`), run by an
+  indirect eval in the test's realm, so the project's compiler never sees them. Compiled for ES5, `[...set]` had become an empty list, and
+  every `Map` was recorded empty. Eval refused: not recorded, with the reason. What `instrument` puts into the functions is still compiled, so no
+  spread, for-of or `arguments` in the added arrow function: `_arguments_kind` decides how the name `arguments` moves with the body (renamed, left alone, or a
+  `var`), and a wrong decision there hides changes. Check a change to it with random functions, original against recorded, not with hand-written cases only.
+  **Open faults:** (a) in the ordinary Node check, changed lines behind an early throw count as run when every input throws; (b) an empty nested
+  function (`() => {}`) in a watched function makes `instrument` give None: live replay is skipped for that file, with a wrong note.
 - `tests/test_undefined_names.py` finds names nobody defined in the guard's code: hooks fail open, so a missing import only made a check do less.
 - `tools/ts_replay.py --jobs` uses processes: `ts_inputs` keeps the current target in module variables, so threads mixed them up.
 - Tests: `tests/test_js_tests.py` (real tools when `LEGACYGUARD_TEST_JS` names a folder with vitest and jest; CI installs them),
