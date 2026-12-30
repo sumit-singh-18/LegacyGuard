@@ -734,7 +734,7 @@ def _records(path: str, trees: list[str], copy: str) -> dict:
     Under BLOCKED: why the recorder could not be started, when some test process refused it."""
     out: dict = {}
     try:
-        lines = Path(path).read_text().splitlines()
+        lines = Path(path).read_text(encoding="utf-8").split("\n")  # not splitlines(): as in node_diff._run_once
     except OSError:
         return out
     for line in lines:

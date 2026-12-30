@@ -132,7 +132,7 @@ def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox
             err = "not_run" if cut else "timeout"  # the check's time was used up: that says nothing about the input it was at
         got = {}
         if out.exists():
-            for line in out.read_text().splitlines():
+            for line in out.read_text(encoding="utf-8").split("\n"):  # not splitlines(): JSON leaves U+2028 and others as they are
                 try:
                     o = json.loads(line)
                     got[o["id"]] = lg_codec.mask_folders(o, trees, [work])

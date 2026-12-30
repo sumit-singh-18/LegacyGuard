@@ -1162,7 +1162,8 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   and subclassed collections (read through their own iterator). What could not be read is `unread` and supports no pass, on either side; items past the
   checksum's limit are named in the pass. A function whose every input ended in the same error is untested. Folders are masked in the encoder, before the
   checksum; stack frames in an error's fields are one mark. The header of `lgcanon.mjs` lists what is not told apart: keep it true. Check a change with random
-  pairs against `assert.deepStrictEqual`, with proxies and subclasses among them. Returned objects with a `next` method: `isOpaque`, stricter in live replay.
+  pairs against `assert.deepStrictEqual`, with proxies and subclasses among them. Node's records are read with `split("\n")`, never `splitlines()`: JSON leaves
+  U+2028, U+2029 and U+0085 as they are, and a record cut in two was lost without a word (a wrong pass until 2026-12-30). Returned objects with a `next` method: `isOpaque`, stricter in live replay.
 - **Ratings (2026-12-30, `runner/js_rating.py`, `NodeResult.counted`, `tests/test_ts_ratings.py`):** a TS/JS result gets `assurance`, `strength` and `verdict` as a Python
   one, through `assurance.record` with the same thresholds, in the same places (note, ledger, session map, CI) and in the rows of `tools/ts_replay.py`. Samples: the
   seeded inputs of a stored harness. `js_rating.shape` knows every kind `lgcanon.mjs` writes (a test reads them from its text: add a new kind there) and is finer than

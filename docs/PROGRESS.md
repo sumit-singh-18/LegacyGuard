@@ -515,3 +515,4 @@ until the reviewer passes it. Newest entries at the bottom.
   counter in the module made every planted bug look caught, and when the time ran out unnoticed ones vanished from the count. Later ones found that planting could cost
   another function its result, then the wake. Bugs are now planted last of all, within the time a check could take before. On 21 used commits 29 passes are weak, 6 moderate, none strong
   (these projects have no stored harness, and strong needs one).
+- **A lost result (TypeScript):** a call whose arguments or result held U+2028, U+2029 or U+0085 was dropped from both versions, so a real change could pass. Found by a reviewer; fixed.

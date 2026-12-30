@@ -299,6 +299,17 @@ def test_paths_past_the_200th_item_in_a_recorded_call(tmp_path, make_cfg):
     assert (r.status, r.live_noisy) == (diff.DONE, 0), r.reason
 
 
+@pytest.mark.parametrize("mark", ["\u2028", "\u2029", "\x85"])
+def test_a_text_with_a_rare_line_end_is_compared(tmp_path, make_cfg, mark):
+    """JSON leaves these characters as they are and str.splitlines() cuts at them: the record was lost, and the calls left made a pass."""
+    code = "export function f(s: string): string {\n  return s.length > 1 ? s + '%s' : s;\n}\n"
+    roots = [write_tree(tmp_path / side, {"package.json": '{"type": "module"}', "m.ts": code % end}) for side, end in (("old", "!"), ("new", "?"))]
+    r = node_diff.check(*map(str, roots), "m.ts", "f", [{"id": i, "args": [v]} for i, v in enumerate(["a", f"a{mark}b"])], [2], [2])
+    assert (r.status, r.compared) == ("different", 2), r.reason
+    r = recorded(tmp_path, make_cfg, f"return o.load() + '\\u{ord(mark):04x}' + %s;")
+    assert r.status == diff.DIFFERENT, r.reason
+
+
 def test_an_error_too_large_to_read_in_a_recorded_call(tmp_path, make_cfg):
     r = recorded(tmp_path, make_cfg, "throw Object.assign(new Error('x'), { " + CONFIG + ", status: o.load() + %s });")
     assert r.status == diff.DIFFERENT and '"status": 2' in r.differences[0]["before"] and '"status": 3' in r.differences[0]["after"], r.reason
