@@ -170,6 +170,8 @@ class Result:
     live_noisy: int = 0
     live_reached: int = 0
     live_note: str = ""
+    unended: str = ""     # TS/JS: inputs that ended in one version alone, which no other evidence outweighs
+    cut_off: int = 0      # TS/JS: inputs that never ran
     reach_note: str = ""  # TS/JS: how sure "reached" is, when it is not
     overlooked: dict = field(default_factory=dict)  # TS/JS (runner/js_shape.py): {what follows from the edit's own form: calls}
     private: list = field(default_factory=list)     # TS/JS: private fields that differed in calls that were otherwise the same
@@ -2587,8 +2589,12 @@ def slowdown_outside(r: Result) -> Result | None:
     return replace(r, status=SLOWDOWN, slowdowns=slow, differences=[], scope_only=False) if slow else None
 
 
+def old_time(s: dict) -> str:
+    return f"within {s['old_seconds']:g} s" if s.get("old_within") else f"in {max(s['old_seconds'], 0.001):.3f} s"
+
+
 def slowdown_text(s: dict) -> str:
-    return (f"the new code ran past {s['new_limit_s']:g} s on {s['call']} while the old code finished in {max(s['old_seconds'], 0.001):.3f} s; "
+    return (f"the new code ran past {s['new_limit_s']:g} s on {s['call']} while the old code finished {old_time(s)}; "
             "this is a slowdown, not a proof of a wrong result")
 
 
@@ -2709,12 +2715,17 @@ def format_slowdown_wake(result: Result, finding_id: str) -> str:
     if result.via:
         lines.append(f"This function was not edited. It {result.via}, which was edited in {result.via_file}.")
     for s in result.slowdowns[1:MAX_SHOWN]:
-        lines.append(f"Also on {s['call']}: the new code ran past {s['new_limit_s']:g} s, the old code finished in {max(s['old_seconds'], 0.001):.3f} s.")
+        lines.append(f"Also on {s['call']}: the new code ran past {s['new_limit_s']:g} s, the old code finished {old_time(s)}.")
     # With self-diff off there was one old run in the first pass, not two.
     runs = "Both runs of the code before the edit" if first.get("old_runs", 1) >= 2 else "The run of the code before the edit"
-    lines.append(f"{runs} finished on this input within {SLOWDOWN_OLD_SHARE:.0%} of the {CALL_TIMEOUT_S} s per-call "
-                 "limit; each version was then re-run alone on it with the full limit, and the new code timed out again while the old code "
-                 "finished again. Timing depends on the machine. This is not counted as a behavior difference and does not block the edit.")
+    if first.get("old_within"):  # runner.node_diff.confirm_hangs
+        lines.append(f"{runs} finished on this input and the new code did not. Each version was then run alone on it: the old code finished within "
+                     f"its limit of {first['old_seconds']:g} s, the new code did not within {first['new_limit_s']:g} s.")
+    else:
+        lines.append(f"{runs} finished on this input within {SLOWDOWN_OLD_SHARE:.0%} of the {CALL_TIMEOUT_S} s per-call "
+                     "limit; each version was then re-run alone on it with the full limit, and the new code timed out again while the old code "
+                     "finished again.")
+    lines.append("Timing depends on the machine. This is not counted as a behavior difference and does not block the edit.")
     if result.reason:
         lines.append(f"Also: {result.reason}.")
     lines.append("Common causes are a regular expression that backtracks (nested or overlapping quantifiers) and a loop that no longer "

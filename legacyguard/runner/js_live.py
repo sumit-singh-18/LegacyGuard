@@ -627,7 +627,8 @@ def _merge(t, r, total: dict, needs: tuple, fresh: set) -> list | None:
         ran = total[f"lines_{side}"]
         for ln, places in need.items():
             # The other inputs' reach counts only for a line that no nested function starts on: they stop at the returned function.
-            earlier = r.inputs_completed and places == [""] and ln in (r.reached_lines or {}).get(side, ())
+            # Nor when some of those inputs never ran: then these calls have to show it alone.
+            earlier = r.inputs_completed and not r.cut_off and places == [""] and ln in (r.reached_lines or {}).get(side, ())
             if earlier or all(f"{ln}|{p}" in ran for p in places):
                 hit += 1
             else:
@@ -644,8 +645,9 @@ def _merge(t, r, total: dict, needs: tuple, fresh: set) -> list | None:
                     "call the project's own tests made")
         r.unreached_chains = []
     elif missed:
-        r.reason = (f"inputs reached {hit} of {hit + len(missed)} changed lines, calls from the project's own tests included; "
-                    f"{', '.join(missed[:4])} never ran" + node_diff.unread_note(total["unread"]))
+        if not r.cut_off:
+            r.reason = (f"inputs reached {hit} of {hit + len(missed)} changed lines, calls from the project's own tests included; "
+                        f"{', '.join(missed[:4])} never ran" + node_diff.unread_note(total["unread"]))
         r.unreached_chains = []
         return open_lines
     else:
@@ -765,6 +767,9 @@ def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
             total["lines_new"] |= total["opaque_new"]
         if hung and not total["differences"]:
             note("hung", [t])  # the call that hangs is in no record: these calls cannot give a pass
+            for uid in (f"{t.qualname}|{place}" for place in old[0].keys() & new[0].keys()):
+                if a.get(uid, {}).keys() & b.get(uid, {}).keys() - n.get(uid, {}).keys():  # nor keep one: calls of this function are missing
+                    r.unended = r.unended or NOTE["hung"]
             if not total["private"]:
                 continue
         missed = _merge(t, r, total, (old[1], new[1]), fresh[t.qualname])
@@ -897,6 +902,7 @@ def _vary(cfg, baseline_root, work_root, t, r, shape, records: list[dict], misse
     # A changed value is a guess: two different complaints about it are no news.
     found = [d for d in res.differences if not d["old"]["k"] == d["new"]["k"] == "raise"]
     r.live_varied = res.compared
+    r.unended = r.unended or node_diff.unended_note(res, len(res.outcomes.get("new", [])))
     if found:
         for d in found:
             before, after = node_diff.pair_text(d["old"], d["new"], private=shape.unseen())

@@ -19,9 +19,9 @@ node_only = pytest.mark.skipif(node_diff.typescript_support() not in ("strip", "
 
 @pytest.fixture
 def run(tmp_path, make_cfg):
-    def go(before: dict, after: dict, rel: str = "src/a.ts", live: bool = False):
+    def go(before: dict, after: dict, rel: str = "src/a.ts", live: bool | dict = False):
         root = write_tree(tmp_path / "p", {**before, **after})
-        cfg = make_cfg(root, behavioral_diff={"mutants": 2, "live": {"enabled": live}})
+        cfg = make_cfg(root, behavioral_diff={"mutants": 2, "live": live if isinstance(live, dict) else {"enabled": live}})
         write_tree(baseline.baseline_dir(cfg), before)
         targets = engine.targets_for(cfg, rel, {"findings": []})
         results = node_diff.run_targets(cfg, str(baseline.baseline_dir(cfg)), str(root), targets)
@@ -344,7 +344,8 @@ def test_functions_after_such_ones_are_still_checked(run):
     got = run(*edit(src, ZEROS))
     assert got["z"].status == diff.DIFFERENT and time.monotonic() - began < node_diff.ENTRY_S + 25
     assert not any("not run" in r.reason for r in got.values())
-    assert all(got[f"f{i}"].status in (diff.UNTESTED, diff.DONE) for i in range(5))
+    states = [got[f"f{i}"].status for i in range(5)]  # they do loop for ever after the edit; at most two are run again to say so
+    assert set(states) <= {diff.UNTESTED, diff.SLOWDOWN} and states.count(diff.SLOWDOWN) <= diff.MAX_SLOWDOWN_CHECKS, states
 
 
 @node_only
@@ -352,7 +353,7 @@ def test_entry_inputs_that_were_cut_off_leave_no_pass(run, monkeypatch):
     monkeypatch.setattr(node_diff, "ENTRY_S", 0.0)
     src = 'const X: Record<string, number> = { a: 1 };\nexport function f(c: string) { return X[c] ?? 0; }\n'
     r = run(*edit(src, ("a: 1", "a: 1, zeta: 3")))["f"]
-    assert r.status == diff.UNTESTED and "no input used one of them" in r.reason and "did not run to the end" in r.reason
+    assert r.status == diff.UNTESTED and "never ran, some built for the changed table entries among them" in r.reason, r.reason
 
 
 @node_only

@@ -493,7 +493,7 @@ until the reviewer passes it. Newest entries at the bottom.
   200th; a function whose every input threw. Fixed 2026-12-30 (`lgcanon.mjs`), four review rounds: they also found wrong passes and false alarms in the fix itself. Random
   pairs against `assert.deepStrictEqual`: 0 misses, 0 false alarms in 90,000 (the reviewer's own). On 62 used commits 349 of 350 results unchanged, one more real find.
 - **Open, found on the way:** a function passes when most of its own inputs were cut off after five hangs (1 of 50 compared in the example).
-  Worse, found the next day: new code that loops for ever on inputs the old code finished passes too (`n > 0` to `n !== 0`: verified, 7 of 10 inputs compared).
+  Worse, found the next day: new code that loops for ever on inputs the old code finished passes too (`n > 0` to `n !== 0`: verified, 7 of 10 inputs compared). Fixed 2026-12-30, see below.
 
 ## 2026-12-30
 
@@ -501,3 +501,6 @@ until the reviewer passes it. Newest entries at the bottom.
   changes found (4 before), 0 alarms on the 39 without one, of which 12 are now "not checked". On 62 used commits 3 passes became "not checked" (two were wrong passes), no new alarm.
 - **Wrong pass on a slow machine (Python, changed regex constants):** the first draw from a regex builds Hypothesis's table of all characters (0.8 s here), and it did so
   inside the 2 s drawing limit; one CI job was slow enough to lose every sample. The table is now built before the limit. Still silent: samples lost for another reason.
+- **Inputs that never ran, or on which only one version ends (TypeScript):** no longer hidden in a pass. New code that alone loops for ever is a slowdown, confirmed by a run
+  of its own. Two review rounds: the first found a lost find, two wrong passes and a false alarm in the fix. On 62 used commits none of 350 results changed. Cost: about 6 s
+  where a hang is confirmed. Open: a function whose inputs hang in both versions is often "not checked".

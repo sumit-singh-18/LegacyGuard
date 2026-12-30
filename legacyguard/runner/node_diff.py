@@ -78,7 +78,7 @@ def run_tree(root: str, file: str, qualname: str, items: list[dict], *, sandbox:
              gate_source: str | None = None) -> list[dict]:
     """Runner processes on one tree. An input that loops for ever is marked "timeout" by the runner's watchdog, which
     ends the process (a crash marks the first missing input "crash"); a fresh process then runs the rest (at most
-    `restarts` times and until `deadline`, time.monotonic()), else they are "not_run"."""
+    `restarts` times and until `deadline`, time.monotonic()), else they are "not_run", as is the one the deadline cut off."""
     out: list[dict] = []
     rest = list(items)
     for attempt in range(restarts + 1):
@@ -119,17 +119,17 @@ def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox
         cmd = _sandboxed([binary, "--no-warnings", str(RUNNER), str(spec)], binary, [work], [root], sandbox)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("NODE_", "npm_"))}
         env.update({"TZ": "UTC", "LANG": "C", "LC_ALL": "C"})
-        err = ""
+        err, cut = "", False
         try:
             limit = STARTUP_S + item_timeout_s * max(1, len(items))
-            if deadline is not None:
-                limit = min(limit, max(0.5, deadline - time.monotonic()))
+            if deadline is not None and deadline - time.monotonic() < limit:
+                limit, cut = max(0.5, deadline - time.monotonic()), True
             res = os_sandbox.run(cmd, timeout=limit, cwd=work, env=env,
                                  capture_output=True, text=True)
             if res.returncode:
                 err = ((res.stderr or "").strip().splitlines() or [f"exit {res.returncode}"])[-1]
         except subprocess.TimeoutExpired:
-            err = "timeout"
+            err = "not_run" if cut else "timeout"  # the check's time was used up: that says nothing about the input it was at
         got = {}
         if out.exists():
             for line in out.read_text().splitlines():
@@ -144,8 +144,7 @@ def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox
                 outcomes.append(got[it["id"]])
             elif not missing:
                 missing = True
-                outcomes.append({"id": it["id"], "k": "timeout" if err == "timeout" else "crash",
-                                 "error": err})
+                outcomes.append({"id": it["id"], "k": err if err in ("timeout", "not_run") else "crash", **({"error": err} if err != "not_run" else {})})
             else:
                 outcomes.append({"id": it["id"], "k": "not_run"})
         return outcomes
@@ -170,10 +169,15 @@ class NodeResult:
     private: list = field(default_factory=list)     # private fields that differed in calls that were otherwise the same
     private_calls: int = 0                          # those calls: no evidence of a difference nor of its absence
     weak: tuple = (frozenset(), frozenset())        # lines (old, new) known only from V8's counts, or only roughly
+    hung: list = field(default_factory=list)  # inputs on which both old runs ended and the new code did not
+    stuck: int = 0        # the last so many of `hung`: the sandbox stopped the old code on them, so they make no slowdown
+    revived: int = 0      # inputs on which only the new code ended
+    cut_off: int = 0      # inputs that never ran in one of the versions
     unsure: bool = False  # a reached line is known only from V8's counts, or only roughly (LOOSE_NOTE)
 
 
 RAISED_REASON = "no input ran to completion: every one ended in the same error in both versions, which says nothing about a call that works"
+NONE_RAN = "no input could be run"
 OPAQUE_REASON = "it returns a function or an iterator on every input, and a call alone does not show what that does"
 
 PARTIAL_NOTE = "items far down a long list, past the limit, were not compared"
@@ -185,6 +189,19 @@ def unread_note(calls: int) -> str:
 
 def _opaque(o: dict) -> bool:
     return o.get("k") == "return" and "then" not in o and bool(o.get("opaque"))
+
+
+ENDED, UNENDED = frozenset(("return", "raise", "blocked")), frozenset(("timeout", "crash"))
+
+
+def unended_note(res: NodeResult, inputs: int) -> str:
+    """Why inputs that ended in one version alone keep a pass back, or ""."""
+    return "; ".join(f"only the {side} code did not finish on {k} of {inputs} inputs" + (f", {call}" if call else "")
+                     for side, k, call in (("new", len(res.hung), _call(res.hung[0]) if res.hung else ""), ("old", res.revived, "")) if k)
+
+
+def _call(item: dict) -> str:
+    return f"the first with {json.dumps(item['args'])[1:-1][:80] or 'no argument'}" if "args" in item else ""
 
 
 def unread(old: dict, new: dict) -> bool:
@@ -236,6 +253,7 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
             changed_new: list[int], qualname: str = "target", shape=None) -> NodeResult:
     from runner import js_shape
     compared, noisy, blocked, diffs, overlooked, private, private_calls, cut = [], 0, {}, [], {}, {}, 0, 0
+    hung, stuck, revived, cut_off = [], [], 0, 0
     imp = [o for o in new if o.get("k") == "setup_failed" and str(o.get("error", "")).startswith("import:")]
     if new and len(imp) == len(new) and any(o.get("k") in ("return", "raise", "blocked") for o in old_a):
         why = str(imp[0].get("error", ""))[8:]
@@ -247,6 +265,13 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
         return NodeResult("broken", f"the edited file no longer loads: {str(imp[0].get('error', ''))[8:300]}")
     for it, a, b, n in zip(items, old_a, old_b, new):
         kinds = {a.get("k"), b.get("k"), n.get("k")}
+        old = {a.get("k"), b.get("k")}
+        if old <= ENDED and n.get("k") in UNENDED:  # those the old code was stopped on last: they make no slowdown
+            (stuck if "blocked" in old else hung).append(it)
+        elif old <= UNENDED and n.get("k") in ENDED:
+            revived += 1
+        elif "not_run" in kinds:
+            cut_off += 1
         if kinds & {"setup_failed", "timeout", "crash", "not_run"}:
             continue
         if "blocked" in kinds:
@@ -275,6 +300,7 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
             diffs.append({"input": it, "old": comparable(a), "new": comparable(n), "recipe": n.get("recipe"),
                           "args_canon": a.get("args_canon")})
         compared.append((a, n))
+    hung += stuck
     telling = [(a, n) for a, n in compared if not silent(a, n)]
     reached_old = sorted({ln for a, _ in telling for ln in a.get("lines", [])} & set(changed_old))
     reached_new = sorted({ln for _, n in telling for ln in n.get("lines", [])} & set(changed_new))
@@ -289,10 +315,10 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
         return NodeResult("different", f"{qualname}({json.dumps(what)[1:-1] if isinstance(what, list) else what}): "
                           f"old {_show(d['old'])}, new {_show(d['new'])}", d, len(compared), noisy=noisy, blocked=blocked,
                           differences=diffs, reached_old=reached_old, reached_new=reached_new,
-                          unreached={"old": miss_old, "new": miss_new})
+                          unreached={"old": miss_old, "new": miss_new}, hung=hung, stuck=len(stuck), revived=revived, cut_off=cut_off)
     res = NodeResult("untested", compared=len(compared), reached_old=reached_old, reached_new=reached_new,
                      unreached={"old": miss_old, "new": miss_new}, noisy=noisy, blocked=blocked, overlooked=overlooked,
-                     private=list(private), private_calls=private_calls)
+                     private=list(private), private_calls=private_calls, hung=hung, stuck=len(stuck), revived=revived, cut_off=cut_off)
     if private:
         # Never a pass, also when the other calls ran every changed line: what is stored differently after some calls may
         # show in a later one, and the calls that show it are the ones where the edit had an effect.
@@ -307,8 +333,8 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
             res.reason = f"no input could be judged{unread_note(cut)}"
         else:
             errors = Counter(str(o.get("error") or o.get("k")) for o in [*old_a, *new] if o.get("k") in ("setup_failed", "timeout", "crash"))
-            why = errors.most_common(1)[0][0].replace("\n", " ")[:200] if errors else "set-up failed or timed out"
-            res.reason = f"no input could be run ({why})"
+            why = errors.most_common(1)[0][0].replace("\n", " ")[:200] if errors else "the check's time was used up"
+            res.reason = f"{NONE_RAN} ({why})"
         return res
     total = len(changed_old) + len(changed_new)
     if not telling:
@@ -321,6 +347,11 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
         return res
     if not any(a.get("k") == "return" for a, _ in compared):
         res.reason = RAISED_REASON
+        return res
+    if hung or revived or cut_off:
+        among = any(it.get("entry") and "not_run" in (a.get("k"), b.get("k"), n.get("k")) for it, a, b, n in zip(items, old_a, old_b, new))
+        res.reason = unended_note(res, len(items)) or (f"{cut_off} of {len(items)} inputs never ran{', some built for the changed table entries among them' if among else ''}: the check stopped after inputs that did not end, "
+                                                       "or its time was used up")
         return res
     res.status = "verified"
     res.reason = f"no difference on {len(compared)} inputs; every changed line ran" + (f"; {PARTIAL_NOTE}" if any(o.get("partial") for pair in compared for o in pair) else "")
@@ -553,9 +584,9 @@ def mutant_score(old_root: str, file: str, qualname: str, items: list[dict], old
     def one(m):
         got = run_tree(old_root, file, qualname, sub, sandbox=sandbox, item_timeout_s=item_timeout_s, source=m["source"],
                        restarts=0, deadline=deadline)
-        if got and got[0].get("k") == "not_run":
-            return None  # out of time: not a verdict
-        return any(comparable(g) != b for g, b in zip(got, base))
+        if any(comparable(g) != b for g, b in zip(got, base) if g.get("k") != "not_run"):
+            return True
+        return None if any(g.get("k") == "not_run" for g in got) else False  # out of time: not a verdict
 
     with ThreadPoolExecutor(4) as pool:
         kills = list(pool.map(one, plan))
@@ -768,6 +799,7 @@ def _fill(r, t, items: list[dict], res: NodeResult, old_lines: list[int], new_li
     r.statements_reached = len(res.reached_old) + len(res.reached_new)
     r.reached_lines = {"old": res.reached_old, "new": res.reached_new}
     r.reach_note = LOOSE_NOTE if res.unsure else ""
+    r.unended, r.cut_off = unended_note(res, len(items)), res.cut_off
     r.inputs_completed = sum(1 for o in res.outcomes.get("new", []) if o.get("k") == "return")
     if res.status == "different":
         r.status = differ.DIFFERENT
@@ -849,7 +881,33 @@ def _run_entries(rows: list, baseline_root: str, work_root: str, sandbox: str, k
         _fill(r, t, items + extra, whole, old_lines, new_lines, shape)
         if r.status == differ.DONE and not passed:
             _plant_bugs(r, t, items + extra, both["old_a"], old_lines, baseline_root, k, sandbox, end)
-        res.outcomes = both
+        res.outcomes, res.hung, res.stuck = both, whole.hung, whole.stuck
+
+
+def confirm_hangs(rows: list, baseline_root: str, work_root: str, sandbox: str) -> None:
+    """As runner.diff.confirm_slowdowns: an input on which only the new code did not finish runs again alone, the old code with
+    a small share of the full limit, then the new code with all of it. Only that makes a slowdown; without it the function
+    stays untested. Runs last (about 6 s at most, also past the check's limit): a difference, from these inputs or from
+    replayed calls, says more, and then the slowdown is named beside it. rows: (result, target, NodeResult)."""
+    from runner import diff as differ
+    short = ITEM_TIMEOUT_S * differ.SLOWDOWN_OLD_SHARE
+    picked = [(r, t, res.hung[0]) for want in (differ.UNTESTED, differ.DIFFERENT) for r, t, res in rows  # first those it tells most about
+              if r.status == want and len(res.hung) > res.stuck][:differ.MAX_SLOWDOWN_CHECKS]
+
+    def confirmed(row) -> bool:
+        _, t, it = row
+        where = {"sandbox": sandbox, "restarts": 0, "gate_file": t.callee_file if t.via else None}
+        return run_tree(baseline_root, t.file, t.qualname, [it], item_timeout_s=short, **where)[0].get("k") in ("return", "raise") and \
+            run_tree(work_root, t.file, t.qualname, [it], item_timeout_s=ITEM_TIMEOUT_S, **where)[0].get("k") == "timeout"
+    if not picked:
+        return
+    with ThreadPoolExecutor(len(picked)) as pool:
+        for (r, t, it), sure in zip(picked, pool.map(confirmed, picked)):
+            if sure:
+                r.slowdowns.append({"call": call_text(t, it), "new_limit_s": ITEM_TIMEOUT_S, "old_seconds": short, "old_within": True, "old_runs": 2,
+                                    "source": "harness" if it.get("harness") else it.get("source", "grid")})
+                if r.status == differ.UNTESTED:
+                    r.status, r.reason = differ.SLOWDOWN, "" if r.reason == r.unended or r.reason.startswith(NONE_RAN) else r.reason
 
 
 def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
@@ -863,6 +921,7 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
     total_s = min(CHECK_S, float(bd.get("timeout_s", CHECK_S)))
     deadline = time.monotonic() + total_s
     out = []
+    ran = []     # (result, target, NodeResult): see confirm_hangs
     tables = []  # functions that read a table whose entries the edit changed: see _run_entries
     targets = targets[: differ.MAX_FUNCTIONS]
     for t in targets:
@@ -906,11 +965,13 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
             tables[-1] = (r, t, items, extra, res, old_lines, new_lines, shape)
         if not items:
             r.reason = differ.NO_INPUTS_REASON
+            ran.append((r, t, res))
             continue
         res = check(baseline_root, work_root, t.file, t.qualname, items, old_lines, new_lines, sandbox=sandbox,
                     gate_file=t.callee_file if t.via else None, deadline=deadline, shape=shape)
         if t.tables:
             tables[-1] = (*tables[-1][:4], res, *tables[-1][5:])
+        ran.append((r, t, res))
         _fill(r, t, items, res, old_lines, new_lines, shape)
         if r.status == differ.DONE:
             _plant_bugs(r, t, items, res.outcomes["old_a"], old_lines, baseline_root, k, sandbox, deadline)
@@ -927,11 +988,18 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
         except Exception as exc:  # noqa: BLE001 - the other inputs' results stand
             for r in out:
                 r.live_note = r.live_note or f"replaying them failed ({type(exc).__name__})"
+    for r in out:
+        if r.status == differ.DONE and r.unended:  # calls replayed from the project's tests say nothing about these inputs
+            r.status, r.reason, r.mutants_total, r.mutants_killed, r.mutants_survived = differ.UNTESTED, r.unended, 0, 0, []
     for r, t, items, _, res, old_lines, new_lines, _ in tables:
         why = ts_inputs.unused_entries(t, res.outcomes, old_lines, new_lines, len(items)) if r.status == differ.DONE else ""
         if why:
             r.status, r.mutants_total, r.mutants_killed, r.mutants_survived = differ.UNTESTED, 0, 0, []
             r.reason = why + ("; the calls replayed from the project's own tests were not looked at for this" if r.live_compared else "")
+    try:
+        confirm_hangs(ran, baseline_root, work_root, sandbox)
+    except Exception:  # noqa: BLE001 - the functions stay untested, with the reason
+        pass
     return out
 
 

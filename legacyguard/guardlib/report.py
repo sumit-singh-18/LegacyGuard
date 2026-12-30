@@ -101,9 +101,10 @@ def story(data: dict) -> list[dict]:
             # Task 6.6: an input that timed out only in the new code. Evidence, never a wrong result.
             how = {"resolved": " Claude revised it, and the guard re-ran it without the slowdown.",
                    "waived": " You accepted it with /legacyguard:waive."}.get(f["state"], "")
+            from runner import diff as differ
             s = (f.get("slowdowns") or [{}])[0]
-            what = (f"the new code ran past {s['new_limit_s']:g} s on `{_clean(s['call'])[:160]}` while the old code finished in "
-                    f"{max(s['old_seconds'], 0.001):.3f} s") if s.get("call") else _clean(f["evidence"])[:260]
+            what = (f"the new code ran past {s['new_limit_s']:g} s on `{_clean(s['call'])[:160]}` while the old code finished "
+                    f"{differ.old_time(s)}") if s.get("call") else _clean(f["evidence"])[:260]
             steps.append({"kind": "slowdown", "id": f["id"],
                           "text": f"{name} ran slower after the edit: {what}. This is a slowdown, not a proof of a wrong result.{how}"})
         elif f["kind"] == "untested" and f["state"] != "superseded":

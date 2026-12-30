@@ -1141,6 +1141,13 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   also when it came from replayed calls (they are not looked at for this). `node_diff.unread` and `node_diff.silent` say which calls are no evidence, for `compare` and for
   this rule alike. Limits: one used entry is enough, also across two tables; "used" means named in an argument or the receiver; a table built in code that is not read
   (loops, calls) has no entries. Map keys keep their type, object keys do not.
+- **Inputs that never ran or never end (2026-12-30, `node_diff.unended_note`, `confirm_hangs`, `tests/test_js_unended.py`):** a pass needs every input to have run. An input
+  on which only the new code does not finish is run again alone, last of all (old code within a tenth of the limit, new code past all of it, at most two per check): then the
+  result is `slowdown`, as in Python, or a slowdown named beside a difference, which says more. Else, and when only the old code does not finish, untested
+  (`Result.unended`), which replayed calls cannot turn into a pass; nor can other inputs when the project's tests ended on the old code alone and calls of this function are
+  missing. What the sandbox stopped the old code on makes no slowdown (a retry loop then never ends). The check's own deadline makes an input `not_run`, never `timeout`.
+  Inputs that never ran (`cut_off`: five hangs, or the time was used up) leave it to replayed calls alone to run every changed line. Both versions without end: nothing to
+  tell, no obstacle. Known: five inputs that hang in both versions use up the restarts, so a harmless edit of such a function is untested.
 - **Values that compared as equal (2026-12-30, `lgcanon.mjs`, `tests/test_js_values.py`):** `1` against `true`, a Map against an object, the fields of an error
   (thrown ones too: `own`), items past the 200th (count and checksum), `-0`, values of another realm (jest: `kindOf` never relies on `instanceof` alone), wrapped
   and subclassed collections (read through their own iterator). What could not be read is `unread` and supports no pass, on either side; items past the
