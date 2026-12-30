@@ -534,6 +534,7 @@ def _child(fn, code, args: dict, change, target, body, fd) -> None:
             fn.__code__ = body
         pos, kw = _call_args(code, args)
         random.seed(0)
+        lg_worker.scatter_memory(0)
         lines: set = set()
         gate = target["gate_lines"]
 
@@ -780,6 +781,7 @@ def _enter(frame, event, arg):
             call = None
         if call is None:
             return None
+        lg_worker.scatter_memory(RECORDS[target["key"]]["calls"])
     stack.append(call)
     gate = _gate_of(code, target)
     frame.f_trace_lines = not gate <= call["lines"]
@@ -853,6 +855,7 @@ def pytest_configure(config):
     lg_worker.PROJECT["trees"] = CFG["trees"]
     lg_codec.set_folders(CFG["trees"], CFG["work"], temp)
     lg_codec.set_pids(os.getpid(), os.getppid())
+    lg_worker.SCATTER["seed"] = CFG.get("scatter", 0)
     STATE["deadline"] = _clock() + float(CFG["limit_s"])
     if CFG["mode"] == "observe":
         _thread.start_new_thread(_at_deadline, (float(CFG["limit_s"]), time.sleep))

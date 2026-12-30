@@ -387,8 +387,9 @@ FAILED = "__failed__"
 
 
 def _run_worker(cfg, py: str, root: str, sys_path: list[str], functions: list[dict], timeout: float, warm_names: list[str] | None = None,
-                overrides: dict | None = None) -> dict:
-    """One worker run on one tree. overrides (Sprint 7.7, /legacyguard:characterize only): {"request": {...}, "env": {...},
+                overrides: dict | None = None, malloc: bool | None = None) -> dict:
+    """One worker run on one tree. malloc (drop_address_differences only): a cold run whose interpreter takes all memory
+    from the C library (True) or as always (False), and objects lie in another order in each. overrides (Sprint 7.7, /legacyguard:characterize only): {"request": {...}, "env": {...},
     "cold": bool}. Request keys are merged after the defaults (so `deterministic` can be forced off), env keys after
     clean_env (which sets PYTHONHASHSEED), and cold skips the warm server (which ignores `deterministic`). With overrides
     the result also carries "__cwd__": the working folder used ({"path", "strategy", "label", "seconds"}). Without
@@ -406,13 +407,18 @@ def _run_worker(cfg, py: str, root: str, sys_path: list[str], functions: list[di
                    "warm": warm_names or []}
         if overrides:
             request.update(overrides.get("request") or {})
-        req.write_text(json.dumps(request))
         env = clean_env(cfg)
         env.pop("PYTHONPATH", None)
         if overrides:
             env.update({str(k): str(v) for k, v in (overrides.get("env") or {}).items()})
+        if malloc is not None:
+            request["scatter"] = int(malloc)
+        if malloc:
+            request["own_malloc"] = env.get("PYTHONMALLOC")  # the worker puts it back before any project code runs
+            env["PYTHONMALLOC"] = "malloc"
+        req.write_text(json.dumps(request))
         mode = "baseline" if os.path.realpath(root) == os.path.realpath(str(Path(cfg.state_dir) / "baseline")) else "work"
-        fast = None if overrides and overrides.get("cold") else warm.run(cfg, py, root, mode, request, str(res), timeout, env)
+        fast = None if malloc is not None or (overrides and overrides.get("cold")) else warm.run(cfg, py, root, mode, request, str(res), timeout, env)
         if fast is not None:
             return fast
         writable = [tempfile.gettempdir(), tmp] + ([cwd.path] if cwd.strategy != "off" else [])
@@ -430,6 +436,8 @@ def _run_worker(cfg, py: str, root: str, sys_path: list[str], functions: list[di
                 out["__cwd__"] = {"path": cwd.path, "strategy": cwd.strategy, "label": cwd.label, "seconds": cwd.seconds}
             return out
         except (OSError, ValueError):
+            if malloc:  # free-threaded builds do not start with this allocator
+                return _run_worker(cfg, py, root, sys_path, functions, timeout, warm_names, overrides, malloc=False)
             # The worker stopped before it wrote results. Saying "timed out" here would be a wrong reason.
             last = (done.stderr or "").strip().splitlines()[-1:] or [f"exit code {done.returncode}"]
             return {FAILED: f"the check could not run in the project's Python ({py}): {last[0][:200]}"}
@@ -510,6 +518,94 @@ def where_differs(a, b, path: str = "", depth: int = 0):
     x, y = lg_codec.display(a), lg_codec.display(b)
     at = next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), min(len(x), len(y)))
     return path, _around(x, at), _around(y, at)
+
+
+_PIECE = re.compile(r"(?<!\w)-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?!\w)|\w+|\W")
+_GONE = object()  # an old run has nothing at this place
+
+
+def _address_like(value, heap: list) -> bool:
+    """An int (or its text, decimal or hex) near a run's own objects, as id() gives it, or a 16th of that, as hash() does."""
+    if isinstance(value, str):
+        try:
+            value = int(value, 10 if value.lstrip("-").isdigit() else 16)
+        except ValueError:
+            return False
+    if type(value) is not int:
+        return False
+    return any(v >= (noise.ID_MIN if h >= noise.ID_MIN else noise.LOW_HEAP) and abs(v - h) < (2 ** 32 if h >= noise.ID_MIN else 2 ** 26)
+               for v in (value, value << 4) for h in heap)
+
+
+def _leaves(x) -> set:
+    if isinstance(x, (dict, list)):
+        return {v for y in (x.values() if isinstance(x, dict) else x) for v in _leaves(y)}
+    return {x} if isinstance(x, (str, int)) else set()
+
+
+def _shared(pairs: list) -> set:
+    """What both processes gave: no address, however near a heap it lies, since theirs are all different."""
+    first, second = (set().union(*(_leaves(x) for x in side if x is not _GONE)) for side in zip(*pairs))
+    return first & second
+
+
+def _without_addresses(x, heap: list, shared: set):
+    if isinstance(x, dict):
+        return {k: _without_addresses(v, heap, shared) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_without_addresses(v, heap, shared) for v in x]
+    return "<address>" if x not in shared and _address_like(x, heap) else x
+
+
+def is_address_noise(a, n, pairs: list, heap: list, unseen: bool = False) -> bool:
+    """True when the old (a) and the new outcome (n) differ only where a memory address shows. pairs: what the old code gave
+    on this input in two runs that differ in nothing but the addresses, once per repeat. A place where every pair agrees
+    does not depend on them. At any other place the new value must be one the old code could give there: one of those
+    seen, a float that differs in its last digits, an address like the old ones, or the same items in another order,
+    except that an item which had the same position in every run keeps it. Anything else is a change, although the old
+    value there was not stable either.
+
+    unseen: the answer for a value the old code has not given at such a place. True asks whether more repeats could
+    still explain the difference; a change at a place where the runs agree they never can."""
+    if lg_codec.same(a, n):
+        return True
+    if all(c is not _GONE and d is not _GONE and lg_codec.same(c, d) for c, d in pairs):
+        return False
+    old = [x for pair in pairs for x in pair if x is not _GONE]
+    if not unseen and any(lg_codec.same(n, x) or _float_noise(x, n) for x in old):
+        return True
+    if isinstance(n, dict):
+        def fits(x):
+            return isinstance(x, dict) and x.keys() == n.keys() and x.get("t") == n.get("t")
+        parts = list(n)
+    elif isinstance(n, list):
+        def fits(x):
+            return isinstance(x, list) and len(x) == len(n)
+        parts = range(len(n))
+    elif isinstance(n, str) and len(_PIECE.findall(n)) > 1:
+        a, n = (_PIECE.findall(x) if isinstance(x, str) else x for x in (a, n))
+        return is_address_noise(a, n, [tuple(_PIECE.findall(x) if isinstance(x, str) else _GONE for x in pair) for pair in pairs], heap, unseen)
+    else:
+        if isinstance(n, str) and re.search(r"\d[.eE]", n):
+            with contextlib.suppress(ValueError):
+                return unseen or any(_float_noise({"t": "float", "v": x}, {"t": "float", "v": n}) for x in old if isinstance(x, str) and re.search(r"\d[.eE]", x))
+        return unseen or _address_like(n, heap) and not _shared(pairs) and all(type(x) is type(n) and _address_like(x, heap) for x in old)
+    alike = [x for x in old if fits(x)]
+    if not alike:
+        return unseen
+
+    def at(k):
+        return is_address_noise(a[k] if fits(a) else _GONE, n[k], [tuple(x[k] if x is not _GONE and fits(x) else _GONE for x in pair) for pair in pairs], heap, unseen)
+    if isinstance(n, list) and len(n) > 1:
+        shared = _shared(pairs)
+        new, *runs = ([json.dumps(_without_addresses(v, heap, shared), sort_keys=True) for v in x] for x in (n, *alike))
+        moving = [k for k in parts if any(x[k] != runs[0][k] for x in runs)]
+
+        def items(x):
+            return sorted(x[k] for k in moving)
+        if moving and all(items(x) == items(runs[0]) for x in runs):
+            return unseen or items(new) == items(runs[0]) and all(at(k) for k in parts if k not in moving)
+    return all(at(k) for k in parts)
 
 
 def _around(text: str, at: int) -> str:
@@ -754,7 +850,10 @@ def settle_scope(t: Target, r: Result) -> None:
         r.differences = list(r.intended)
 
 
-def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | None, n: dict | None, use_self_diff: bool) -> Result:
+def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | None, n: dict | None, use_self_diff: bool,
+                moved: dict | None = None) -> Result:
+    """moved: {input position: _note_disagreement's arguments} for inputs whose difference is a memory address
+    (drop_address_differences). They count as disagreements of the old code with itself."""
     r = Result(target.file, target.qualname, UNTESTED, target.code_hash, inputs_tried=len(items))
     if a is None or n is None or (use_self_diff and b is None):
         r.reason = "timed out"
@@ -826,6 +925,10 @@ def compare_one(target: Target, items: list[dict], a: dict | None, b: dict | Non
             # If new code accepts what old code rejected, that is a real change and stays, and so is an error the old
             # code raised on purpose that became one of another type.
             r.dropped_invalid += 1
+            continue
+        if moved and i in moved:
+            r.dropped_nondeterministic += 1
+            _note_disagreement(r, *moved[i])
             continue
         cb = None
         if use_self_diff:
@@ -2254,6 +2357,12 @@ def _run(cfg, baseline_root: str, work_root: str, targets: list[Target], harvest
                               specs_old, specs_n, runnable, results, a, b, n, use_self, left, warm_names)
             except Exception:  # noqa: BLE001 - without a top-up the first results stand
                 pass
+            if use_self:
+                try:
+                    drop_address_differences(cfg, py, baseline_root, paths_for(baseline_root), specs_old, runnable, results, a, b, n,
+                                             float(bd["timeout_s"]) - (time.monotonic() - check_started))
+                except Exception:  # noqa: BLE001 - without the extra runs the differences stand
+                    pass
             confirm_slowdowns(cfg, py, baseline_root, work_root, paths_for(baseline_root), paths_for(work_root), specs_old, specs_n, runnable, results)
             try:
                 shrink_harness_differences(cfg, py, baseline_root, work_root, paths_for(baseline_root), paths_for(work_root),
@@ -2432,6 +2541,99 @@ def topup_harness(cfg, py: str, baseline_root: str, work_root: str, paths_old: l
         a[key], n[key] = ma, mn
         if mb is not None:
             b[key] = mb
+
+
+# (calls per input, what they may take in seconds, all functions together; slow functions get fewer inputs and repeats).
+ADDRESS_ROUNDS = ((8, 0.5), (64, 2.0))  # first whether a function depends on addresses, then, if so, the values it can give
+ADDRESS_FEW, ADDRESS_MORE = 4, 32  # up to this many differing inputs run this often in each round: few repeats of a value that comes out
+                           # either way agree by chance, and then the difference stands (3 of 800 runs of one test, 2026-12-30)
+ADDRESS_PLANNED = 0.6      # so much of the time left may be planned calls; the rest is for process start and a busy machine
+ADDRESS_TOTAL_S = 6.0      # both rounds with process start; past it the differences stand
+MAX_UNSTABLE = 100         # pairs of other inputs looked at
+ADDRESS_RESERVE_S = 3.0    # left for live replay
+ADDRESS_CALL_COST_S = 0.0005  # what a call costs beside the function's own time
+
+
+def drop_address_differences(cfg, py: str, baseline_root: str, paths_old: list[str], specs_old: list[dict], runnable: dict,
+                             results: dict, a: dict, b: dict | None, n: dict, left_s: float) -> None:
+    """id(), hash() of a plain object and the order of a set of such objects follow from memory addresses. OLD-A and
+    OLD-B can agree on them (forks of one server, or a system that does not randomise addresses) while NEW has others.
+    So before a function is reported as different, the old code runs on its inputs in two more processes, one with another
+    allocator (PYTHONMALLOC=malloc), in which every address is another one. What differs between those two depends on
+    addresses, and is_address_noise says whether the new value does no more than that. They are compared with each other,
+    not with OLD-A: both start cold and make the same calls, so whatever else a run depends on (calls made before,
+    imports, gc counts) is the same in both. When they agree everywhere, as for most functions, one round is all."""
+    ends = time.monotonic() + min(ADDRESS_TOTAL_S, left_s - ADDRESS_RESERVE_S)
+    by_key = {f"{s['module']}:{s['qualname']}": s for s in specs_old}
+    # `intended`: differences inside a declared scope. An address among them is noise too, not the declared change.
+    keys = [k for k, (t, _) in runnable.items() if (r := results.get(t.qualname)) is not None and r.compared and (r.differences or r.intended)]
+    seen: dict = {k: {} for k in keys}   # key -> input -> {text: (outcome, outcome with other addresses)}
+    envs: dict = {k: [(x[k].get("env") or {}) for x in (a, n)] for k in keys}
+
+    def both(key, i):
+        return _comparable(a[key]["results"][i]), _comparable(n[key]["results"][i])
+
+    def noisy(key, i, unseen=False):
+        # Comparing very large values takes time too: past the limit the difference stands. Whether more repeats could help
+        # is also seen from other inputs: here all values may have agreed by chance. They never excuse the difference itself.
+        pairs = list(seen[key][i].values())
+        if unseen:
+            pairs += [p for more in seen[key].values() for p in more.values() if p[0] != p[1]][:MAX_UNSTABLE]
+        return time.monotonic() < ends + 1 and is_address_noise(*both(key, i), pairs, [h for e in envs[key] for h in e.get("heap") or []], unseen)
+    changed = {k: [i for i in results[runnable[k][0].qualname].compared if not lg_codec.same(*both(k, i))] for k in keys}
+    todo = keys
+    for most, calls_s in ADDRESS_ROUNDS:
+        left = ends - time.monotonic()
+        if not todo or left < FEEDBACK_RUN_MIN_S:
+            break
+        specs = []
+        # The further repeats of a few inputs get as much again, but planned calls fill no more than ADDRESS_PLANNED of the time left:
+        # a round that runs out of time says nothing about any of its functions.
+        spare = max(0.0, min(calls_s, ADDRESS_PLANNED * left - calls_s))
+        for key in todo:
+            t, share = runnable[key][0], calls_s / len(todo)
+            secs = a[key].get("seconds") or []
+            cost = {i: ADDRESS_CALL_COST_S + ((secs[i] if i < len(secs) else None) or 0) for i in results[t.qualname].compared}
+            at: list = []
+            for i in sorted(cost, key=lambda i: (i not in changed[key], cost[i])):  # noqa: B023
+                if not at or sum(cost[k] for k in at) + cost[i] <= share:
+                    at.append(i)
+            # A route run has no time budget of its own.
+            times = 1 if t.kind == "route" else max(1, min(most, int(share / sum(cost[i] for i in at))))
+            mine = [i for i in at if i in changed[key]]
+            more = min(ADDRESS_MORE - times, int(spare / len(todo) / sum(cost[i] for i in mine))) if 0 < len(mine) <= ADDRESS_FEW and t.kind != "route" else 0
+            calls = at * times + mine * max(0, more)
+            specs.append({**{k: v for k, v in by_key[key].items() if k not in ("mutants", "input_lines")},
+                          "inputs": [by_key[key]["inputs"][i] for i in calls], "indexes": calls, "budget": 3 * share + 0.5})
+        with cf.ThreadPoolExecutor(2) as pool:
+            c, d = pool.map(lambda malloc: _run_worker(cfg, py, baseline_root, paths_old, specs, left, malloc=malloc), (False, True))  # noqa: B023
+        if FAILED in c or FAILED in d:
+            break
+        for key, spec in zip(todo, specs):
+            rc, rd = c.get(key) or {}, d.get(key) or {}
+            envs[key] += [rc.get("env") or {}, rd.get("env") or {}]
+            for i, oc, od in zip(spec["indexes"], rc.get("results") or [], rd.get("results") or []):
+                cc, cd = _comparable(oc), _comparable(od)
+                if cc is not None and cd is not None:
+                    pair = (cc, cc if lg_codec.same_run(cc, cd, _masked(rc), _masked(rd)) else cd)
+                    seen[key].setdefault(i, {})[json.dumps(pair, sort_keys=True)] = pair
+        # Again only for a change at a place where the old runs disagreed, on this input or another, and gave no value
+        # yet that explains the new one.
+        todo = [k for k in todo if any(i in seen[k] and not noisy(k, i) and noisy(k, i, True) for i in changed[k])]
+    for key in keys:
+        t, items = runnable[key]
+        moved = {}
+        for i, pairs in seen[key].items():
+            pair = next((p for p in pairs.values() if p[0] != p[1]), None)
+            if pair and noisy(key, i):
+                moved[i] = (*pair, *envs[key][2:4])
+        if not moved:
+            continue
+        was = results[t.qualname]
+        results[t.qualname] = now = compare_one(t, items, a.get(key), (b or {}).get(key), n.get(key), True, moved)
+        for name in ("feedback_tried", "feedback_reached", "feedback_raised", "feedback_dropped", "feedback_note",
+                     "feedback_seconds", "feedback_only", "topup_tried"):
+            setattr(now, name, getattr(was, name))
 
 
 def set_verdicts(targets: list, runnable: dict, results: dict, a: dict | None, n: dict | None) -> None:

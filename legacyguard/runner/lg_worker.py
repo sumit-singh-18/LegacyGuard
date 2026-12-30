@@ -1365,7 +1365,7 @@ def env_snapshot() -> dict:
            "threads": sorted(_SEEN_THREADS),
            "clocks": {k: [_ENV_START[k], _REAL[k]()] for k in _ENV_CLOCKS},
            "paths": [p for p in (SCRATCH.get("dir"), SCRATCH.get("temp")) if p],
-           "heap": [id(object()), id(sys), id(_SEEN_THREADS)],
+           "heap": [id(object()), id(sys), id(_SEEN_THREADS), id(bytes(700))],
            **({"prefix": [sys.prefix, sys.base_prefix]} if CHAR["on"] else {})}
     if CHAR["on"] and DET["on"]:
         # Characterize run A against an unfrozen run (B and C agreed): A's clock readings are frozen ones, so its
@@ -2905,6 +2905,28 @@ def _route_requests(spec, root_real: str, call, seen: dict) -> dict:
     return out
 
 
+_Random = random.Random  # a test under live replay may replace the module's
+SCATTER: dict = {"seed": None, "kept": []}  # request key "scatter": two runs of the old code whose addresses should differ
+
+
+def scatter_memory(turn: int) -> None:
+    """Free half of some new blocks of every small size in random order, so that the objects made next do not lie side by
+    side: a set of such objects would mostly come out in the order they were made, whatever its addresses. All runs that
+    are compared with each other do this, because it moves gc.get_count(); only the seed differs."""
+    try:
+        draw, kept = _Random(SCATTER["seed"] * 1000003 + turn), SCATTER["kept"]
+        kept.clear()
+        for make in (lambda i: object(), lambda i: 10 ** 6 + i, *(lambda i, n=n: bytes(n) for n in range(15, 272, 16))):
+            blocks = [make(i) for i in range(64)]
+            draw.shuffle(blocks)
+            kept.extend(blocks[:32])
+            del blocks[:32]
+            while blocks:
+                blocks.pop()
+    except Exception:  # noqa: BLE001 - it runs inside the project's own tests too, which may have replaced what it uses
+        pass
+
+
 def run_function(spec, root_real):
     if spec.get("kind") == "http":
         return run_route(spec, root_real)
@@ -2992,6 +3014,8 @@ def run_function(spec, root_real):
         position = indexes[index] if index < len(indexes) else index
         if per_call is not None:
             per_call[0] = set()
+        if SCATTER["seed"] is not None:
+            scatter_memory(index)
         results.append(_call_once(fn, item, make_self, position, trace, limit, spec.get("scope") or ""))
         seconds[-1], limits[-1], clock_reads[-1] = LAST_CALL["seconds"], limit, LAST_CALL.get("clock_reads")
         if per_call is not None:
@@ -3697,6 +3721,11 @@ def write_result(out: dict, result_path: str) -> None:
 def main(request_path, result_path):
     with open(request_path) as fh:
         request = json.load(fh)
+    if "own_malloc" in request:  # set for this interpreter alone: the project and its child processes never see it
+        os.environ.pop("PYTHONMALLOC", None)
+        if request["own_malloc"] is not None:
+            os.environ["PYTHONMALLOC"] = request["own_malloc"]
+    SCATTER["seed"] = request.get("scatter")
     try:
         root_real, setup_error = prepare(request)
         write_result(execute(request, root_real, setup_error), result_path)

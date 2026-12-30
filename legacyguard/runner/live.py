@@ -184,8 +184,9 @@ def _watch(t, tree_root: str, old: bool, edit: dict | None) -> dict | None:
 # ---- one pytest run ----
 
 def _run(cfg, tree_root: str, tests: list[str], watch: list[dict], mode: str, limit: float, trees: list[str],
-         probe) -> dict | None:
-    """The plugin's records from one pytest run in one tree, or None when the run gave none."""
+         probe, malloc: bool = False) -> dict | None:
+    """The plugin's records from one pytest run in one tree, or None when the run gave none. malloc: Python takes all its
+    memory from the C library, so object addresses, and what follows from them, are others than in a normal run."""
     py = cfgmod.target_python(cfg)
     began = time.monotonic()
     with scratch.current(cfg, tree_root) as cwd, tempfile.TemporaryDirectory(prefix="lglive") as tmp:
@@ -196,7 +197,7 @@ def _run(cfg, tree_root: str, tests: list[str], watch: list[dict], mode: str, li
         out, req = Path(tmp) / "out.json", Path(tmp) / "req.json"
         work = [w for w in (cwd.folder, cwd.path) if w and cwd.strategy != "off"]
         base = Path(tmp) / "t"
-        req.write_text(json.dumps({"root": tree_root, "trees": trees, "work": [*work, str(base)], "targets": watch, "mode": mode,
+        req.write_text(json.dumps({"root": tree_root, "trees": trees, "work": [*work, str(base)], "targets": watch, "mode": mode, "scatter": int(malloc),
                                    "limit_s": max(1.0, limit - 2.0), "out": str(out)}))
         env = clean_env(cfg)
         extra = [str(Path(tree_root) / r) for r in cfg.raw.get("source_roots") or []]
@@ -205,12 +206,17 @@ def _run(cfg, tree_root: str, tests: list[str], watch: list[dict], mode: str, li
         if cfg.raw.get("django_settings"):
             env.setdefault("DJANGO_SETTINGS_MODULE", str(cfg.raw["django_settings"]))
         env.pop("PYTEST_XDIST_WORKER", None)
+        launch = affected_tests.LAUNCH
+        if malloc:  # for this interpreter alone: put back before pytest, a test or a child process can see it
+            own = {k: env[k] for k in ("PYTHONMALLOC",) if k in env}
+            env["PYTHONMALLOC"] = "malloc"
+            launch = f"import os; os.environ.pop('PYTHONMALLOC', None); os.environ.update({own!r}); del os; {launch}"
         args = [str(Path(tree_root) / n) for n in tests]
         flag = affected_tests.cov_flag(cfg, env, probe=probe, root=tree_root)
         xdist = bool(probe and probe[1])
 
         def command(more: list[str], cov: list[str]) -> list[str]:
-            cmd = [py, "-B", "-c", affected_tests.LAUNCH, "-q", "-p", "lg_live", "-p", "no:cacheprovider", "-p", "no:randomly",
+            cmd = [py, "-B", "-c", launch, "-q", "-p", "lg_live", "-p", "no:cacheprovider", "-p", "no:randomly",
                    "-W", "ignore::pytest.PytestUnknownMarkWarning", "--no-header", "--tb=no", "--continue-on-collection-errors", *cov, f"--basetemp={base}", f"--rootdir={tree_root}", *more, *args]
             writable = [tempfile.gettempdir(), tmp] + ([cwd.path] if cwd.strategy != "off" else [])
             return os_sandbox.wrap(cmd, py, writable=writable, readonly=[str(cfg.root), tree_root],
@@ -231,18 +237,21 @@ def _run(cfg, tree_root: str, tests: list[str], watch: list[dict], mode: str, li
                 got = json.loads(out.read_text())
             except (OSError, ValueError):
                 got = None
+            if malloc and got is None and done is not None and "Fatal Python error" in (done.stderr or ""):
+                # Free-threaded builds do not start with this allocator.
+                return _run(cfg, tree_root, tests, watch, mode, limit - (time.monotonic() - began), trees, probe)
             if done is None or (got is not None and done.returncode not in (3, 4)) or (got or {}).get("tests"):
                 return got
         return got
 
 
 def _three(cfg, baseline_root, work_root, tests, old_watch, new_watch, mode, limit, probe) -> tuple:
-    """(OLD-A, OLD-B, NEW) records; planted bugs go to OLD-A only."""
+    """(OLD-A, OLD-B, NEW) records; planted bugs go to OLD-A only. OLD-B has other object addresses."""
     trees = [baseline_root, work_root, str(cfg.root)]
     plain = [{k: v for k, v in w.items() if k != "mutants"} for w in old_watch]
     with cf.ThreadPoolExecutor(3) as pool:
-        runs = [pool.submit(_run, cfg, root, [t for t in tests if (Path(root) / t.split("::")[0]).is_file()], watch, mode, limit, trees, probe)
-                for root, watch in ((baseline_root, old_watch), (baseline_root, plain), (work_root, new_watch))]
+        runs = [pool.submit(_run, cfg, root, [t for t in tests if (Path(root) / t.split("::")[0]).is_file()], watch, mode, limit, trees, probe, malloc)
+                for root, watch, malloc in ((baseline_root, old_watch, False), (baseline_root, plain, True), (work_root, new_watch, False))]
         return tuple(r.result() for r in runs)
 
 

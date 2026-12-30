@@ -40,6 +40,7 @@ _TEMP_WORD = re.compile(r"(^|[/\\_.-])(tmp|temp)[A-Za-z0-9_]{6,}", re.IGNORECASE
 _TOKEN = re.compile(r"[A-Za-z0-9_\-+/=]{8,}")
 _HEX = re.compile(r"[0-9a-fA-F]{8,}")
 ID_MIN = 2 ** 32        # a CPython object address on a 64-bit build is at least this large and 16-aligned
+LOW_HEAP = 2 ** 22      # except in memory from the C library of an interpreter linked at a fixed address, just above it
 HEAP_SPAN = 2 ** 40     # and lies within this distance of the run's own sample addresses, when the run reported them
 RANDOM_MIN_BYTES = 8
 RANDOM_MIN_DIGITS = 12  # random.random() gives about 17 significant digits; 0.25 or 0.5 is not a random-looking number
@@ -88,8 +89,9 @@ def _number(a, b, ea: _Env, eb: _Env) -> str:
         if 0 <= x < 1 and 0 <= y < 1 and _digits(x) >= RANDOM_MIN_DIGITS and _digits(y) >= RANDOM_MIN_DIGITS:
             return RANDOM_NUMBERS
         return OTHER
-    # id() of an object: an address-sized, 16-aligned number near the run's own heap.
-    if a >= ID_MIN and b >= ID_MIN and a % 16 == 0 and b % 16 == 0 and ea.near_heap(a) and eb.near_heap(b):
+    # id() of an object: an address-sized, 16-aligned number near the run's own heap. One of the two runs may have taken its
+    # memory from the C library (diff.drop_address_differences).
+    if max(a, b) >= ID_MIN and min(a, b) >= LOW_HEAP and a % 16 == 0 and b % 16 == 0 and ea.near_heap(a) and eb.near_heap(b):
         return IDS
     return OTHER
 

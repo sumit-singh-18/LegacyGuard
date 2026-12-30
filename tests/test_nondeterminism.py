@@ -2,11 +2,15 @@
 sources (clocks other than time.time, thread ids, default thread names) are frozen for the project's own code, and
 process ids stay real but are written as <pid> when compared, so such functions can be compared. Real differences next
 to them must still be found."""
+import os
 import re
+import sys
 
-from runner import diff, lg_codec, noise
+import pytest
 
-from conftest import call, skip_if_low_pids, write_tree
+from runner import diff, lg_codec, noise, warm
+
+from conftest import TARGET_PY, call, skip_if_low_pids, write_tree
 
 SRC = '''
 import asyncio
@@ -738,3 +742,585 @@ def test_worker_reports_the_ids_it_masks(run_worker, tmp_path):
     env = run_worker(root, [{"module": "m", "qualname": "f", "inputs": [call()]}])["m:f"]["env"]
     want = {n for n in (env["pid"], env["ppid"]) if n >= lg_codec.PID_MASK_MIN}
     assert {n for n, _ in env["masked"]} == want
+
+
+# ---- values that follow from memory addresses (id(), the hash of a plain object, the order of a set of objects) ----
+# Both old runs can agree on them: forks of one warm server, or a system that does not randomise addresses.
+
+@pytest.fixture(autouse=True)
+def _time_for_extra_runs(monkeypatch):
+    # Past these limits differences stand. On a busy machine that would make the outcome depend on its load.
+    monkeypatch.setattr(diff, "ADDRESS_TOTAL_S", 40.0)
+    monkeypatch.setattr(diff, "ADDRESS_ROUNDS", ((8, 5.0), (64, 10.0)))
+
+
+ADDRESS_SRC = '''
+import itertools
+import sys
+
+
+class Named:
+    def __init__(self, name):
+        self.name = name
+
+
+_IDS = itertools.count(1)
+
+
+def id_object(x: int):
+    n = x
+    return id(object()), n
+
+
+def hash_object(x: int):
+    n = x
+    return hash(object()), n
+
+
+def id_list(x: int):
+    n = x
+    return id([]), n
+
+
+def id_class(x: int):
+    n = x
+    class K:
+        pass
+    return id(K), n
+
+
+def id_big(x: int):
+    n = x
+    return id(bytes(700)), n
+
+
+def id_arithmetic(x: int):
+    n = x
+    return (id(object()) >> 4) + 7, n
+
+
+def order(x: int):
+    n = x
+    return [o.name for o in {Named(c) for c in "abcdef"}], n
+
+
+def order_plain(x: int):
+    n = x
+    objs = [object() for _ in range(6)]
+    return [objs.index(o) for o in set(objs)], n
+
+
+def numbered(x: int):
+    n = x
+    return f"job {next(_IDS)} for {n}"
+'''
+# Stands in for an address on every machine: "pool" in a normal run and "libc" with the other allocator, or the reverse.
+ALLOCATOR = '''
+import sys
+
+
+def f(x: int):
+    """>>> f(5)
+    >>> f(6)
+    """
+    n = x
+    return ["pool" if sys.getallocatedblocks() else "libc", n]
+'''
+MOVED = ALLOCATOR.replace('"pool" if sys.getallocatedblocks() else "libc"', '"libc" if sys.getallocatedblocks() else "pool"')  # another address, nothing else
+
+
+def _run_ways(tmp_path, make_cfg, old, new, is_warm=False, scope="", **bd):
+    root = write_tree(tmp_path / "proj", {"pkg/__init__.py": "", "pkg/m.py": new})
+    cfg = make_cfg(root, behavioral_diff={"mutants": 0, "max_inputs": 12, "warm": is_warm, "live": {"enabled": False}, **bd})
+    base = write_tree(cfg.state_dir / "baseline", {"pkg/__init__.py": "", "pkg/m.py": old})
+    targets = diff.changed_targets("pkg/m.py", (base / "pkg/m.py").read_text(), (root / "pkg/m.py").read_text())
+    for t in targets:
+        t.scope = scope
+    try:
+        return {r.qualname: r for r in diff.run(cfg, str(base), str(root), targets, harvest={})}
+    finally:
+        if is_warm:
+            warm.stop_all(cfg, TARGET_PY, [(str(base), "baseline"), (str(root), "work")])
+
+
+@pytest.mark.parametrize("is_warm", [False, pytest.param(True, marks=pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork()"))])
+def test_another_address_is_not_a_difference(tmp_path, make_cfg, is_warm):
+    new = ADDRESS_SRC.replace("n = x\n", "k = [x, object()]\n    n = k[0]\n")
+    got = _run_ways(tmp_path, make_cfg, ADDRESS_SRC, new, is_warm)
+    assert len(got) == 9 and got["numbered"].status == diff.DONE
+    assert not {k: r.differences[:1] for k, r in got.items() if r.status == diff.DIFFERENT}
+
+
+@pytest.mark.parametrize("is_warm", [False, pytest.param(True, marks=pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork()"))])
+def test_a_difference_that_moves_with_the_allocator_is_noise(tmp_path, make_cfg, is_warm):
+    r = _run_ways(tmp_path, make_cfg, ALLOCATOR, MOVED, is_warm)["f"]
+    assert r.status == diff.UNTESTED and r.reason.startswith("non-deterministic: old code disagreed with itself on"), (r.status, r.reason)
+    assert not r.differences and r.dropped_nondeterministic and not r.inputs_compared
+    # An edit next to such a value stays a difference, on the inputs it changes.
+    r = _run_ways(tmp_path / "2", make_cfg, ALLOCATOR, MOVED.replace("n = x\n", "n = x + (x == 5)\n"), is_warm)["f"]
+    assert r.status == diff.DIFFERENT and {d["call"] for d in r.differences} == {"f(x=5)"}
+
+
+@pytest.mark.parametrize("scope", ["x == 5", "x == 6"])
+def test_an_address_is_neither_inside_nor_outside_a_declared_scope(tmp_path, make_cfg, scope):
+    r = _run_ways(tmp_path, make_cfg, ALLOCATOR, MOVED, scope=scope)["f"]
+    assert r.status == diff.UNTESTED and not r.differences and not r.intended and not r.scope_only and not r.outside_compared
+    r = _run_ways(tmp_path / "2", make_cfg, ALLOCATOR, MOVED.replace("n = x\n", "n = x + (x == 5)\n"), scope=scope)["f"]
+    assert r.status == diff.DIFFERENT and r.scope_only == (scope == "x == 5")
+    assert {d["call"] for d in r.differences} == {"f(x=5)"} and {d["call"] for d in r.intended} == ({"f(x=5)"} if r.scope_only else set())
+
+
+def test_state_kept_between_calls_does_not_hide_an_edit(tmp_path, make_cfg):
+    # The extra runs make other calls before each input than the first runs did: they are compared with each other only.
+    new = ADDRESS_SRC.replace('f"job {next(_IDS)} for {n}"', 'f"job {next(_IDS) + (n > 3)} for {n}"')
+    r = _run_ways(tmp_path, make_cfg, ADDRESS_SRC, new)["numbered"]
+    assert r.status == diff.DIFFERENT and not r.dropped_nondeterministic
+
+
+def test_gc_counts_do_not_depend_on_the_allocator(tmp_path, make_cfg):
+    root = write_tree(tmp_path / "p", {"m.py": """
+        import gc
+        KEPT = []
+        def f(x):
+            KEPT.append([x])
+            return gc.get_count()
+    """})
+    spec = [{"module": "m", "qualname": "f", "inputs": [call(i) for i in range(20)]}]
+    runs = [diff._run_worker(make_cfg(root), TARGET_PY, str(root), [str(root)], spec, 30, malloc=m)["m:f"]["results"] for m in (False, True)]
+    first, second = ([int(o["value"]["v"][0]["v"]) for o in r] for r in runs)
+    assert [x - first[0] for x in first] == [x - second[0] for x in second] and abs(first[0] - second[0]) < 5  # start-up varies by one or two
+
+
+def test_extra_runs_only_when_something_differs(tmp_path, make_cfg, monkeypatch):
+    real, seen = diff._run_worker, []
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("malloc"))
+        return real(*args, **kwargs)
+    monkeypatch.setattr(diff, "_run_worker", spy)
+    assert _run_ways(tmp_path, make_cfg, ALLOCATOR, ALLOCATOR.replace("n = x\n", "n = x + 0\n"))["f"].status == diff.DONE
+    assert seen and set(seen) == {None}  # the runs a slowdown is judged by never use the other allocator
+    seen.clear()
+    assert _run_ways(tmp_path / "2", make_cfg, ALLOCATOR, ALLOCATOR.replace("n = x\n", "n = x + 1\n"))["f"].status == diff.DIFFERENT
+    assert sorted(m for m in seen if m is not None) == [False, True]
+    seen.clear()  # without self-diff nothing is ever called noise
+    assert _run_ways(tmp_path / "3", make_cfg, ALLOCATOR, MOVED, self_diff=False)["f"].status == diff.DIFFERENT and set(seen) == {None}
+
+
+@pytest.mark.parametrize("own", [None, "pymalloc"])
+def test_the_project_does_not_see_the_allocator_setting(tmp_path, make_cfg, monkeypatch, own):
+    monkeypatch.delenv("PYTHONMALLOC", raising=False)
+    root = write_tree(tmp_path / "p", {"m.py": """
+        import os, sys
+        AT_IMPORT = os.environ.get("PYTHONMALLOC")
+        def f():
+            return AT_IMPORT, os.environ.get("PYTHONMALLOC"), sys.getallocatedblocks() > 0
+    """})
+    cfg = make_cfg(root, behavioral_diff={"env": {"PYTHONMALLOC": own} if own else {}})
+    for malloc in (True, False):
+        out = diff._run_worker(cfg, TARGET_PY, str(root), [str(root)], [{"module": "m", "qualname": "f", "inputs": [call()]}], 30, malloc=malloc)
+        assert lg_codec.display(out["m:f"]["results"][0]["value"]) == f"({own!r}, {own!r}, {not malloc})"
+
+
+def test_an_interpreter_that_refuses_the_allocator_runs_without_it(tmp_path, make_cfg):
+    # As free-threaded builds do.
+    py = tmp_path / "python"
+    py.write_text(f'#!/bin/sh\nif [ -n "$PYTHONMALLOC" ]; then echo "Fatal Python error: unsupported allocator" >&2; exit 1; fi\nexec "{sys.executable}" "$@"\n')
+    py.chmod(0o755)
+    root = write_tree(tmp_path / "p", {"m.py": "def f():\n    return 7\n"})
+    out = diff._run_worker(make_cfg(root), str(py), str(root), [str(root)], [{"module": "m", "qualname": "f", "inputs": [call()]}], 30, malloc=True)
+    assert out["m:f"]["results"][0]["value"] == lg_codec.canon(7)
+
+
+def test_an_id_in_a_low_heap_is_named():
+    # A normal run's object lies high; with the other allocator it can lie just above an interpreter linked at a fixed address.
+    def cause(x, y):
+        return {c for c, _ in noise.causes(*({"k": "return", "v": lg_codec.canon(v)} for v in (x, y)))}
+    assert cause(0x7FFFF7A3B2C0, 0x9F5A40) == {noise.IDS}
+    assert cause(0x7FFFF7A3B2C0, 64) == cause(0x9F5A40, 0x9F5A80) == {noise.OTHER}
+
+
+def test_what_an_address_can_explain():
+    high, low = 0x7F3A00001000, 0x105000000
+    heap = [high, low]
+
+    def noise_only(a, n, *pairs, heap=heap):
+        a, n, *pairs = (diff._comparable({"outcome": "return", "value": lg_codec.canon(v)}) for v in (a, n, *(x for p in pairs for x in p)))
+        return diff.is_address_noise(a, n, list(zip(pairs[::2], pairs[1::2])), heap)
+    a, n, c, d = high + 16, high + 80, high + 144, low + 16
+    assert noise_only(a, n, (c, d)) and noise_only((a, 1), (n, 1), ((c, 1), (d, 1))) and noise_only({"k": [a]}, {"k": [n]}, ({"k": [c]}, {"k": [d]}))
+    assert noise_only(a >> 4, n >> 4, (c >> 4, d >> 4)) and noise_only(f"<box {a} n=1>", f"<box {n} n=1>", (f"<box {c} n=1>", f"<box {d} n=1>"))
+    assert not noise_only((a, 1), (n, 2), ((c, 1), (d, 1))) and not noise_only((a, 1), (n, 1, 1), ((c, 1), (d, 1)))
+    assert not noise_only(a, None, (c, d)) and not noise_only(a, 7, (c, d)) and not noise_only([a], (n,), ([c], [d]))
+    assert not noise_only(f"<box {a} n=1>", f"<box {n} n=2>", (f"<box {c} n=1>", f"<box {d} n=1>"))
+    # A place where the runs agree does not depend on addresses, whatever a counter does from one repeat to the next.
+    assert not noise_only(1, 2, (5, 5)) and not noise_only("job 1", "job 2", ("job 1", "job 1"), ("job 2", "job 2"))
+    # The same items in another order, with addresses among them too; other items are a change.
+    assert noise_only(["x", "y", "z"], ["x", "z", "y"], (["x", "y", "z"], ["y", "x", "z"]), (["z", "x", "y"], ["x", "y", "z"]))
+    assert noise_only("x,y,z", "x,z,y", ("x,y,z", "y,x,z"), ("z,x,y", "x,y,z")) and not noise_only("x,y,z", "x,z,y", ("x,y,z", "y,x,z"))
+    assert noise_only([("x", a), ("y", c)], [("y", n), ("x", c)], ([("x", c), ("y", a)], [("y", d), ("x", d + 16)]))
+    assert not noise_only(["x", "y"], ["x", "w"], (["x", "y"], ["y", "x"])) and not noise_only(["x", "y"], ["x", "x"], (["x", "y"], ["y", "x"]))
+    # Picked by address: one of the values seen in some repeat, in each part of the result by itself.
+    assert noise_only("n1", "n3", ("n1", "n2"), ("n3", "n1")) and noise_only((1, True), (2, False), ((2, True), (1, True)), ((1, False), (1, True)))
+    assert not noise_only("n1", "N1", ("n1", "n2"), ("n3", "n1")) and not noise_only(3, 1000003, (4, 5)) and not noise_only("n1", "unknown", ("n1", "n2"))
+    # Added up in another order: the last digits of a float, also in a text that splits into another number of pieces.
+    x, y = 1.0, 1.0000000000000002
+    assert noise_only(x, 0.9999999999999999, (x, y)) and not noise_only(x, 0.4563, (x, y)) and not noise_only(x, y, (x, x))
+    assert noise_only(f"mean={x} n=1", f"mean={y} n=1", (f"mean={y} n=1", f"mean={x} n=1")) and noise_only("mean=1.0", "mean=0.9999999999999999", ("mean=1.0", "mean=1.0000000000000002"))
+    assert not noise_only(f"mean={x} n=1", "mean=0.4563 n=1", (f"mean={y} n=1", f"mean={x} n=1")) and not noise_only(f"{x}", "none at all", (f"{y}", f"{x}"))
+    # A truth value too must have been seen. An item with the same place in every run keeps it; in a text the items are its pieces.
+    assert not noise_only((True, a), (False, n), ((True, c), (True, d)))
+    runs = ((["total", "x", "y"], ["total", "y", "x"]), (["total", "y", "x"], ["total", "x", "y"]))
+    assert noise_only(["total", "x", "y"], ["total", "y", "x"], *runs) and not noise_only(["total", "x", "y"], ["x", "y", "total"], *runs)
+    assert noise_only("all: x,y; n: 1", "all: y,x; n: 1", ("all: x,y; n: 1", "all: y,x; n: 1"))
+    assert not noise_only("all: x,y; n: 1", "n: 1; all: x,y", ("all: x,y; n: 1", "all: y,x; n: 1"))
+    assert not noise_only("ab,cd,12", "ba,cd,12", ("ab,cd,12", "cd,ab,12")) and not noise_only("ab,cd,12", "ab,cd,21", ("ab,cd,12", "cd,ab,12"))
+    # A number that both processes gave is no address, however near a heap it lies.
+    for p, q in ((1250000, 990000), (20261230, 20261130), ("20261230", "20261130"), (300000000, 300000500)):
+        near, more = [0x9F5A40, low, high], (lambda v: type(v)(int(v) + 1))
+        runs = ([("x", p), ("y", q)], [("y", q), ("x", p)])
+        assert not noise_only(runs[0], [("x", more(p)), ("y", more(q))], runs, heap=near) and noise_only(*runs, runs, heap=near)
+        assert not noise_only([p, q], [more(p), more(q)], ([p, q], [q, p]), heap=near) and not noise_only(p, more(p), (p, q), (q, p), heap=near)
+    old = [diff._comparable({"outcome": "return", "value": lg_codec.canon(v)}) for v in (a, c, d)]
+    assert not diff.is_address_noise(old[0], {"k": "raise", "type": "ValueError", "message": "no"}, [tuple(old[1:])], heap)
+
+
+SET_SRC = '''
+class Node:
+    def __init__(self, name, rank):
+        self.name = name
+        self.rank = rank
+
+
+def total(qty: int):
+    kept = [qty]
+    nodes = {Node(f"n{k}", 0.0013 * (k % 7 + 1)) for k in range(60)}
+    out = 0.0
+    for i in nodes:
+        out += i.rank
+    return out
+
+
+def report(qty: int):
+    kept = [qty]
+    nodes = {Node(f"n{k}", 0.1 * (k + 1)) for k in range(10)}
+    out = 0.0
+    for i in nodes:
+        out += i.rank
+    return f"mean={out / len(nodes)} qty={kept[0]}"
+
+
+def label(qty: int):
+    kept = [qty]
+    nodes = {Node(f"n{k}", 1) for k in range(6)}
+    return max(nodes, key=lambda i: i.rank).name
+
+
+def pick(qty: int):
+    kept = [qty]
+    nodes = {Node(f"n{k}", 1) for k in range(8)}
+    return max(nodes, key=lambda i: i.rank).name
+
+
+def first(qty: int):
+    kept = [qty]
+    nodes = {Node(f"n{k}", k) for k in range(6)}
+    return next(iter(nodes)).rank
+
+
+def two(qty: int):
+    kept = [qty]
+    # Two objects of one kind: a list and a set come from separate pools, whose order can be the same in both extra runs.
+    nodes, one, other = {Node(f"n{k}", k) for k in range(4)}, Node("a", 1), Node("b", 1)
+    return next(iter(nodes)).name, hash(nodes.pop()) // 16 % 2, id(one) < id(other)
+'''
+SET_EDITS = (SET_SRC.replace("+= i.rank", "+= i.rank * 1.5").replace("i.rank).name", "i.rank).name and 'unknown'", 1)
+             .replace("i.rank).name\n", "i.rank).name.upper()\n")
+             .replace("(nodes)).rank", "(nodes)).rank + 1000000").replace("(nodes)).name", "(nodes)).name.upper()"))
+BOTH_WAYS = pytest.mark.parametrize("is_warm", [False, pytest.param(True, marks=pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork()"))])
+
+
+def _found_before(monkeypatch) -> dict:
+    """{name: number of inputs} that differed before the extra runs. The first two old runs may already disagree on some."""
+    real, found = diff.drop_address_differences, {}
+
+    def spy(cfg, py, base, paths, specs, runnable, results, *rest):
+        found.update({k: len(r.differences) + len(r.intended) for k, r in results.items() if r.differences or r.intended})
+        return real(cfg, py, base, paths, specs, runnable, results, *rest)
+    monkeypatch.setattr(diff, "drop_address_differences", spy)
+    return found
+
+
+@BOTH_WAYS
+def test_edit_of_a_value_that_follows_the_order_of_a_set(tmp_path, make_cfg, monkeypatch, is_warm):
+    got = _run_ways(tmp_path, make_cfg, SET_SRC, SET_SRC.replace("kept = [qty]\n", "kept = [qty, object(), object()]\n"), is_warm)
+    assert len(got) == 6 and not {k: r.differences[:1] for k, r in got.items() if r.status == diff.DIFFERENT}
+    before = _found_before(monkeypatch)
+    got = _run_ways(tmp_path / "2", make_cfg, SET_SRC, SET_EDITS, is_warm)
+    assert before and before == {k: len(r.differences) for k, r in got.items() if r.status == diff.DIFFERENT}
+
+
+@pytest.mark.parametrize("inside", [True, False])
+def test_edit_of_an_unstable_value_under_a_declared_scope(tmp_path, make_cfg, monkeypatch, inside):
+    before = _found_before(monkeypatch)
+    got = _run_ways(tmp_path, make_cfg, SET_SRC, SET_EDITS, scope="qty != 987654" if inside else "qty == 987654")
+    assert before and all(got[name].status == diff.DIFFERENT and got[name].scope_only == inside for name in before)
+    assert before == {k: len(r.intended if inside else r.differences) for k, r in got.items() if r.status == diff.DIFFERENT}
+
+
+# Beside or behind a value that follows the order of a set: what does not depend on it, at this input or at this place.
+BESIDE_SRC = '''
+class Item:
+    def __init__(self, name, price):
+        self.name = name
+        self.price = price
+
+
+def within(qty: int):
+    kept = [qty]
+    out = 0.0
+    for i in {Item(f"i{k}", 0.1 * (k + 1)) for k in range(10)}:
+        out += i.price * qty
+    return out <= 16.5
+
+
+def threshold(qty: int):
+    """
+    >>> threshold(3)
+    >>> threshold(4)
+    >>> threshold(5)
+    """
+    kept = [qty]
+    out = 0.0
+    for i in {Item(f"i{k}", 0.1 * (k + 1)) for k in range(10)}:
+        out += i.price * qty
+    limit = 16.5
+    return out <= limit
+
+
+def ordered(qty: int):
+    """
+    >>> ordered(3)
+    >>> ordered(4)
+    >>> ordered(5)
+    """
+    kept = [qty]
+    names = {Item(c, 1) for c in "abc"}
+    if qty == 3:
+        return [i.name for i in names]
+    down = qty == 4
+    return [i.name for i in sorted(names, key=lambda i: i.name, reverse=down)]
+
+
+def flagged(qty: int):
+    kept = [qty]
+    names = {Item(c, 1) for c in "abc"}
+    return [i.name for i in (sorted(names, key=lambda i: i.name) if qty > 2 else names)]
+
+
+def header(qty: int):
+    kept = [qty]
+    names = [i.name for i in {Item(c, 1) for c in "ab"}]
+    return ["total", *names]
+
+
+def line(qty: int):
+    kept = [qty]
+    names = ",".join(i.name for i in {Item(c, 1) for c in "abc"})
+    return f"items: {names}; qty: {qty}"
+
+
+def prices(qty: int):
+    kept = [qty]
+    return [(i.name, i.price) for i in {Item("a", 300000000), Item("b", 300000500)}]
+
+
+def cents(qty: int):
+    kept = [qty]
+    return [(i.name, i.price) for i in {Item("a", 1250000), Item("b", 990000)}]
+
+
+def dates(qty: int):
+    kept = [qty]
+    return [(i.name, i.price) for i in {Item("a", "20261230"), Item("b", "20261130")}]
+
+
+def codes(qty: int):
+    kept = [qty]
+    return [i.price for i in {Item("a", 20261230), Item("b", 20261130), Item("c", 20261101)}]
+'''
+BESIDE_EDITS = (BESIDE_SRC.replace("return out <= 16.5", "return out > 16.5").replace("limit = 16.5", "limit = 22.5").replace("down = qty == 4", "down = qty == 5")
+                .replace("i.name) if qty > 2", "i.name, reverse=True) if qty > 2").replace('["total", *names]', '[*names, "total"]')
+                .replace('"items: {names}; qty: {qty}"', '"qty: {qty}; items: {names}"')
+                .replace("(i.name, i.price)", "(i.name, type(i.price)(int(i.price) + 1))").replace("[i.price for", "[i.price + 1 for"))
+
+
+@BOTH_WAYS
+def test_edit_beside_a_value_that_follows_the_order_of_a_set(tmp_path, make_cfg, monkeypatch, is_warm):
+    real = diff._run_worker
+
+    def low_heap(*args, **kwargs):  # as an interpreter linked at a fixed address has one on some systems
+        out = real(*args, **kwargs)
+        for one in out.values():
+            if isinstance(one, dict) and "env" in one:
+                one["env"]["heap"] = [*one["env"].get("heap", []), 0x9F5A40, 0x105000000]
+        return out
+    monkeypatch.setattr(diff, "_run_worker", low_heap)
+    got = _run_ways(tmp_path, make_cfg, BESIDE_SRC, BESIDE_SRC.replace("kept = [qty]\n", "kept = [qty, object(), object()]\n"), is_warm)
+    assert len(got) == 10 and not {k: r.differences[:1] for k, r in got.items() if r.status == diff.DIFFERENT}
+    drop, before = diff.drop_address_differences, set()
+
+    def spy(cfg, py, base, paths, specs, runnable, results, *rest):
+        before.update(d["call"] for r in results.values() for d in r.differences)
+        return drop(cfg, py, base, paths, specs, runnable, results, *rest)
+    monkeypatch.setattr(diff, "drop_address_differences", spy)
+    got = _run_ways(tmp_path / "2", make_cfg, BESIDE_SRC, BESIDE_EDITS, is_warm)
+    assert {got[k].status for k in ("within", "threshold", "ordered", "flagged")} == {diff.DIFFERENT}
+    # Where the old code gives either value, or any order, by itself, the edit makes no difference to tell.
+    lost = before - {d["call"] for r in got.values() for d in r.differences}
+    assert before and all(re.fullmatch(r"(within|threshold|ordered)\(qty=3\)|flagged\(qty=(-\d+|[012])\)", c) for c in lost), lost
+
+
+SLOW = """
+def slow(x: int):
+    total = 0
+    for i in range(300_000):
+        total += i & 3
+    return total + x
+"""
+
+
+def test_extra_runs_of_a_slow_function_stay_short(tmp_path, make_cfg, monkeypatch):
+    real, asked = diff._run_worker, []
+
+    def spy(*args, **kwargs):
+        if kwargs.get("malloc"):
+            asked.append(args[4][0])
+        return real(*args, **kwargs)
+    monkeypatch.setattr(diff, "_run_worker", spy)
+    monkeypatch.setattr(diff, "ADDRESS_ROUNDS", ((8, 0.05), (64, 0.2)))
+    r = _run_ways(tmp_path, make_cfg, SLOW, SLOW.replace("total + x\n", "total + x + 1\n"))["slow"]
+    assert r.status == diff.DIFFERENT and len(r.differences) == r.inputs_compared
+    # One round, since the runs agree; each input at most once, and not all of them.
+    assert len(asked) == 1 and len(set(asked[0]["indexes"])) == len(asked[0]["indexes"]) < r.inputs_compared
+    asked.clear()
+    monkeypatch.setattr(diff, "ADDRESS_RESERVE_S", 1000.0)  # too little of the check's limit is left: live replay needs it
+    assert _run_ways(tmp_path / "2", make_cfg, SLOW, SLOW.replace("total + x\n", "total + x + 1\n"))["slow"].status == diff.DIFFERENT
+    assert not asked
+
+
+@pytest.mark.parametrize("edit, status", [("total + x + (x == 3)", diff.DIFFERENT), ("total + x + 0", diff.DONE)])
+def test_a_few_differing_inputs_of_a_slow_function_get_few_more_runs(tmp_path, make_cfg, monkeypatch, edit, status):
+    real, asked = diff._run_worker, []
+
+    def spy(*args, **kwargs):
+        if kwargs.get("malloc"):
+            asked.append(args[4][0])
+        return real(*args, **kwargs)
+    monkeypatch.setattr(diff, "_run_worker", spy)
+    monkeypatch.setattr(diff, "ADDRESS_ROUNDS", ((8, 0.05), (64, 0.2)))
+    src = SLOW + "\n\ndef caller():\n    return slow(3)\n"
+    r = _run_ways(tmp_path, make_cfg, src, src.replace("total + x\n", edit + "\n"))["slow"]
+    assert r.status == status and len(asked) == (status == diff.DIFFERENT)
+    if asked:
+        assert 0 < len(r.differences) <= diff.ADDRESS_FEW and len(asked[0]["indexes"]) < diff.ADDRESS_MORE
+
+
+LIVE_SRC = '''
+import os
+import subprocess
+import sys
+
+
+class Item:
+    def __init__(self, name):
+        self.name = name
+        self.lock = __import__("threading").Lock()  # cannot be sent to a worker: only the tests' own calls run these
+
+
+def key(item):
+    n = item.name
+    return id(object()), n
+
+
+def parts(item):
+    n = item.name
+    return id(item), hash(item) % 2, id(object()) < id(item), [(o.name, id(o)) for o in {Item(c) for c in "ab"}], n
+
+
+def order(item):
+    n = item.name
+    return [o.name for o in {Item(c) for c in "abcdefghijkl"}], n
+
+
+def environment(item):
+    n = item.name
+    child = subprocess.run([sys.executable, "-c", "import os; print(os.environ.get('PYTHONMALLOC'))"], capture_output=True, text=True)
+    return os.environ.get("PYTHONMALLOC"), child.stdout, n
+'''
+
+
+def _run_live(tmp_path, make_cfg, new, **raw):
+    files = {"pkg/__init__.py": "", "tests/test_items.py": """
+        from pkg.m import Item, environment, key, order, parts
+
+        def test_items():
+            for name in "abc":
+                key(Item(name)), parts(Item(name)), order(Item(name)), environment(Item(name))
+    """}
+    root = write_tree(tmp_path / "proj", {**files, "pkg/m.py": new})
+    base = write_tree(tmp_path / "base", {**files, "pkg/m.py": LIVE_SRC})
+    cfg = make_cfg(root, behavioral_diff={"mutants": 0, "live": {"enabled": True, "vary": False}}, **raw)
+    targets = diff.changed_targets("pkg/m.py", (base / "pkg/m.py").read_text(), (root / "pkg/m.py").read_text())
+    return {r.qualname: r for r in diff.run(cfg, str(base), str(root), targets, harvest={})}
+
+
+def test_live_calls_tell_addresses_from_edits(tmp_path, make_cfg, monkeypatch):
+    monkeypatch.delenv("PYTHONMALLOC", raising=False)
+    got = _run_live(tmp_path, make_cfg, LIVE_SRC.replace("n = item.name\n", "k = [item.name, object()]\n    n = k[0]\n"))
+    assert {k: r.status for k, r in got.items()} == {"key": diff.UNTESTED, "parts": diff.UNTESTED, "order": diff.UNTESTED, "environment": diff.DONE}, {
+        k: (r.reason, r.live_note, r.differences[:1]) for k, r in got.items()}
+    assert got["key"].reason.startswith("non-deterministic") and got["key"].live_noisy == 3
+    # Each call is seen once per run, too little to say what else in a result an address decides: such calls stay out.
+    got = _run_live(tmp_path / "2", make_cfg, LIVE_SRC.replace("n = item.name\n", "n = item.name + '!'\n"))
+    assert got["environment"].status == diff.DIFFERENT and got["key"].status == diff.UNTESTED
+
+
+def test_a_test_that_replaces_random_still_runs_in_live_replay(tmp_path, make_cfg):
+    src = """
+class Item:
+    def __init__(self, name):
+        self.name, self.lock = name, __import__("threading").Lock()
+
+
+def plain(item):
+    n = item.name
+    return n * 2
+"""
+    files = {"pkg/__init__.py": "", "tests/test_items.py": """
+        import random
+
+        from pkg.m import Item, plain
+
+        def test_replaced(monkeypatch):
+            class Fake:
+                def random(self):
+                    return 0.5
+            monkeypatch.setattr(random, "Random", Fake)
+            for name in "ab":
+                assert plain(Item(name)).startswith(name)
+    """}
+    new = src.replace("item.name\n", "item.name + '!'\n")
+    root = write_tree(tmp_path / "proj", {**files, "pkg/m.py": new})
+    base = write_tree(tmp_path / "base", {**files, "pkg/m.py": src})
+    cfg = make_cfg(root, behavioral_diff={"mutants": 0, "live": {"enabled": True, "vary": False}})
+    r = {r.qualname: r for r in diff.run(cfg, str(base), str(root), diff.changed_targets("pkg/m.py", src, new), harvest={})}["plain"]
+    assert r.live_calls == 2 and r.status == diff.DIFFERENT, (r.live_calls, r.reason, r.live_note)
+
+
+def test_live_calls_without_the_other_allocator(tmp_path, make_cfg):
+    py = tmp_path / "python"
+    py.write_text(f'#!/bin/sh\nif [ -n "$PYTHONMALLOC" ]; then echo "Fatal Python error: unsupported allocator" >&2; exit 1; fi\nexec "{sys.executable}" "$@"\n')
+    py.chmod(0o755)
+    got = _run_live(tmp_path, make_cfg, LIVE_SRC.replace("n = item.name\n", "n = str(item.name)\n"), python=str(py))
+    assert got["environment"].status == diff.DONE, (got["environment"].reason, got["environment"].live_note)

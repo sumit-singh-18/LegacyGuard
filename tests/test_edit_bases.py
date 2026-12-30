@@ -60,7 +60,8 @@ def test_helper_reached_only_through_its_caller_is_detected_by_edit_input_on_a_c
     monkeypatch.setattr(diff, "_callee_edit", lambda *a: None)
     seen = []
     real = diff._run_worker
-    monkeypatch.setattr(diff, "_run_worker", lambda *a, **k: seen.append(a[4]) or real(*a, **k))
+    # Runs with `malloc` come after the comparison, to tell addresses from edits (drop_address_differences).
+    monkeypatch.setattr(diff, "_run_worker", lambda *a, **k: ("malloc" not in k and seen.append(a[4])) or real(*a, **k))
     results = {r.qualname: r for r in diff.run(cfg, str(base), str(root), changed + deps, harvest={})}
     main = [fs for fs in seen if not any(f.get("capture") for f in fs)]
     lists = [json.dumps(next(f for f in fs if f["qualname"] == "_match_one")["inputs"], sort_keys=True) for fs in main]
