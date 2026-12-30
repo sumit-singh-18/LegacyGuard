@@ -486,7 +486,7 @@ until the reviewer passes it. Newest entries at the bottom.
   differently when recorded (411 before), all 3 also before. CI now compiles with the real `typescript` and `ts-jest`.
 - **Found by it, fixed the same day (`runner/js_reach.py`):** a wrong pass in the ordinary Node check when the changed line never ran (every input throws before it, or
   the line is in a part that was skipped); live replay skipped for a file whose function holds an empty nested function. Three review rounds. On 62 used commits no
-  status changed. **Still open:** the same lines in live replay.
+  status changed. The same lines in live replay: fixed 2026-12-30.
 - **Alarms from private state:** one rule in place of a list of forms (`runner/js_shape.py`). On the used projects: htmlparser2 harmless alarms 25 -> 0
   functions, finds 31 -> 18 of 58; express-validator finds 33 -> 30 of 57. The lost finds are reported as not checked, with the fields named. Two review rounds.
 - **Found by the reviews, open on main (TypeScript, wrong passes):** `1` changed to `true`; a `Map` against an object; an error's own fields; items past the
@@ -504,3 +504,10 @@ until the reviewer passes it. Newest entries at the bottom.
 - **Inputs that never ran, or on which only one version ends (TypeScript):** no longer hidden in a pass. New code that alone loops for ever is a slowdown, confirmed by a run
   of its own. Two review rounds: the first found a lost find, two wrong passes and a false alarm in the fix. On 62 used commits none of 350 results changed. Cost: about 6 s
   where a hang is confirmed. Open: a function whose inputs hang in both versions is often "not checked".
+- **Lines that really ran, in live replay too (TypeScript):** the reports stand where the ordinary check puts them. V8 quotes source text in its errors, so a project that
+  reads such a text took another way; the recorder gives the engine's own text back, and where that cannot be done the line never counts. Four review rounds and one more
+  for the last correction. On 62 used commits none of 350 results changed.
+- **Differences that only follow memory addresses (Python):** the old code runs again with other addresses before a function is reported. Three review rounds. One of our
+  own tests failed in 3 of 800 runs under load; more repeats for functions with few differing inputs ended that (0 of 3,200). Cost: 1 to 3 s on a check with a difference, 6 s at most.
+- **A local of the same name taken for a changed constant (TypeScript, classes compiled to ES5):** a wrong pass, found in a review. 16,390 reads in 1,200 library files agree
+  with the TypeScript compiler; the review found forms such files do not show (default values beside a `var` of that name), fixed.

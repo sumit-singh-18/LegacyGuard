@@ -237,7 +237,13 @@ Plan in docs/ROADMAP.md section 3d. Success metric: the unchecked share on both 
   clocks by the requested timeout, so deadline loops end. Not covered: `Lock`/`Semaphore.acquire(timeout)`,
   selectors, socket timeouts (a timed-out call after 200+ frozen readings is reported as a deadline loop on a
   frozen clock). An edit that only adds or removes a clock read stays a difference with a `clock_note` hedge.
-  `id()` values and the order of id-hashed sets are classified but not normalised.
+  `id()` values and the order of id-hashed sets: see "Memory addresses" below.
+- **Memory addresses (2026-12-30, `diff.drop_address_differences`, `is_address_noise`, `lg_worker.scatter_memory`):** OLD-A and OLD-B can agree on `id()`, `hash()` of an
+  object or the order of a set while NEW has others: a false "different". Before a function is reported, the old code runs on its inputs in two more processes, one with
+  another allocator (PYTHONMALLOC=malloc). Only at a place where those two disagree, and only by a value the old code gives there on that same input (or an address like
+  it, a float's last digits, the same items in another order), is a difference excused. At most two rounds, 6 s together, ended early to leave 3 s for live replay; past
+  the time the difference stands. In live replay OLD-B runs with that allocator. Up to 4 differing inputs get up to 32 repeats a round: few repeats of a value that comes
+  out either way agree by chance. Still alarms: an address glued to letters, `id() % 97`. Check a change with 1,000 repeats of its tests, on the cluster.
 - **6.8e** unreached changed statements are diagnosed and fed back into inputs (`runner/feedback.py`, guard side).
   `diagnose` walks the function's ast from each unreached statement up to its def: if/elif/else, while, for (iterable
   not empty), except, try-else, match case, nested defs, and the early exits before it (`if c: return`, `assert`); a

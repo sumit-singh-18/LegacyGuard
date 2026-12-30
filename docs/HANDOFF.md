@@ -16,7 +16,7 @@ TypeScript projects are spent; the next clean number needs a new one. Scripts an
 
 **Next, in this order (Claude's recommendation):**
 0. **Done 2026-12-29:** the ES5 fault (recording code no longer goes through the project's compiler) and `scope` for `declare_change` (Python).
-1. **Changed lines that never ran counted as run:** fixed 2026-12-29 for the ordinary Node check (`runner/js_reach.py`). Open: the same in live replay
+1. **Changed lines that never ran counted as run:** fixed 2026-12-29 for the ordinary Node check (`runner/js_reach.py`), 2026-12-30 in live replay
    (`js_live.instrument`). The published TypeScript numbers were measured before it.
    Also fixed (2026-12-30): values a caller can tell apart compared as equal; inputs that never ran, or on which only the
    new code loops for ever, stop a pass or make a slowdown (`node_diff.confirm_hangs`).
