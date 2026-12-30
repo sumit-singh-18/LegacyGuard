@@ -4,9 +4,12 @@ In order: literal calls of the function found in the repository (test files firs
 numbers, strings, booleans, null, undefined, arrays and objects of literals), then a grid from type annotations and
 defaults, with numbers around the constants of the changed lines. A method's receiver is `new Class(...)` with the
 arguments of a literal `new Class(...)` in the repository, else a grid for the constructor's parameters, else none.
+After all of these, marked {"entry": True} because runner.node_diff runs them apart: inputs naming the entries the edit
+changed in tables the function reads (entry_inputs).
 Items are runner.mjs items: {"id", "args", "construct"?, "source"}."""
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -495,7 +498,7 @@ def callers(work_root: str, base_root: str, rel: str, edited: list, limit: int =
                                       source=old.node_text, source_start=old.line_start, new_source=sym.node_text,
                                       new_source_start=sym.line_start, via=via, via_file=origin.file,
                                       callees=[origin.qualname], callee_file=origin.file,
-                                      callee_old_gate=origin.old_gate, callee_new_gate=origin.new_gate))
+                                      callee_old_gate=origin.old_gate, callee_new_gate=origin.new_gate, tables=origin.tables))
                     taken.add((f, q))
                     found.append((f, q, origin, via))
                     if len(out) >= limit:
@@ -547,10 +550,21 @@ def constant_readers(work_root: str, base_root: str, rel: str, before: str, afte
                               new_gate=gates[1], source=b.node_text, source_start=b.line_start, new_source=a.node_text,
                               new_source_start=a.line_start, via="reads the constant " + ", ".join(sorted(read)), via_file=rel,
                               callees=sorted(read), callee_file=f, callee_old_gate=gates[0], callee_new_gate=gates[1],
-                              edit_text=texts))
+                              edit_text=texts, tables=_imported_entries(before, after, dialect, (old, b), (new, a), d, local, read, stars)))
             if len(out) >= limit:
                 return out
     return out
+
+
+def _imported_entries(before: str, after: str, dialect: str, old: tuple, new: tuple, d: str, local: dict, read: set, stars: set) -> list[dict]:
+    """The entries the edit changed in imported tables (lang.ts_tables) for a function given as (file text, symbol) twice."""
+    try:
+        from lang import ts_tables
+        readers = tuple((ts_tables.Scope(text, d), sym) for text, sym in (old, new))
+        return ts_tables.of_constants(ts_tables.Scope(before, dialect), ts_tables.Scope(after, dialect),
+                                      {c: {loc for loc, orig in local.items() if orig == c} for c in read}, readers, stars)
+    except Exception:  # noqa: BLE001 - fail open: the function is checked without them
+        return []
 
 
 def removed_note(root: str, rel: str, before: str | None, after: str | None) -> str | None:
@@ -891,6 +905,205 @@ def edit_values(name: str, lines: list[str]) -> list:
     return [json.loads(x) for x in dict.fromkeys(json.dumps(v) for v in out)]
 
 
+MAX_ENTRIES = 24      # (guess) changed table entries inputs are built for, spread over all of them
+MAX_ENTRY_ROWS = 80   # (guess) inputs built for them, besides all others
+_ENTRY_BASES = (1, 0, 4)  # which value of its pool every other argument has, one row each
+
+
+def _hold(ann: str | None, default: str | None, v, consts: list, depth: int = 0) -> list:
+    """Values of a parameter's type that hold `v`: itself, in a list, Set, Map or object, as an argument of a class."""
+    a = re.sub(r"^readonly\s+", "", (ann or "").strip())
+    kind = "boolean" if isinstance(v, bool) else "number" if isinstance(v, (int, float)) else "string" if isinstance(v, str) else ""
+    if depth > 4:
+        return []
+
+    def inside(x):
+        return _hold(x, None, v, consts, depth + 1)
+
+    def some(x):
+        return (_pool(x, None, consts, depth + 1) or [NONE])[0]
+    if not a:
+        like = "" if default is None else "string" if default[:1] in "\"'`" else "number" if re.match(r"-?[\d.]", default) else \
+            "boolean" if default in ("true", "false") else "string[]" if default.startswith("[") else "unknown"
+        return inside(like) if like else [v]
+    union = _split(a, "|")
+    if any(_is_function(part) for part in union):
+        return []
+    if len(union) > 1:
+        return [x for part in union for x in inside(part)]
+    if a.startswith("(") and a.endswith(")"):
+        return inside(a[1:-1])
+    generic = re.fullmatch(r"(Map|ReadonlyMap|Record|Set|ReadonlySet|Array|ReadonlyArray|Readonly|Partial|Required)<(.*)>", a, re.S)
+    if a.endswith("[]") or generic and generic.group(1).endswith("Array"):
+        return [[x] for x in inside(a[:-2] if a.endswith("[]") else generic.group(2))]
+    if generic:
+        name, inner = generic.group(1), _split(generic.group(2), ",")
+        if name.endswith("Set"):
+            return [{"t": "js_set", "v": [x]} for x in inside(inner[0])]
+        if len(inner) != 2:
+            return inside(generic.group(2))
+        pairs = [(k, some(inner[1])) for k in inside(inner[0])] + [(some(inner[0]), x) for x in inside(inner[1])]
+        if name == "Record":
+            return [{k or "a": x} for k, x in pairs if isinstance(k, str) and k not in ("t", "v", "__proto__")]
+        return [{"t": "js_map", "v": [[k, x]]} for k, x in pairs]
+    if a in CLASSES and depth < 2:
+        file, params = CLASSES[a]
+        return [{"t": "new", "cls": a, "from": file, "args": row} for row in _rows_holding(params, [v], consts, depth + 1)]
+    if isinstance(TYPES.get(a), str):
+        return inside(TYPES[a])
+    fields = _fields(a) if a in TYPES else None
+    if a.startswith("{"):
+        fields = object_types(f"type X = {a}").get("X")
+    if fields:
+        base = _pool(a, None, consts, depth) if a in TYPES else [{f: some(x) for f, x, opt in fields if not opt}]
+        return [{**b, f: x} for b in base for f, ty, _ in fields if f not in ("t", "v", "...") for x in inside(ty)[:2]]
+    if a in ("unknown", "any") or (re.fullmatch(r"[A-Z]|T[A-Z]\w*", a) and a not in TYPES):
+        return [v]
+    if re.fullmatch(r"keyof\s+typeof\s+[\w$.]+", a):
+        return [v] if kind == "string" else []
+    if re.fullmatch(r"""(["'`]).*\1""", a):
+        return [v] if a[1:-1] == v else []
+    if kind == "number" and a == "string":
+        return [str(v)]
+    if kind == "string" and a == "number" and re.fullmatch(r"-?\d+(\.\d+)?", v):
+        return [float(v) if "." in v else int(v)]
+    return [v] if kind and a == kind or v is None and a == "null" or kind == "number" and a == repr(v) else []
+
+
+def _together(a, b) -> list:
+    """Two values for one parameter, each holding a part of the entry, as one that holds both."""
+    if isinstance(a, list) and isinstance(b, list):
+        return [a + b, b + a]
+    if isinstance(a, dict) and isinstance(b, dict):
+        if a.get("t") == b.get("t") and a.get("t") in ("js_set", "js_map"):
+            return [{**a, "v": a["v"] + b["v"]}]
+        if "t" not in a and "t" not in b:
+            return [{**a, k: v} for k, v in b.items() if a.get(k) != v] if a.keys() == b.keys() else [{**a, **b}]
+    return []
+
+
+def _rows_holding(params: list[dict], parts: list, consts: list, depth: int = 0, given: list | None = None, own: int = 0) -> list[list]:
+    """Argument lists that hold every one of `parts` (a table entry's key, or key and member), the other arguments filled
+    from their types; as many parts as fit when not all do. `given`: arguments known to work, used where nothing is put.
+    The parameters from `own` on are tried first."""
+    params = params[:next((i for i, p in enumerate(params) if p["name"].startswith(("{", "[")) and not p.get("annotation")), len(params))]
+    rest = params[-1]["name"].startswith("...") if params else False
+    pools, holds = [], []
+    for i, p in enumerate(params):
+        if p["name"].startswith("..."):
+            pools.append([[]])
+        elif given is not None and i < len(given):
+            pools.append([given[i]])
+        else:
+            pools.append(_pool(p.get("annotation"), p.get("default"), consts, depth) or ([NONE] if p.get("optional") else []))
+        holds.append([_hold(p.get("annotation"), p.get("default"), v, consts, depth)[:8] for v in parts])
+    order = [*range(own, len(params)), *range(min(own, len(params)))]
+    puts: list = []
+    if len(parts) > 1:
+        for i in order:
+            for j in order:
+                for a in holds[i][0]:
+                    for b in holds[j][1]:
+                        puts += [{i: a, j: b}] if i != j else [{i: x} for x in _together(a, b)]
+    puts = puts or [{i: a} for part in range(len(parts)) for i in order for a in holds[i][part]]
+    puts = [put for put in puts if all(pool or i in put for i, pool in enumerate(pools))]
+    rows = [[put[i] if i in put else pool[at % len(pool)] for i, pool in enumerate(pools)] for at in _ENTRY_BASES for put in puts]
+    return [[*row[:-1], *row[-1]] for row in rows] if rest else rows
+
+
+def _spread(items: list, n: int) -> list:
+    """At most n of them, from the first to the last."""
+    return items if len(items) <= n else [items[i * len(items) // n] for i in range(n)]
+
+
+def entry_inputs(t, consts: list, ctor_params: list[dict], receivers: list) -> list[tuple]:
+    """[(receiver, arguments)] that name the table entries the edit changed (t.tables), taken in turns: the key and the
+    member inside its value together where two places take them (a method's receiver counts), a text of the tests with an
+    unchanged entry replaced by the changed one, then old and new values (these first for an entry the code names itself)."""
+    queues = []
+    n = len(ctor_params) if t.kind == "method" and receivers != [None] else 0
+    givens = [[*g, *[NONE] * (n - len(g))][:n] for g in receivers[:2]] if n else [None]
+
+    def holding(parts, given=givens[0]):
+        return _rows_holding([*ctor_params, *t.params] if n else t.params, parts, consts, given=given, own=n) if parts else []
+    for e in _spread(t.tables, MAX_ENTRIES):
+        path = [k for k in e["need"] or e["path"] if k is not None][:2]
+        rows = [row for turn in itertools.zip_longest(*(holding(path, g) for g in givens)) for row in turn if row is not None]
+        nums = [x + d for x in e["values"] if isinstance(x, (int, float)) and not isinstance(x, bool) for d in (0, 1, -1)]
+        ends = [r for v in [*[x for x in e["values"] if isinstance(x, str)], *nums] for r in holding([v])[:2]]
+        near = "|".join(re.escape(w) for w in e["near"] if w)
+        words = re.compile(rf"(?<![\w$-])(?:{near})(?![\w$-])")
+        texts = [words.sub(lambda _: str(path[0]), s) for s in TEST_STRINGS if s not in e["near"] and words.search(s)] if path and near else []
+        swapped = [r for s in texts[:2] for r in holding([s])[:1]]
+        queues.append([*rows[:1], *swapped, *rows[1:], *ends] if e["need"] else [*ends, *swapped, *rows])
+    out, seen = [], set()
+    for turn in range(max(map(len, queues), default=0)):
+        for rows in queues:
+            if turn < len(rows) and len(out) < MAX_ENTRY_ROWS:
+                row = rows[turn]
+                pair = (row[:n], row[n:]) if n else (receivers[len(out) % len(receivers)], row)
+                key = json.dumps(pair, sort_keys=True)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(pair)
+    return out
+
+
+def _named(c, out: dict, state: bool = False) -> dict:
+    """{value: how often it stands} in a recorded input (runner canon form). The names of an instance's own fields are not
+    values; the keys of a plain object or Map are."""
+    if isinstance(c, dict):
+        t, v = c.get("t"), c.get("v")
+        if t in ("v", "bool", "float"):
+            word = v if isinstance(v, str) else json.dumps(v)
+            out[word] = out.get(word, 0) + 1
+        elif t in ("list", "set"):
+            for x in v:
+                _named(x, out)
+        elif t in ("dict", "map"):
+            for k, x in v:
+                if not state:
+                    _named(k, out)
+                _named(x, out)
+        elif t == "obj":
+            _named(c.get("state"), out, True)
+    return out
+
+
+def unused_entries(t, outcomes: dict, old_lines: list[int], new_lines: list[int], first: int = 0) -> str:
+    """Why a pass would say nothing about the table entries the edit changed, or "". An entry was used when one compared
+    input holds its key (and the member inside the key's value) somewhere in its arguments or receiver, and ran a line
+    the function is judged by; an entry with nothing to name has its part in every call, and a pass means those lines ran.
+    `first`: the position of the first input built for the entries. That is all it shows: not that the value got as far as
+    the table, nor that every changed entry was used."""
+    from lang.ts_tables import word
+    from runner.node_diff import comparable, silent, unread
+    if any(not e["need"] for e in t.tables):
+        return ""
+    by_key: dict = {}  # {the first value to name: all values to name, per entry}
+    for e in t.tables:
+        need = [word(k) for k in e["need"]]
+        by_key.setdefault(need[0], []).append(need)
+    for a, b, new in zip(outcomes.get("old_a", []), outcomes.get("old_b", []), outcomes.get("new", [])):
+        if not all(o.get("k") in ("return", "raise") for o in (a, b, new)) or comparable(a) != comparable(b) or unread(a, new) or silent(a, new):
+            continue
+        if not (set(a.get("lines", [])) & set(old_lines) or set(new.get("lines", [])) & set(new_lines)):
+            continue
+        given = a.get("args_canon") or {}
+        both = {k.get("v"): x for k, x in given["v"]} if given.get("t") == "dict" else {"args": given}
+        have = _named(both.get("self"), _named(both.get("args"), {}))
+        if any(all(have.get(k, 0) >= need.count(k) for k in need) for key in have for need in by_key.get(key, ())):
+            return ""
+    cut = [i for i, runs in enumerate(zip(*(outcomes.get(k, []) for k in ("old_a", "old_b", "new")))) if i >= first
+           and any(o.get("k") in ("timeout", "crash", "not_run") for o in runs)]
+    shown: dict = {}
+    for e in t.tables:
+        shown.setdefault(e["constant"], []).append(e["show"])
+    return ("the edit changed entries of " + "; ".join(
+        f"`{c}` ({', '.join(s[:3])}" + (f", +{len(s) - 3} more" if len(s) > 3 else "") + ")" for c, s in shown.items())
+        + ", and no input used one of them" + (f" ({len(cut)} inputs built for this did not run to the end)" if cut else ""))
+
+
 def constants(source_lines: list[str]) -> list:
     out = []
     for line in source_lines:
@@ -947,9 +1160,9 @@ def build(root: str, t, after_source: str | None = None) -> list[dict]:
     rows += [(a, "edit") for a in related_rows(t.params, consts)]
     rows += [(a, "grid") for a in grid(t.params, consts)]
     receivers: list = [None]
+    ctor = None
     if t.kind == "method" and not ctor_target:
         cls = t.qualname.split(".")[0]
-        ctor = None
         try:
             src = (Path(root) / t.file).read_text()
             ctor = next((s for s in T.extract(src, T.dialect_for(t.file))[0] if s.qualname == f"{cls}.constructor"), None)
@@ -968,6 +1181,17 @@ def build(root: str, t, after_source: str | None = None) -> list[dict]:
         if key in seen:
             continue
         seen.add(key)
-        item["id"] = len(items)
         items.append(item)
+    if t.tables and after_source:  # a value the edit adds to a type together with its table entry
+        for alias, ty in object_types(after_source, dialect).items():
+            both = [_split(x, "|") for x in (TYPES.get(alias), ty) if isinstance(x, str)]
+            if len(both) == 2 and all(re.fullmatch(r"""(["'`]).*\1|-?\d+""", x) for part in both for x in part):
+                TYPES[alias] = " | ".join(dict.fromkeys([*both[0], *both[1]]))
+    if t.tables:
+        have = {json.dumps([i.get("construct"), i["args"]], sort_keys=True) for i in items}
+        items += [{"args": args, "source": "edit", "entry": True, **({} if given is None else {"construct": given})}
+                  for given, args in entry_inputs(t, consts, ctor.params if ctor is not None else [], receivers)
+                  if json.dumps([given, args], sort_keys=True) not in have]
+    for i, item in enumerate(items):
+        item["id"] = i
     return items

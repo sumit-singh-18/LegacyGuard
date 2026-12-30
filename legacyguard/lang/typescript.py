@@ -421,6 +421,7 @@ def changed_targets(rel: str, before: str | None, after: str | None, dialect: st
     new_syms = {s.qualname: s for s in extract(after, dialect)[0]}
     out = []
     consts = changed_constants(before, after, dialect)
+    scopes: list = []
     for q, a in new_syms.items():
         b = old_syms.get(q)
         if b is None or not targetable(q, a.kind, new_syms) or b.kind != a.kind:
@@ -428,6 +429,7 @@ def changed_targets(rel: str, before: str | None, after: str | None, dialect: st
         o_lines, n_lines = [], []
         if b.body_hash != a.body_hash and not same_code(before, after, b, a, dialect):
             o_lines, n_lines = changed_lines(b, a, before, after, dialect)
+        own = bool(o_lines or n_lines)
         # a function that reads a changed module constant: judged on the lines that read it
         o_read, n_read = _lines_reading(before, dialect, b, consts), _lines_reading(after, dialect, a, consts)
         o_lines, n_lines = sorted({*o_lines, *o_read}), sorted({*n_lines, *n_read})
@@ -436,8 +438,22 @@ def changed_targets(rel: str, before: str | None, after: str | None, dialect: st
         out.append(Target(rel, q, a.kind, b.params, sha(a.node_text + ("|constants|" + repr(sorted(
             (k, _module_constants(after, dialect)[k][0]) for k in consts)) if o_read or n_read else "")), old_gate=[[ln, ln] for ln in o_lines],
                           new_gate=[[ln, ln] for ln in n_lines], source=b.node_text, source_start=b.line_start,
-                          new_source=a.node_text, new_source_start=a.line_start))
+                          new_source=a.node_text, new_source_start=a.line_start,
+                          tables=_table_entries(before, after, dialect, scopes, b, a, consts if o_read or n_read else (), own)))
     return sorted(out, key=lambda t: t.qualname)
+
+
+def _table_entries(before: str, after: str, dialect: str, scopes: list, b: Symbol, a: Symbol, consts, own: bool) -> list[dict]:
+    """The entries the edit changed in the tables this function reads (lang.ts_tables); none when they cannot be read.
+    scopes: filled once per file."""
+    try:
+        from lang import ts_tables
+        if not scopes:
+            scopes += [ts_tables.Scope(before, dialect), ts_tables.Scope(after, dialect)]
+        return ts_tables.of_constants(*scopes, {c: {c} for c in consts}, ((scopes[0], b), (scopes[1], a))) \
+            + (ts_tables.of_function(*scopes, b, a) if own else [])
+    except Exception:  # noqa: BLE001 - fail open: the function is checked without them
+        return []
 
 
 # ---------------------------------------------------------------- guard chains (the runner/feedback shape)

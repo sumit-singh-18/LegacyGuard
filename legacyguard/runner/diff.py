@@ -59,6 +59,7 @@ class Target:
     callees: list = field(default_factory=list)    # the edited functions' qualnames
     callee_file: str = ""                          # their file
     edit_text: tuple = ()  # (old, new) text of the changed module constants it reads; TS: also imported ones
+    tables: list = field(default_factory=list)  # TS: entries the edit changed in tables the function reads (lang.ts_tables)
     callee_old_gate: list = field(default_factory=list)
     callee_new_gate: list = field(default_factory=list)
     # Sprint 7.2a: the gate is the first body statement because only the decorators changed ("got past the decorators").

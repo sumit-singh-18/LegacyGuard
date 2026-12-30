@@ -1134,6 +1134,13 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   every `Map` was recorded empty. Eval refused: not recorded, with the reason. What `instrument` puts into the functions is still compiled, so no
   spread, for-of or `arguments` in the added arrow function: `_arguments_kind` decides how the name `arguments` moves with the body (renamed, left alone, or a
   `var`), and a wrong decision there hides changes. Check a change to it with random functions, original against recorded, not with hand-written cases only.
+- **Table entries as inputs (2026-12-30, `lang/ts_tables.py`, `ts_inputs.entry_inputs` / `unused_entries`, `node_diff._run_entries`, `tests/test_ts_tables.py`):**
+  an edit to a constant table outside the function (`X[k]`, `X.has(k)`, `X.includes(k)`, Map, Set, list, spread, `Object.entries`) gives the function `tables`: the changed
+  entries and what an input must name (`need`; empty: the entry has its part in every call, `X.size`). These inputs run after everybody else's, with their own limits, so they
+  never cost another function its find; both runs are judged together. A pass in which no input that was compared and ran a judged line named a changed entry is untested,
+  also when it came from replayed calls (they are not looked at for this). `node_diff.unread` and `node_diff.silent` say which calls are no evidence, for `compare` and for
+  this rule alike. Limits: one used entry is enough, also across two tables; "used" means named in an argument or the receiver; a table built in code that is not read
+  (loops, calls) has no entries. Map keys keep their type, object keys do not.
 - **Values that compared as equal (2026-12-30, `lgcanon.mjs`, `tests/test_js_values.py`):** `1` against `true`, a Map against an object, the fields of an error
   (thrown ones too: `own`), items past the 200th (count and checksum), `-0`, values of another realm (jest: `kindOf` never relies on `instanceof` alone), wrapped
   and subclassed collections (read through their own iterator). What could not be read is `unread` and supports no pass, on either side; items past the

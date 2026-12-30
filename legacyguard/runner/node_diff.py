@@ -169,6 +169,7 @@ class NodeResult:
     overlooked: dict = field(default_factory=dict)  # runner.js_shape: {what the edit's form explains: calls}
     private: list = field(default_factory=list)     # private fields that differed in calls that were otherwise the same
     private_calls: int = 0                          # those calls: no evidence of a difference nor of its absence
+    weak: tuple = (frozenset(), frozenset())        # lines (old, new) known only from V8's counts, or only roughly
     unsure: bool = False  # a reached line is known only from V8's counts, or only roughly (LOOSE_NOTE)
 
 
@@ -184,6 +185,16 @@ def unread_note(calls: int) -> str:
 
 def _opaque(o: dict) -> bool:
     return o.get("k") == "return" and "then" not in o and bool(o.get("opaque"))
+
+
+def unread(old: dict, new: dict) -> bool:
+    """Something of the result could not be read: two equal ones are no evidence of sameness."""
+    return bool(old.get("cut") or new.get("cut"))
+
+
+def silent(old: dict, new: dict) -> bool:
+    """A returned function says nothing about what it does: such a call reaches no line, in either tree."""
+    return _opaque(old) and _opaque(new)
 
 
 # "Cannot assign to read only property 'x' of function '<all of its text>'"; the engine's exact wording, never a project's own
@@ -224,7 +235,7 @@ def _thrown_text(o: dict) -> str:
 def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[dict], changed_old: list[int],
             changed_new: list[int], qualname: str = "target", shape=None) -> NodeResult:
     from runner import js_shape
-    compared, noisy, blocked, diffs, overlooked, private, private_calls, unread = [], 0, {}, [], {}, {}, 0, 0
+    compared, noisy, blocked, diffs, overlooked, private, private_calls, cut = [], 0, {}, [], {}, {}, 0, 0
     imp = [o for o in new if o.get("k") == "setup_failed" and str(o.get("error", "")).startswith("import:")]
     if new and len(imp) == len(new) and any(o.get("k") in ("return", "raise", "blocked") for o in old_a):
         why = str(imp[0].get("error", ""))[8:]
@@ -257,15 +268,14 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
                 for what in settled.notes:
                     overlooked[what] = overlooked.get(what, 0) + 1
                 alike = True
-        if alike and (a.get("cut") or n.get("cut")):  # something of it could not be read: no evidence of sameness
-            unread += 1
+        if alike and unread(a, n):
+            cut += 1
             continue
         if not alike:
             diffs.append({"input": it, "old": comparable(a), "new": comparable(n), "recipe": n.get("recipe"),
                           "args_canon": a.get("args_canon")})
         compared.append((a, n))
-    # A returned function says nothing about what it does: such a call reaches no line, in either tree.
-    telling = [(a, n) for a, n in compared if not (_opaque(a) and _opaque(n))]
+    telling = [(a, n) for a, n in compared if not silent(a, n)]
     reached_old = sorted({ln for a, _ in telling for ln in a.get("lines", [])} & set(changed_old))
     reached_new = sorted({ln for _, n in telling for ln in n.get("lines", [])} & set(changed_new))
     miss_old = sorted(set(changed_old) - set(reached_old))
@@ -293,8 +303,8 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
             res.reason = "needs " + ", ".join(f"{k} ({v})" for k, v in sorted(blocked.items()))
         elif noisy:
             res.reason = f"non-deterministic: old code disagreed with itself on {noisy} of {len(items)} inputs"
-        elif unread:
-            res.reason = f"no input could be judged{unread_note(unread)}"
+        elif cut:
+            res.reason = f"no input could be judged{unread_note(cut)}"
         else:
             errors = Counter(str(o.get("error") or o.get("k")) for o in [*old_a, *new] if o.get("k") in ("setup_failed", "timeout", "crash"))
             why = errors.most_common(1)[0][0].replace("\n", " ")[:200] if errors else "set-up failed or timed out"
@@ -307,7 +317,7 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
     if miss_old or miss_new:
         where = [f"new line {ln}" for ln in miss_new] + [f"old line {ln}" for ln in miss_old]
         res.reason = (f"inputs reached {total - len(miss_old) - len(miss_new)} of {total} changed lines; "
-                      f"{', '.join(where[:4])} never ran" + unread_note(unread))
+                      f"{', '.join(where[:4])} never ran" + unread_note(cut))
         return res
     if not any(a.get("k") == "return" for a, _ in compared):
         res.reason = RAISED_REASON
@@ -357,6 +367,15 @@ def _really_ran(root: str, file: str, qualname: str, items: list[dict], got: lis
     return out, weak - sure
 
 
+def _note_weak(res: NodeResult, weak_old: set, weak_new: set) -> None:
+    res.weak = (weak_old, weak_new)
+    res.unsure = bool(weak_old & set(res.reached_old) or weak_new & set(res.reached_new))
+    if res.status == "verified" and res.unsure:
+        res.reason = res.reason.replace("every changed line ran", f"every changed line counts as run, but {LOOSE_NOTE}")
+    elif "never ran" in res.reason and (weak_old | weak_new):
+        res.reason += f" ({LOOSE_NOTE})"
+
+
 def check(old_root: str, new_root: str, file: str, qualname: str, items: list[dict], changed_old: list[int],
           changed_new: list[int], *, sandbox: str = "auto", item_timeout_s: float = ITEM_TIMEOUT_S,
           gate_file: str | None = None, deadline: float | None = None, shape=None) -> NodeResult:
@@ -376,11 +395,7 @@ def check(old_root: str, new_root: str, file: str, qualname: str, items: list[di
                      for root, got, lines, marked in ((old_root, old_a, changed_old, marks[0]), (new_root, new, changed_new, marks[1]))]
             (old_a, weak_old), (new, weak_new) = (f.result() for f in sides)
         res = compare(old_a, old_b, new, items, changed_old, changed_new, qualname, shape)
-        res.unsure = bool(weak_old & set(res.reached_old) or weak_new & set(res.reached_new))
-        if res.status == "verified" and res.unsure:
-            res.reason = res.reason.replace("every changed line ran", f"every changed line counts as run, but {LOOSE_NOTE}")
-        elif "never ran" in res.reason and (weak_old | weak_new):
-            res.reason += f" ({LOOSE_NOTE})"
+        _note_weak(res, weak_old, weak_new)
     res.outcomes = {"old_a": old_a, "old_b": old_b, "new": new}
     return res
 
@@ -738,11 +753,109 @@ def shape_of(baseline_root: str, work_root: str, t):
     return shape
 
 
+def _fill(r, t, items: list[dict], res: NodeResult, old_lines: list[int], new_lines: list[int], shape) -> None:
+    """The comparison's outcome as the Result the ledger, notes and wakes read."""
+    from runner import diff as differ
+    import lang
+    r.status, r.reason, r.unreached_ranges, r.unreached_chains = differ.UNTESTED, "", [], []
+    if res.status != "verified":  # the score of an earlier pass on fewer inputs
+        r.mutants_total, r.mutants_killed, r.mutants_survived = 0, 0, []
+    r.overlooked, r.private, r.private_calls = dict(res.overlooked), list(res.private), res.private_calls
+    r.inputs_tried = len(items)
+    r.inputs_compared = res.compared
+    r.dropped_nondeterministic = res.noisy
+    r.statements_total = len(old_lines) + len(new_lines)
+    r.statements_reached = len(res.reached_old) + len(res.reached_new)
+    r.reached_lines = {"old": res.reached_old, "new": res.reached_new}
+    r.reach_note = LOOSE_NOTE if res.unsure else ""
+    r.inputs_completed = sum(1 for o in res.outcomes.get("new", []) if o.get("k") == "return")
+    if res.status == "different":
+        r.status = differ.DIFFERENT
+        for d in res.differences:
+            it = d["input"]
+            before, after = pair_text(d["old"], d["new"], private=shape.unseen())
+            r.differences.append({"call": call_text(t, it, d.get("args_canon")), "before": before, "after": after,
+                                  "source": "harness" if it.get("harness") else it.get("source", "grid"),
+                                  "before_raw": d["old"], "after_raw": d["new"], "special": False, "noise": False,
+                                  "state": (d["old"].get("state") != d["new"].get("state")), "args": [],
+                                  "has_self": "construct" in it,
+                                  **({"recipe": d["recipe"]} if d.get("recipe") else {})})
+        if t.via and r.statements_total and not r.statements_reached:
+            r.unreached_note = (f"The inputs never ran the changed statements of {differ.callee_names(t.callees)} "
+                                f"(reached 0 of {r.statements_total}), so this difference may come from elsewhere: an "
+                                "earlier edit this session, another function, or non-determinism")
+        return
+    if res.status == "broken":
+        r.status, r.reason = differ.BROKEN, res.reason
+        return
+    r.reason = res.reason
+    if res.status == "untested":
+        missed = [[ln, ln] for ln in res.unreached.get("old", [])] if not res.private else []
+        if missed and t.source and not t.via:
+            try:
+                chains = lang.for_path(t.file).guard_chain(t.source, t.source_start, missed)
+                r.unreached_ranges = missed
+                r.unreached_chains = [c["text"] for c in chains]
+                r.reason += "; " + " ".join(c["text"] for c in chains[:2])
+            except Exception:  # noqa: BLE001 - the reason goes out without chains
+                pass
+        if res.blocked and not res.compared and not res.private:
+            kind = sorted(res.blocked)[0]
+            r.reason = differ.BLOCK_REASON.get(kind, res.reason)
+        return
+    r.status = differ.DONE
+
+
+def _plant_bugs(r, t, items: list[dict], old_a: list[dict], old_lines: list[int], baseline_root: str, k: int, sandbox: str, deadline: float) -> None:
+    """The confidence score of a pass."""
+    import lang
+    if k and old_lines and not t.via:
+        try:
+            src = (Path(baseline_root) / t.file).read_text()
+            plan = lang.for_path(t.file).mutants(t.source, t.source_start, t.old_gate, k, module_source=src)
+            score = mutant_score(baseline_root, t.file, t.qualname, items, old_a, old_lines,
+                                 sandbox=sandbox, plan=plan, deadline=deadline)
+            r.mutants_total, r.mutants_killed = score["total"], score["killed"]
+            r.mutants_survived = [f"line {m['line']}: {m['from']} -> {m['to'] or '(removed)'}"
+                                  for m in score["survivors"]]
+        except Exception:  # noqa: BLE001 - no confidence score, the result stands
+            pass
+
+
+ENTRY_S = 15.0       # (guess) all functions of one check together, inside CHECK_S: inputs built for changed table entries
+ENTRY_SHARE_S = 4.0  # (guess) what one function gets of it at least
+ENTRY_ITEM_S = 2.0   # (guess) per input: they are guesses, and one that hangs must not cost the others their time
+
+
+def _run_entries(rows: list, baseline_root: str, work_root: str, sandbox: str, k: int, deadline: float) -> None:
+    """The inputs built for changed table entries (runner.ts_inputs.entry_inputs), after the other inputs of every function and in
+    processes of their own, so that one that hangs or takes long costs no other input its run; then all are judged together.
+    rows: (result, target, the other inputs, these, the others' NodeResult, old lines, new lines, shape)."""
+    from runner import diff as differ
+    end = min(deadline, time.monotonic() + ENTRY_S)
+    rows = [x for x in rows if x[3] and x[0].status in (differ.UNTESTED, differ.DONE)]
+    for i, (r, t, items, extra, res, old_lines, new_lines, shape) in enumerate(rows):
+        left = end - time.monotonic()
+        got = check(baseline_root, work_root, t.file, t.qualname, extra, old_lines, new_lines, sandbox=sandbox, item_timeout_s=ENTRY_ITEM_S,
+                    gate_file=t.callee_file if t.via else None, shape=shape,
+                    deadline=time.monotonic() + min(left, max(ENTRY_SHARE_S, left / (len(rows) - i))))
+        both = {side: [*res.outcomes.get(side, []), *ran] for side, ran in got.outcomes.items()}
+        whole = compare(both["old_a"], both["old_b"], both["new"], items + extra, old_lines, new_lines, t.qualname, shape)
+        whole.outcomes = both
+        sure = [set(a) - res.weak[n] | set(b) - got.weak[n] for n, (a, b) in
+                enumerate(((res.reached_old, got.reached_old), (res.reached_new, got.reached_new)))]
+        _note_weak(whole, *((res.weak[n] | got.weak[n]) - sure[n] for n in (0, 1)))
+        passed = r.status == differ.DONE
+        _fill(r, t, items + extra, whole, old_lines, new_lines, shape)
+        if r.status == differ.DONE and not passed:
+            _plant_bugs(r, t, items + extra, both["old_a"], old_lines, baseline_root, k, sandbox, end)
+        res.outcomes = both
+
+
 def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
     """The TS/JS part of runner.diff.run: one Result per target, same statuses and fields the ledger, notes and wakes
     read. Inputs: stored TS harnesses, then runner.ts_inputs (literal calls, annotation grid)."""
     from runner import diff as differ, ts_inputs
-    import lang
     bd = cfg.behavioral_diff
     sandbox = str(bd.get("os_sandbox", "auto"))
     k = int(bd.get("mutants", MUTANTS_K))
@@ -750,11 +863,14 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
     total_s = min(CHECK_S, float(bd.get("timeout_s", CHECK_S)))
     deadline = time.monotonic() + total_s
     out = []
+    tables = []  # functions that read a table whose entries the edit changed: see _run_entries
     targets = targets[: differ.MAX_FUNCTIONS]
     for t in targets:
         r = differ.Result(t.file, t.qualname, differ.UNTESTED, t.code_hash)
         r.via, r.via_file, r.callees = t.via, t.via_file, list(t.callees)
         out.append(r)
+        if t.tables:  # also when nothing below runs: calls replayed from the project's tests can still give a pass
+            tables.append((r, t, [], [], NodeResult("untested"), [], [], None))
         if not node():
             r.reason = "Node.js is not installed, so TypeScript/JavaScript code cannot be run"
             continue
@@ -776,7 +892,8 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
             items, r.reason = [], f"inputs could not be built ({type(exc).__name__})"
         for i, it in enumerate(items):
             it["id"] = i
-        if not items:
+        items, extra = [it for it in items if not it.get("entry")], [it for it in items if it.get("entry")]
+        if not items and not extra:
             r.reason = r.reason or differ.NO_INPUTS_REASON
             continue
         # A caller (t.via) is judged on the edited function's changed lines, in that function's file.
@@ -784,71 +901,37 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
         old_lines = [ln for a, b in og for ln in range(a, b + 1)]
         new_lines = [ln for a, b in ng for ln in range(a, b + 1)]
         shape = shape_of(baseline_root, work_root, t)
+        res = NodeResult("untested")
+        if t.tables:
+            tables[-1] = (r, t, items, extra, res, old_lines, new_lines, shape)
+        if not items:
+            r.reason = differ.NO_INPUTS_REASON
+            continue
         res = check(baseline_root, work_root, t.file, t.qualname, items, old_lines, new_lines, sandbox=sandbox,
                     gate_file=t.callee_file if t.via else None, deadline=deadline, shape=shape)
-        r.overlooked, r.private, r.private_calls = dict(res.overlooked), list(res.private), res.private_calls
-        r.inputs_tried = len(items)
-        r.inputs_compared = res.compared
-        r.dropped_nondeterministic = res.noisy
-        r.statements_total = len(old_lines) + len(new_lines)
-        r.statements_reached = len(res.reached_old) + len(res.reached_new)
-        r.reached_lines = {"old": res.reached_old, "new": res.reached_new}
-        r.reach_note = LOOSE_NOTE if res.unsure else ""
-        r.inputs_completed = sum(1 for o in res.outcomes.get("new", []) if o.get("k") == "return")
-        if res.status == "different":
-            r.status = differ.DIFFERENT
-            for d in res.differences:
-                it = d["input"]
-                before, after = pair_text(d["old"], d["new"], private=shape.unseen())
-                r.differences.append({"call": call_text(t, it, d.get("args_canon")), "before": before, "after": after,
-                                      "source": "harness" if it.get("harness") else it.get("source", "grid"),
-                                      "before_raw": d["old"], "after_raw": d["new"], "special": False, "noise": False,
-                                      "state": (d["old"].get("state") != d["new"].get("state")), "args": [],
-                                      "has_self": "construct" in it,
-                                      **({"recipe": d["recipe"]} if d.get("recipe") else {})})
-            if t.via and r.statements_total and not r.statements_reached:
-                r.unreached_note = (f"The inputs never ran the changed statements of {differ.callee_names(t.callees)} "
-                                    f"(reached 0 of {r.statements_total}), so this difference may come from elsewhere: an "
-                                    "earlier edit this session, another function, or non-determinism")
-            continue
-        if res.status == "broken":
-            r.status, r.reason = differ.BROKEN, res.reason
-            continue
-        r.reason = res.reason
-        if res.status == "untested":
-            missed = [[ln, ln] for ln in res.unreached.get("old", [])] if not res.private else []
-            if missed and t.source and not t.via:
-                try:
-                    chains = lang.for_path(t.file).guard_chain(t.source, t.source_start, missed)
-                    r.unreached_ranges = missed
-                    r.unreached_chains = [c["text"] for c in chains]
-                    r.reason += "; " + " ".join(c["text"] for c in chains[:2])
-                except Exception:  # noqa: BLE001 - the reason goes out without chains
-                    pass
-            if res.blocked and not res.compared and not res.private:
-                kind = sorted(res.blocked)[0]
-                r.reason = differ.BLOCK_REASON.get(kind, res.reason)
-            continue
-        r.status = differ.DONE
-        if k and old_lines and not t.via:
-            try:
-                src = (Path(baseline_root) / t.file).read_text()
-                plan = lang.for_path(t.file).mutants(t.source, t.source_start, t.old_gate, k, module_source=src)
-                score = mutant_score(baseline_root, t.file, t.qualname, items, res.outcomes["old_a"], old_lines,
-                                     sandbox=sandbox, plan=plan, deadline=deadline)
-                r.mutants_total, r.mutants_killed = score["total"], score["killed"]
-                r.mutants_survived = [f"line {m['line']}: {m['from']} -> {m['to'] or '(removed)'}"
-                                      for m in score["survivors"]]
-            except Exception:  # noqa: BLE001 - no confidence score, the result stands
-                pass
+        if t.tables:
+            tables[-1] = (*tables[-1][:4], res, *tables[-1][5:])
+        _fill(r, t, items, res, old_lines, new_lines, shape)
+        if r.status == differ.DONE:
+            _plant_bugs(r, t, items, res.outcomes["old_a"], old_lines, baseline_root, k, sandbox, deadline)
+    left = deadline - time.monotonic()
+    try:
+        _run_entries(tables, baseline_root, work_root, sandbox, k, deadline)
+    except Exception:  # noqa: BLE001 - the other inputs' results stand, and a pass still needs an input that used an entry
+        pass
     if node() and support:
         try:
             from runner import js_live
             js_live.run(cfg, baseline_root, work_root, targets, {(t.file, t.qualname): r for t, r in zip(targets, out) if not t.via},
-                        deadline - time.monotonic())
+                        left)
         except Exception as exc:  # noqa: BLE001 - the other inputs' results stand
             for r in out:
                 r.live_note = r.live_note or f"replaying them failed ({type(exc).__name__})"
+    for r, t, items, _, res, old_lines, new_lines, _ in tables:
+        why = ts_inputs.unused_entries(t, res.outcomes, old_lines, new_lines, len(items)) if r.status == differ.DONE else ""
+        if why:
+            r.status, r.mutants_total, r.mutants_killed, r.mutants_survived = differ.UNTESTED, 0, 0, []
+            r.reason = why + ("; the calls replayed from the project's own tests were not looked at for this" if r.live_compared else "")
     return out
 
 

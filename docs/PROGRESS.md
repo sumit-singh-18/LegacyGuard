@@ -493,3 +493,9 @@ until the reviewer passes it. Newest entries at the bottom.
   200th; a function whose every input threw. Fixed 2026-12-30 (`lgcanon.mjs`), four review rounds: they also found wrong passes and false alarms in the fix itself. Random
   pairs against `assert.deepStrictEqual`: 0 misses, 0 false alarms in 90,000 (the reviewer's own). On 62 used commits 349 of 350 results unchanged, one more real find.
 - **Open, found on the way:** a function passes when most of its own inputs were cut off after five hangs (1 of 50 compared in the example).
+  Worse, found the next day: new code that loops for ever on inputs the old code finished passes too (`n > 0` to `n !== 0`: verified, 7 of 10 inputs compared).
+
+## 2026-12-30
+
+- **Changed entries of a table outside the function become inputs (TypeScript):** `lang/ts_tables.py`, four review rounds. The reviewer's 110 generated tables: 71 of 71 real
+  changes found (4 before), 0 alarms on the 39 without one, of which 12 are now "not checked". On 62 used commits 3 passes became "not checked" (two were wrong passes), no new alarm.
