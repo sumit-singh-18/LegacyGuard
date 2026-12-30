@@ -170,7 +170,8 @@ class Result:
     live_reached: int = 0
     live_note: str = ""
     overlooked: dict = field(default_factory=dict)  # TS/JS (runner/js_shape.py): {what follows from the edit's own form: calls}
-    stored: list = field(default_factory=list)      # TS/JS: private fields whose contents could not be compared across the edit
+    private: list = field(default_factory=list)     # TS/JS: private fields that differed in calls that were otherwise the same
+    private_calls: int = 0                          # ... those calls, which show neither a change nor its absence
     reached_lines: dict = field(default_factory=dict)  # TS/JS: {"old": [...], "new": [...]} changed lines the built inputs ran
 
     @property
@@ -2615,9 +2616,11 @@ def format_note(results: list[Result]) -> str:
         elif r.status == UNTESTED:
             from runner import live
             carved = ". ".join(x for x in (carved_text(r), live.text(r)) if x)
-            lines.append(f"LegacyGuard could not check {r.subject} by running it: {r.reason}. " + (f"{carved}. " if carved else "") +
-                         (f"{r.scope_note}. " if r.scope_note else "") +
-                         "Nothing is known about this edit from execution.")
+            begin, end = ("LegacyGuard could not check {} by running it", "Nothing is known about this edit from execution.") if not r.private else (
+                "LegacyGuard ran {} before and after this edit", "That shows neither a change in behavior nor that there is none: "
+                "a later call, a getter or an object handed over earlier may still show it.")
+            lines.append(f"{begin.format(r.subject)}: {r.reason}. " + (f"{carved}. " if carved else "") +
+                         (f"{r.scope_note}. " if r.scope_note else "") + end)
         elif r.scope_only:
             lines.append(f"LegacyGuard recorded the differences in {r.subject} as intended. {r.scope_note}. This is evidence on the inputs "
                          "tried, not a proof.")

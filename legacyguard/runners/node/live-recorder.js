@@ -95,7 +95,9 @@ return function call(id, owner, own, self, args, body, made, named) {
     const at = open.indexOf(lines);
     if (at >= 0) open.splice(at, 1);
     if (!keep) return;
-    const o = { id, test: name, file: file.startsWith(ROOT) ? file.slice(ROOT.length + 1) : file, in: given, n, args: args0 && args0.length < 6000 ? args0 : null, lines: [...lines], held: [...given_names],
+    // What went in, to compare with and to show; a long text would be written again for every one of up to 400 calls.
+    const before = (text) => (text !== null && text.length <= 20000 ? text : null);
+    const o = { id, test: name, file: file.startsWith(ROOT) ? file.slice(ROOT.length + 1) : file, in: given, n, args: before(args0), lines: [...lines], held: [...given_names],
       recv: self !== undefined, k: kind };
     try {
       if (kind === "return") {
@@ -112,6 +114,7 @@ return function call(id, owner, own, self, args, body, made, named) {
         o.unread = args1 === null || self1 === null || o.v === null;
         o.args1 = args1 === args0 ? null : args1;
         o.self1 = self1 === self0 ? null : self1;
+        if (self1 === self0) o.self = before(self0); // the other version may have changed it: then both sides are needed
       }
       S.write(o);
     } catch { /* a result that cannot be written is not recorded */ }

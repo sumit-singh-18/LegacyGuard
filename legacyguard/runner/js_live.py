@@ -21,7 +21,7 @@ import re
 import tempfile
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from lang import typescript as T
@@ -31,6 +31,7 @@ NODE = Path(__file__).resolve().parents[1] / "runners" / "node"
 MAX_FILES = 4      # (guess) test files per check, nearest first
 MAX_BASES = 6      # (guess) recorded calls varied per function
 MAX_VARIED = 80    # (guess)
+MAX_BASE = 6000    # (guess) characters of a recorded call's arguments; longer ones are not varied
 MAX_NESTED = 20    # (guess) nested functions watched per edited one, those with a changed line first
 FLOOR_S = 20.0     # as runner/live.py: what live calls get when the other inputs used up the time
 BUDGET_S = 40.0
@@ -489,10 +490,15 @@ def _outcome(r: dict) -> dict:
     return out
 
 
+def _before(r: dict) -> dict:
+    """The arguments and the receiver before the call, as far as the record has them."""
+    return {k: json.loads(r[k]) for k in ("args", "self") if r.get(k)}
+
+
 def compare(a: dict, b: dict, n: dict, shape=None) -> dict:
     """One watched function's calls in the three runs."""
     from runner import js_shape
-    got = {"overlooked": {}, "stored": {}, "differences": [], "compared": 0, "returned": 0, "noisy": 0, "opaque": 0, "lines_old": set(), "lines_new": set(),
+    got = {"overlooked": {}, "private": {}, "private_calls": 0, "differences": [], "compared": 0, "returned": 0, "noisy": 0, "opaque": 0, "lines_old": set(), "lines_new": set(),
            "opaque_old": set(), "opaque_new": set(), "held": set()}
     seen: dict = {}
     for r in [*a.values(), *b.values()]:
@@ -506,14 +512,17 @@ def compare(a: dict, b: dict, n: dict, shape=None) -> dict:
         if oa != ob or (oa != on and on in seen[key[:3]]):
             got["noisy"] += 1
             continue
-        settled = js_shape.settle(oa, on, shape) if oa != on else None
-        if settled:
-            for what in settled.notes:
-                got["overlooked"][what] = got["overlooked"].get(what, 0) + 1
-            got["stored"].update(dict.fromkeys(settled.stored))
-            if settled.stored:
+        if oa != on:
+            before = {**_before(rn), **_before(ra)}  # what a side left unchanged is None; both had the same before
+            settled = js_shape.settle(*({**o, "state": {k: v or before.get(k) for k, v in o["state"].items()}} for o in (oa, on)), shape)
+            if settled and settled.private:
+                got["private"].update(dict.fromkeys(settled.private))
+                got["private_calls"] += 1
                 continue
-            on = oa
+            if settled:
+                for what in settled.notes:
+                    got["overlooked"][what] = got["overlooked"].get(what, 0) + 1
+                on = oa
         if oa == on and (ra.get("opaque") or rn.get("opaque")):
             got["opaque"] += 1
             got["opaque_old"] |= set(ra["lines"])
@@ -548,6 +557,11 @@ def _shown(t, place: str, record: dict) -> str:
     return f"{call} in {record['file']}" + (f" > {record['test']}" if record["test"] else "")
 
 
+def _add_private(r, names, calls: int) -> None:
+    r.private += [x for x in names if x not in r.private]
+    r.private_calls += calls
+
+
 def _merge(t, r, total: dict, needs: tuple, fresh: set) -> list | None:
     """As runner/live.py: a difference decides; otherwise the function passes only when every changed line ran, in the
     other inputs or in these calls; a pass already given stays. Returns the (side, line) no call ran when that is what keeps
@@ -556,12 +570,11 @@ def _merge(t, r, total: dict, needs: tuple, fresh: set) -> list | None:
     r.live_compared, r.live_noisy = total["compared"], total["noisy"]
     for what, k in total["overlooked"].items():
         r.overlooked[what] = r.overlooked.get(what, 0) + k
-    r.stored += [x for x in total["stored"] if x not in r.stored]
+    _add_private(r, total["private"], total["private_calls"])
     if total["differences"]:
         rows = []
         for d in total["differences"]:
-            given = {k: json.loads(d["record"][k]) for k in ("args",) if d["record"].get(k)}
-            before, after = node_diff.pair_text(d["old"], d["new"], given)
+            before, after = node_diff.pair_text(d["old"], d["new"], _before(d["record"]), total["hidden"])
             rows.append({"call": _shown(t, d["place"], d["record"]), "before": before, "after": after, "source": "live", "before_raw": d["old"], "after_raw": d["new"],
                          "special": False, "noise": False, "state": d["old"]["state"] != d["new"]["state"], "args": [], "has_self": False,
                          "test": d["record"]["test"]})
@@ -571,8 +584,9 @@ def _merge(t, r, total: dict, needs: tuple, fresh: set) -> list | None:
         r.inputs_compared += total["compared"]
         r.inputs_completed += total["returned"]
         return None
-    if r.stored:
-        r.status, r.reason = diff.UNTESTED, js_shape.stored_reason(r.stored)
+    if r.private:
+        r.inputs_compared += total["compared"]
+        r.status, r.reason = diff.UNTESTED, js_shape.private_reason(r.private, r.private_calls, r.inputs_compared)
         return None
     never = sorted(fresh - total["held"])
     factory = total["nested"] and not r.reached_lines.get("new")
@@ -691,16 +705,16 @@ def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
     for t, old, new in watched:
         r = results[(t.file, t.qualname)]
         shape = node_diff.shape_of(baseline_root, work_root, t)
-        total = {"overlooked": {}, "stored": {}, "differences": [], "compared": 0, "returned": 0, "noisy": 0, "opaque": 0, "lines_old": set(), "lines_new": set(),
+        total = {"overlooked": {}, "private": {}, "private_calls": 0, "hidden": shape.unseen(), "differences": [], "compared": 0, "returned": 0, "noisy": 0, "opaque": 0, "lines_old": set(), "lines_new": set(),
                  "opaque_old": set(), "opaque_new": set(), "nested": 0, "held": set()}
         for place in old[0].keys() & new[0].keys():
             uid = f"{t.qualname}|{place}"
-            got = compare(a.get(uid, {}), b.get(uid, {}), n.get(uid, {}), shape)
+            got = compare(a.get(uid, {}), b.get(uid, {}), n.get(uid, {}), replace(shape, owner="") if place else shape)
             for what, k in got["overlooked"].items():
                 total["overlooked"][what] = total["overlooked"].get(what, 0) + k
-            total["stored"].update(got["stored"])
+            total["private"].update(got["private"])
             r.live_calls += len(a.get(uid, {}))
-            for k in ("compared", "returned", "noisy", "opaque"):
+            for k in ("compared", "returned", "noisy", "opaque", "private_calls"):
                 total[k] += got[k]
             for k in ("lines_old", "lines_new", "opaque_old", "opaque_new", "held"):
                 total[k] |= got[k]
@@ -723,7 +737,8 @@ def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
             total["lines_new"] |= total["opaque_new"]
         if hung and not total["differences"]:
             note("hung", [t])  # the call that hangs is in no record: these calls cannot give a pass
-            continue
+            if not total["private"]:
+                continue
         missed = _merge(t, r, total, (old[1], new[1]), fresh[t.qualname])
         if not r.differences and end - time.monotonic() > 2:
             _vary(cfg, baseline_root, work_root, t, r, shape, list(a.get(f"{t.qualname}|", {}).values()), missed, end)
@@ -806,7 +821,7 @@ def _with(x, path, value):
 def varied(records: list[dict], consts: list) -> list[dict]:
     """Items for the Node runner: recorded calls with one value changed, a few places of each call at a time."""
     bases, seen = [], set()
-    for r in sorted((r for r in records if r.get("args") and not r.get("recv")), key=lambda r: len(r["args"])):
+    for r in sorted((r for r in records if r.get("args") and len(r["args"]) < MAX_BASE and not r.get("recv")), key=lambda r: len(r["args"])):
         try:
             args = _plain(json.loads(r["args"]))
         except (_NotData, ValueError, KeyError, TypeError):
@@ -832,7 +847,7 @@ def varied(records: list[dict], consts: list) -> list[dict]:
 
 
 def _vary(cfg, baseline_root, work_root, t, r, shape, records: list[dict], missed: list | None, end: float) -> None:
-    from runner import diff, node_diff
+    from runner import diff, js_shape, node_diff
     lines = [(t.source or "").split("\n")[ln - t.source_start] for a, b in t.old_gate for ln in range(a, b + 1)
              if 0 <= ln - t.source_start < len((t.source or "").split("\n"))]
     lines += [(t.new_source or "").split("\n")[ln - t.new_source_start] for a, b in t.new_gate for ln in range(a, b + 1)
@@ -850,7 +865,7 @@ def _vary(cfg, baseline_root, work_root, t, r, shape, records: list[dict], misse
     r.live_varied = res.compared
     if found:
         for d in found:
-            before, after = node_diff.pair_text(d["old"], d["new"])
+            before, after = node_diff.pair_text(d["old"], d["new"], private=shape.unseen())
             r.differences.append({"call": node_diff.call_text(t, d["input"]), "before": before, "after": after, "source": "live-varied", "before_raw": d["old"],
                                   "after_raw": d["new"], "special": False, "noise": False, "args": [], "has_self": False,
                                   "state": d["old"].get("state") != d["new"].get("state")})
@@ -860,10 +875,10 @@ def _vary(cfg, baseline_root, work_root, t, r, shape, records: list[dict], misse
         return
     for what, k in res.overlooked.items():
         r.overlooked[what] = r.overlooked.get(what, 0) + k
-    if res.stored and not r.stored:
-        r.stored = list(res.stored)
-        r.status, r.reason = diff.UNTESTED, res.reason
-    if r.stored:
+    _add_private(r, res.private, res.private_calls)
+    if r.private:
+        r.inputs_compared += res.compared
+        r.status, r.reason = diff.UNTESTED, js_shape.private_reason(r.private, r.private_calls, r.inputs_compared)
         return
     kinds = Counter(o.get("k") for o in res.outcomes.get("new", []))
     r.inputs_compared += res.compared

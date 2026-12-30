@@ -1120,9 +1120,13 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   renamed class (same members), a renamed private field, a field only one side declares, a new optional parameter that is only handed on (last
   argument, the function otherwise word for word the same, callee not in `_STORES`), a private field whose declaration changed. `settle`,
   called where two outcomes differ (`node_diff.compare`, `js_live.compare`), overlooks a difference made of nothing else and names it
-  (`Result.overlooked`, `diff.overlooked_text`: pass note, ledger, CI). A private field now in another container cannot be compared: untested
-  when the call changed it (`Result.stored`), else overlooked. The function's own lists and public fields are never overlooked. On the used projects: no harmless alarm left of 5 and 2, one find gone
-  that rested on an empty field only (class-validator 13 of 26).
+  (`Result.overlooked`, `diff.overlooked_text`: pass note, ledger, CI). The function's own lists and public fields are never overlooked.
+- **Private state only (2026-12-29, `js_shape`, `Result.private`):** two results that agree in everything visible and differ in private fields (`private`,
+  underscore; `protected` is visible) show neither a change nor sameness: the call does not count, and one such call makes the function untested, naming the
+  fields. Visible all the same: a private field a getter or parameterless method just returns, and the public contents of an object handed to the
+  constructor. Cost, accepted: on htmlparser2 (spent) harmless alarms 25 -> 0 functions, finds 31 -> 18 of 58 (those showing the commit's own change 21 ->
+  14); express-validator finds 33 -> 30 of 57; no lost find became a pass. In evaluations count these results on their own. The recorder writes the
+  receiver before the call when the call left it unchanged (each text up to 20,000 characters).
 - **Fourth held-out project (2026-12-28, htmlparser2, guard c4d8887, pre-registered; `docs/validation/2026-12-28-m5-holdout4-htmlparser2.md`):** 31 of 58
   found, 10 quiet, 17 unchecked; harmless alarms on 25 of 222 edited functions (private state in forms `js_shape` does not know). Spent.
 - **ES5 targets (2026-12-29):** the recorder and `lgcanon` are one string literal in the recorded file (`runners/node/live-loader.js`), run by an

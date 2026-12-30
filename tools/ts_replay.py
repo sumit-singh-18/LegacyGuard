@@ -119,7 +119,7 @@ def replay(repo: str, commit: str, src: str, tests: bool = False, untyped: bool 
                 row["results"].append({
                     "target": f"{t.file}::{t.qualname}", "via": t.via, "status": r.status, "reason": r.reason,
                     "inputs": r.inputs_tried, "compared": r.inputs_compared, "differences": len(r.differences),
-                    "live": [r.live_calls, r.live_compared, r.live_noisy], "live_note": r.live_note, "source": first.get("source"), "overlooked": r.overlooked, "stored": r.stored,
+                    "live": [r.live_calls, r.live_compared, r.live_noisy], "live_note": r.live_note, "source": first.get("source"), "overlooked": r.overlooked, "private": r.private, "private_calls": r.private_calls,
                     "reached": [r.statements_reached, r.statements_total], "mutants": [r.mutants_killed, r.mutants_total],
                     "call": first.get("call"), "before": first.get("before"), "after": first.get("after"), "file_s": spent})
         if tests:

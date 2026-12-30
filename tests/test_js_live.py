@@ -140,6 +140,66 @@ def test_methods_and_promises(tmp_path, make_cfg):
     assert [(d["before"], d["after"]) for d in r.differences if d["source"] == "live"] == [("returns 2", "returns 3")]
 
 
+def test_private_state_alone_in_recorded_calls_is_no_verdict(tmp_path, make_cfg):
+    old = BOX.replace("  items:", "  private items:").replace("  async load", "  count(get: { n(): number }) {\n    this.items.push(\"c\");\n    return get.n();\n  }\n  async load")
+    tests = suite('test("box", () => { const b = new Box({ add() {} }, "a"); b.put("b"); b.count({ n: () => 1 }); });', "Box")
+    r = check(tmp_path, make_cfg, old, old.replace("this.items.push(x)", "this.items.unshift(x)"), tests)["Box.put"]
+    assert r.status == diff.UNTESTED and r.live_calls and "only private state differs after the edit (`items` of `Box`)" in r.reason, r
+    r = check(tmp_path / "b", make_cfg, old, old.replace('push("c")', 'push("d")').replace("get.n()", "get.n() + 1"), tests)["Box.count"]
+    assert r.status == diff.DIFFERENT and r.differences[0]["source"] == "live", r
+
+
+def test_this_that_only_one_side_left_unchanged_is_compared_with_what_it_was():
+    """The recorder writes nothing for an unchanged side; what it was before the call is needed to tell what changed."""
+    from runner import js_shape
+    shape = js_shape.read([("class A { private i = 0; n = 0; }", "class A { private i = 0; n = 0; } ", "typescript")])
+
+    def text(**fields):
+        return json.dumps({"t": "obj", "cls": "A", "state": {"t": "dict", "v": [[{"t": "v", "v": k}, {"t": "v", "v": v}] for k, v in fields.items()]}})
+    rec = {"id": "A.f|", "file": "t", "test": "", "in": "d", "n": 0, "k": "return", "v": '{"t": "undefined"}', "lines": [], "args": '{"t": "list", "v": []}',
+           "args1": None, "self1": None, "self": text(i=0, n=0)}
+    key = ("t", "", "d", 0)
+    for after, private in ((text(i=1, n=0), ["`i` of `A`"]), (text(i=1, n=1), [])):
+        got = js_live.compare({key: rec}, {key: rec}, {key: {**rec, "self1": after}}, shape)
+        assert list(got["private"]) == private and len(got["differences"]) == (not private)
+    bare = {k: v for k, v in rec.items() if k != "self"}
+    assert js_live.compare({key: bare}, {key: bare}, {key: {**bare, "self1": text(i=1, n=0)}}, shape)["differences"]
+
+
+def test_private_state_that_one_side_left_unchanged_in_recorded_calls(tmp_path, make_cfg):
+    old = "export class Log {\n  private last = 0;\n  seen = 0;\n  put(x: any) {\n    if (x.tag() > 5) this.last = 1;\n    return 1;\n  }\n}\n"
+    tests = suite('test("log", () => { new Log().put({ tag: () => 3 }); });', "Log")
+    r = check(tmp_path / "private", make_cfg, old, old.replace("> 5", "> 2"), tests)["Log.put"]
+    assert r.status == diff.UNTESTED and "only private state differs after the edit (`last` of `Log`)" in r.reason, r
+    r = check(tmp_path / "public", make_cfg, old.replace("this.last", "this.seen"), old.replace("this.last", "this.seen").replace("> 5", "> 2"), tests)["Log.put"]
+    assert r.status == diff.DIFFERENT, r
+
+
+def test_long_arguments_that_one_side_left_unchanged_are_written_too(tmp_path, make_cfg):
+    old = "export class In { private k = 0; bump() { this.k++; } }\nexport class Log {\n  put(x: any) {\n    if (x.tag() > 5) x.a.bump();\n    return 1;\n  }\n}\n"
+    tests = suite('test("log", () => { new Log().put({ a: new In(), pad: "z".repeat(7000), tag: () => 3 }); });', "Log, In")
+    r = check(tmp_path, make_cfg, old, old.replace("> 5", "> 2"), tests)["Log.put"]
+    assert r.status == diff.UNTESTED and "`k` of `In`" in r.reason, r
+
+
+@pytest.mark.parametrize("where", ["this", "arguments"])
+def test_what_is_too_long_is_not_written_again_for_every_call(tmp_path, make_cfg, monkeypatch, where):
+    old = "export class Doc {\n  text: string;\n  private n = 0;\n  constructor(text: string) { this.text = text; }\n  at(x: any) {\n    if (x.n() > 5) this.n = 1;\n    return 1;\n  }\n}\n"
+    big, pad = ('"x".repeat(300000)', '""') if where == "this" else ('""', '"x".repeat(300000)')
+    tests = suite(f'test("doc", () => {{ const d = new Doc({big}); for (let i = 0; i < 30; i++) d.at({{ n: () => 0, i, pad: {pad} }}); }});', "Doc")
+    sizes, read = [], js_live._records
+    monkeypatch.setattr(js_live, "_records", lambda path, *a: (sizes.append(Path(path).stat().st_size), read(path, *a))[1])
+    r = check(tmp_path, make_cfg, old, old.replace("this.n = 1", "this.n = 2"), tests)["Doc.at"]
+    assert r.live_calls == 30 and len(sizes) == 3 and max(sizes) < 100_000, (sizes, r)
+
+
+def test_a_pass_of_the_other_inputs_does_not_hide_private_state_in_recorded_calls(tmp_path, make_cfg):
+    old = "export class Log {\n  private last: unknown = 0;\n  put(x: any) {\n    this.last = x?.tag ? 1 : 0;\n    return 1;\n  }\n}\n"
+    tests = suite('test("log", () => { new Log().put({ tag() {} }); });', "Log")
+    r = check(tmp_path, make_cfg, old, old.replace("? 1 : 0", "? 2 : 0"), tests)["Log.put"]
+    assert r.status == diff.UNTESTED and "`last` of `Log`" in r.reason and "more showed no difference" in r.reason, r
+
+
 def test_a_constructor_is_judged_on_the_object_it_makes(tmp_path, make_cfg):
     new = BOX.replace("this.items.push(start)", "this.items.push(start, start)")
     r = check(tmp_path, make_cfg, BOX, new, BOX_TEST)["Box.constructor"]

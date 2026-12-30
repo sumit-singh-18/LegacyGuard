@@ -163,7 +163,8 @@ class NodeResult:
     differences: list = field(default_factory=list)
     outcomes: dict = field(default_factory=dict)
     overlooked: dict = field(default_factory=dict)  # runner.js_shape: {what the edit's form explains: calls}
-    stored: list = field(default_factory=list)      # private fields whose contents could not be compared
+    private: list = field(default_factory=list)     # private fields that differed in calls that were otherwise the same
+    private_calls: int = 0                          # those calls: no evidence of a difference nor of its absence
 
 
 OPAQUE_REASON = "it returns a function on every input, and a call alone does not show what that function does"
@@ -206,7 +207,7 @@ def _show(o: dict) -> str:
 def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[dict], changed_old: list[int],
             changed_new: list[int], qualname: str = "target", shape=None) -> NodeResult:
     from runner import js_shape
-    compared, noisy, blocked, diffs, overlooked, stored = [], 0, {}, [], {}, {}
+    compared, noisy, blocked, diffs, overlooked, private, private_calls = [], 0, {}, [], {}, {}, 0
     imp = [o for o in new if o.get("k") == "setup_failed" and str(o.get("error", "")).startswith("import:")]
     if new and len(imp) == len(new) and any(o.get("k") in ("return", "raise", "blocked") for o in old_a):
         why = str(imp[0].get("error", ""))[8:]
@@ -229,13 +230,15 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
             noisy += 1
             continue
         if comparable(a) != comparable(n):
-            settled = js_shape.settle(comparable(a), comparable(n), shape, (a.get("args_canon"), n.get("args_canon")))
+            settled = js_shape.settle(comparable(a), comparable(n), shape)
+            if settled and settled.private:
+                private.update(dict.fromkeys(settled.private))
+                private_calls += 1
+                continue
             if settled:
                 for what in settled.notes:
                     overlooked[what] = overlooked.get(what, 0) + 1
-                stored.update(dict.fromkeys(settled.stored))
-                if not settled.stored:
-                    compared.append((a, n))
+                compared.append((a, n))
                 continue
             diffs.append({"input": it, "old": comparable(a), "new": comparable(n), "recipe": n.get("recipe"),
                           "args_canon": a.get("args_canon")})
@@ -258,9 +261,11 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
                           unreached={"old": miss_old, "new": miss_new})
     res = NodeResult("untested", compared=len(compared), reached_old=reached_old, reached_new=reached_new,
                      unreached={"old": miss_old, "new": miss_new}, noisy=noisy, blocked=blocked, overlooked=overlooked,
-                     stored=list(stored))
-    if stored:
-        res.reason = js_shape.stored_reason(res.stored)
+                     private=list(private), private_calls=private_calls)
+    if private:
+        # Never a pass, also when the other calls ran every changed line: what is stored differently after some calls may
+        # show in a later one, and the calls that show it are the ones where the edit had an effect.
+        res.reason = js_shape.private_reason(res.private, private_calls, len(compared))
         return res
     if not compared:
         if blocked:
@@ -513,16 +518,23 @@ def _outcome_text(o: dict) -> str:
     return out
 
 
-def _first_difference(x, y, path: str) -> tuple[str, str, str] | None:
-    """(where, old text, new text) of the first place two canonical values differ."""
+def _kind(c) -> str:
+    c = c if isinstance(c, dict) else {}
+    return c.get("cls") or {"list": "array", "dict": "object", "v": type(c.get("v")).__name__.replace("str", "string")}.get(c.get("t")) or str(c.get("t"))
+
+
+def _first_difference(x, y, path: str, hidden=()) -> tuple[str, str, str] | None:
+    """(where, old text, new text) of the first place two canonical values differ. hidden: (class, field) to pass over."""
     if x == y:
         return None
     if isinstance(x, dict) and isinstance(y, dict) and x.get("t") == y.get("t"):
         t, a, b = x.get("t"), x.get("v"), y.get("v")
         if t == "list" and isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
-            return next((d for i, (p, q) in enumerate(zip(a, b)) if (d := _first_difference(p, q, f"{path}[{i}]"))), None)
+            return next((d for i, (p, q) in enumerate(zip(a, b)) if (d := _first_difference(p, q, f"{path}[{i}]", hidden))), None)
         if t == "obj" and x.get("cls") == y.get("cls") and isinstance(x.get("state"), dict) and isinstance(y.get("state"), dict):
-            return _first_difference(x["state"], y["state"], path)
+            seen = [{**s, "v": [p for p in s["v"] if (x["cls"], p[0].get("v")) not in hidden]} if hidden and s.get("t") == "dict" else s
+                    for s in (x["state"], y["state"])]
+            return _first_difference(*seen, path, hidden)
         if t == "dict" and isinstance(a, list) and isinstance(b, list):
             left, right = ({json.dumps(k, sort_keys=True): (k, v) for k, v in side} for side in (a, b))
             for key in [*left, *(k for k in right if k not in left)]:
@@ -530,15 +542,20 @@ def _first_difference(x, y, path: str) -> tuple[str, str, str] | None:
                 at = f"{path}.{k['v']}" if isinstance(k, dict) and isinstance(k.get("v"), str) else f"{path}[{js_display(k)}]"
                 if key not in left or key not in right:
                     return (at, *(js_display(side[key][1]) if key in side else "absent" for side in (left, right)))
-                if d := _first_difference(left[key][1], right[key][1], at):
+                if d := _first_difference(left[key][1], right[key][1], at, hidden):
                     return d
-    return path, js_display(x), js_display(y)
+            if hidden:
+                return None
+    old, new = js_display(x), js_display(y)
+    if old == new and _kind(x) != _kind(y):  # an array that became a typed one prints the same
+        old, new = f"{_kind(x)} {old}", f"{_kind(y)} {new}"
+    return path, old, new
 
 
-def pair_text(old: dict, new: dict, given: dict | None = None) -> tuple[str, str]:
+def pair_text(old: dict, new: dict, given: dict | None = None, private=()) -> tuple[str, str]:
     """Both outcomes in words, with the first place where what the call did to its arguments differs, and the first place
     `this` or the result differs when the texts alone do not show it. given: {"args", "self"} before the call, for a side
-    that reports "unchanged" as None."""
+    that reports "unchanged" as None. private: (class, field) of private fields, named only when nothing else differs."""
     before, after = _outcome_text(old), _outcome_text(new)
 
     def add(d) -> None:
@@ -548,8 +565,8 @@ def pair_text(old: dict, new: dict, given: dict | None = None) -> tuple[str, str
     sides = [{k: (o.get("state") or {}).get(k) or (given or {}).get(k) for k in ("args", "self")} for o in (old, new)]
     a, b = sides[0]["args"], sides[1]["args"]
     if a and b and a != b:
-        rows = zip(a.get("v") or [], b.get("v") or [])
-        add(next((d for i, (p, q) in enumerate(rows) if (d := _first_difference(p, q, f"argument {i + 1}"))), None))
+        rows = list(zip(a.get("v") or [], b.get("v") or []))
+        add(next((d for hidden in (private, ()) for i, (p, q) in enumerate(rows) if (d := _first_difference(p, q, f"argument {i + 1}", hidden))), None))
     elif bool(a) != bool(b):
         before, after = (f"{x}, then its arguments {'changed' if s else 'unchanged'}" for x, s in ((before, a), (after, b)))
     if before == after and sides[0]["self"] and sides[1]["self"]:
@@ -604,12 +621,12 @@ def _read(root: str, rel: str) -> str | None:
         return None
 
 
-MAX_SHAPE_FILES = 20  # (guess) files a target imports that are read for renamed classes and fields
+MAX_SHAPE_FILES = 20  # (guess) files a target imports that are read for their classes
 
 
 def shape_of(baseline_root: str, work_root: str, t):
     """runner.js_shape.read for a target: its own file, the edited function's file for a caller, and the project files these
-    import, since the edit may have renamed a class there."""
+    import, whose classes the values may be of."""
     from lang import typescript as T
     from runner import js_shape, ts_inputs
     own = [t.file, *([t.callee_file] if t.via and t.callee_file and t.callee_file != t.file else [])]
@@ -621,7 +638,11 @@ def shape_of(baseline_root: str, work_root: str, t):
         near = []
     for f in list(dict.fromkeys(near))[:MAX_SHAPE_FILES]:
         texts.setdefault(f, (_read(baseline_root, f), _read(work_root, f)))
-    return js_shape.read([(old, new, T.dialect_for(f)) for f, (old, new) in texts.items()], "" if t.via else t.qualname)
+    shape = js_shape.read([(old, new, T.dialect_for(f)) for f, (old, new) in texts.items()], "" if t.via else t.qualname)
+    cls, _, name = t.qualname.rpartition(".")
+    cls = cls.rpartition(".")[2]
+    shape.owner, shape.made = shape.classes.get(cls, cls), bool(cls) and name == "constructor"
+    return shape
 
 
 def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
@@ -669,9 +690,10 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
         og, ng = (t.callee_old_gate, t.callee_new_gate) if t.via else (t.old_gate, t.new_gate)
         old_lines = [ln for a, b in og for ln in range(a, b + 1)]
         new_lines = [ln for a, b in ng for ln in range(a, b + 1)]
+        shape = shape_of(baseline_root, work_root, t)
         res = check(baseline_root, work_root, t.file, t.qualname, items, old_lines, new_lines, sandbox=sandbox,
-                    gate_file=t.callee_file if t.via else None, deadline=deadline, shape=shape_of(baseline_root, work_root, t))
-        r.overlooked, r.stored = dict(res.overlooked), list(res.stored)
+                    gate_file=t.callee_file if t.via else None, deadline=deadline, shape=shape)
+        r.overlooked, r.private, r.private_calls = dict(res.overlooked), list(res.private), res.private_calls
         r.inputs_tried = len(items)
         r.inputs_compared = res.compared
         r.dropped_nondeterministic = res.noisy
@@ -683,7 +705,7 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
             r.status = differ.DIFFERENT
             for d in res.differences:
                 it = d["input"]
-                before, after = pair_text(d["old"], d["new"])
+                before, after = pair_text(d["old"], d["new"], private=shape.unseen())
                 r.differences.append({"call": call_text(t, it, d.get("args_canon")), "before": before, "after": after,
                                       "source": "harness" if it.get("harness") else it.get("source", "grid"),
                                       "before_raw": d["old"], "after_raw": d["new"], "special": False, "noise": False,
@@ -700,7 +722,7 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
             continue
         r.reason = res.reason
         if res.status == "untested":
-            missed = [[ln, ln] for ln in res.unreached.get("old", [])]
+            missed = [[ln, ln] for ln in res.unreached.get("old", [])] if not res.private else []
             if missed and t.source and not t.via:
                 try:
                     chains = lang.for_path(t.file).guard_chain(t.source, t.source_start, missed)
@@ -709,7 +731,7 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
                     r.reason += "; " + " ".join(c["text"] for c in chains[:2])
                 except Exception:  # noqa: BLE001 - the reason goes out without chains
                     pass
-            if res.blocked and not res.compared:
+            if res.blocked and not res.compared and not res.private:
                 kind = sorted(res.blocked)[0]
                 r.reason = differ.BLOCK_REASON.get(kind, res.reason)
             continue

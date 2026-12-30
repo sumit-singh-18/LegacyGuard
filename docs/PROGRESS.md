@@ -486,3 +486,7 @@ until the reviewer passes it. Newest entries at the bottom.
   differently when recorded (411 before), all 3 also before. CI now compiles with the real `typescript` and `ts-jest`.
 - **Found by it, open:** a wrong pass in the ordinary Node check when every input throws before the changed line; live replay skipped for a file whose
   function holds an empty nested function.
+- **Alarms from private state:** one rule in place of a list of forms (`runner/js_shape.py`). On the used projects: htmlparser2 harmless alarms 25 -> 0
+  functions, finds 31 -> 18 of 58; express-validator finds 33 -> 30 of 57. The lost finds are reported as not checked, with the fields named. Two review rounds.
+- **Found by the reviews, open on main (TypeScript, wrong passes):** `1` changed to `true`; a `Map` against an object; an error's own fields; items past the
+  200th; a function whose every input threw. Fixed on a branch, in review.
