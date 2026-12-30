@@ -7,10 +7,10 @@ read-only), then compares the outcomes with the same rules as the Python check:
 - an input blocked (file write, network, subprocess) or not set up in any run is not compared;
 - an input whose OLD and NEW outcomes differ makes the target DIFFERENT, with a counterexample;
 - otherwise VERIFIED only when every changed line ran: old-tree lines in OLD-A, new-tree lines in NEW, on compared
-  inputs only; else UNTESTED with the reach (or the reason nothing was compared).
+  inputs only; else UNTESTED with the reach (or the reason nothing was compared). V8's counts are confirmed first by one
+  more run in each tree with the changed lines reporting (`_really_ran`).
 
-The guard does not parse TS/JS here: the caller gives the target, the changed lines and the inputs (the TS adapter,
-step 2, will). Standard library only."""
+The caller gives the target, the changed lines and the inputs."""
 from __future__ import annotations
 
 import json
@@ -74,7 +74,8 @@ CHECK_S = 60.0  # (as the Python check's timeout_s) all functions of one check t
 
 def run_tree(root: str, file: str, qualname: str, items: list[dict], *, sandbox: str = "auto",
              item_timeout_s: float = ITEM_TIMEOUT_S, binary: str | None = None, source: str | None = None,
-             gate_file: str | None = None, restarts: int = MAX_RESTARTS, deadline: float | None = None) -> list[dict]:
+             gate_file: str | None = None, restarts: int = MAX_RESTARTS, deadline: float | None = None,
+             gate_source: str | None = None) -> list[dict]:
     """Runner processes on one tree. An input that loops for ever is marked "timeout" by the runner's watchdog, which
     ends the process (a crash marks the first missing input "crash"); a fresh process then runs the rest (at most
     `restarts` times and until `deadline`, time.monotonic()), else they are "not_run"."""
@@ -84,7 +85,7 @@ def run_tree(root: str, file: str, qualname: str, items: list[dict], *, sandbox:
         if deadline is not None and deadline - time.monotonic() < 0.5:
             break
         got = _run_once(root, file, qualname, rest, sandbox=sandbox, item_timeout_s=item_timeout_s, binary=binary,
-                        source=source, gate_file=gate_file, deadline=deadline)
+                        source=source, gate_file=gate_file, deadline=deadline, gate_source=gate_source)
         if any(o.get("k") == "timeout" for o in got):
             item_timeout_s = min(item_timeout_s, AFTER_TIMEOUT_S)
         cut = next((i for i, o in enumerate(got) if o.get("k") == "not_run"), len(got))
@@ -97,7 +98,7 @@ def run_tree(root: str, file: str, qualname: str, items: list[dict], *, sandbox:
 
 def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox: str, item_timeout_s: float,
               binary: str | None, source: str | None = None, gate_file: str | None = None,
-              deadline: float | None = None) -> list[dict]:
+              deadline: float | None = None, gate_source: str | None = None) -> list[dict]:
     binary = binary or node()
     if not binary:
         return [{"id": it["id"], "k": "setup_failed", "error": "node not installed"} for it in items]
@@ -109,7 +110,8 @@ def _run_once(root: str, file: str, qualname: str, items: list[dict], *, sandbox
                                     "timeout_ms": int(item_timeout_s * 1000), "items": items,
                                     "aliases": ts_config.aliases(os.path.realpath(root)),
                                     **({"source": source} if source is not None else {}),
-                                    **({"gate_file": gate_file} if gate_file and gate_file != file else {})}))
+                                    **({"gate_file": gate_file} if gate_file and gate_file != file else {}),
+                                    **({"gate_source": gate_source} if gate_source is not None and gate_file and gate_file != file else {})}))
         cmd = _sandboxed([binary, "--no-warnings", str(RUNNER), str(spec)], binary, [work], [root], sandbox)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("NODE_", "npm_"))}
         env.update({"TZ": "UTC", "LANG": "C", "LC_ALL": "C"})
@@ -165,6 +167,7 @@ class NodeResult:
     overlooked: dict = field(default_factory=dict)  # runner.js_shape: {what the edit's form explains: calls}
     private: list = field(default_factory=list)     # private fields that differed in calls that were otherwise the same
     private_calls: int = 0                          # those calls: no evidence of a difference nor of its absence
+    unsure: bool = False  # a reached line is known only from V8's counts, or only roughly (LOOSE_NOTE)
 
 
 OPAQUE_REASON = "it returns a function on every input, and a call alone does not show what that function does"
@@ -291,6 +294,46 @@ def compare(old_a: list[dict], old_b: list[dict], new: list[dict], items: list[d
     return res
 
 
+LOOSE_NOTE = "some of these lines could not be followed exactly"
+
+
+def _marked(root: str, rel: str, changed: list[int]) -> tuple | None:
+    """runner.js_reach.mark of a tree's file. Not for threads: they would share one parser."""
+    try:
+        from lang import typescript as T
+        from runner import js_reach
+        return js_reach.mark((Path(root) / rel).read_text(), T.dialect_for(rel), changed)
+    except Exception:  # noqa: BLE001 - the rule for calls that returned holds then
+        return None
+
+
+def _really_ran(root: str, file: str, qualname: str, items: list[dict], got: list[dict], changed: list[int], marked: tuple | None, *,
+                sandbox: str, item_timeout_s: float, gate_file: str | None, deadline: float | None) -> tuple[list[dict], set]:
+    """(`got` with each outcome's `lines` cut to the changed lines that ran, the lines known only from V8's counts). V8 counts
+    lines that never ran (runner/js_reach.py), so the inputs that count for something run once more on a text whose changed
+    lines report. What cannot be followed so counts only when the call returned."""
+    want = set(changed)
+    use = [i for i, o in enumerate(got) if o.get("k") in ("return", "raise") and want & set(o.get("lines") or ())]
+    if not use or marked and not marked[1]:
+        return got, set()  # not marked: first lines of functions only, whose entries are counted
+    rel = gate_file or file
+    follow, loose = marked[1:] if marked else (want, want)
+    again = run_tree(root, file, qualname, [items[i] for i in use], sandbox=sandbox, item_timeout_s=item_timeout_s, gate_file=gate_file,
+                     deadline=deadline, **({"gate_source": marked[0]} if rel != file else {"source": marked[0]})) if marked else [{}] * len(use)
+    out, sure, weak = list(got), set(), set()
+    for i, o in zip(use, again):
+        a = got[i]
+        lines, returned, reported = set(a["lines"]), a["k"] == "return", "ran" in o
+        # The same outcome shows that the reports changed nothing; the engine's own errors name the code they happened in.
+        same = reported and (comparable(o) == comparable(a) or o.get("k") == a["k"] == "raise" and o.get("type") == a.get("type") == "TypeError")
+        doubt = loose if reported and (same or returned) else follow
+        drop = (follow - set(o["ran"]) if reported else set()) | (set() if returned else doubt)
+        out[i] = {**a, "lines": sorted(lines - drop)}
+        sure |= want & lines - drop - doubt
+        weak |= want & lines & doubt
+    return out, weak - sure
+
+
 def check(old_root: str, new_root: str, file: str, qualname: str, items: list[dict], changed_old: list[int],
           changed_new: list[int], *, sandbox: str = "auto", item_timeout_s: float = ITEM_TIMEOUT_S,
           gate_file: str | None = None, deadline: float | None = None, shape=None) -> NodeResult:
@@ -302,6 +345,19 @@ def check(old_root: str, new_root: str, file: str, qualname: str, items: list[di
                 for root in (old_root, old_root, new_root)]
         old_a, old_b, new = (f.result() for f in futs)
     res = compare(old_a, old_b, new, items, changed_old, changed_new, qualname, shape)
+    if res.status == "verified" or res.status == "untested" and (res.reached_old or res.reached_new):
+        marks = [_marked(root, gate_file or file, lines) for root, lines in ((old_root, changed_old), (new_root, changed_new))]
+        with ThreadPoolExecutor(2) as pool:
+            sides = [pool.submit(_really_ran, root, file, qualname, items, got, lines, marked, sandbox=sandbox, item_timeout_s=item_timeout_s,
+                                 gate_file=gate_file, deadline=deadline)
+                     for root, got, lines, marked in ((old_root, old_a, changed_old, marks[0]), (new_root, new, changed_new, marks[1]))]
+            (old_a, weak_old), (new, weak_new) = (f.result() for f in sides)
+        res = compare(old_a, old_b, new, items, changed_old, changed_new, qualname, shape)
+        res.unsure = bool(weak_old & set(res.reached_old) or weak_new & set(res.reached_new))
+        if res.status == "verified" and res.unsure:
+            res.reason = res.reason.replace("every changed line ran", f"every changed line counts as run, but {LOOSE_NOTE}")
+        elif "never ran" in res.reason and (weak_old | weak_new):
+            res.reason += f" ({LOOSE_NOTE})"
     res.outcomes = {"old_a": old_a, "old_b": old_b, "new": new}
     return res
 
@@ -700,6 +756,7 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
         r.statements_total = len(old_lines) + len(new_lines)
         r.statements_reached = len(res.reached_old) + len(res.reached_new)
         r.reached_lines = {"old": res.reached_old, "new": res.reached_new}
+        r.reach_note = LOOSE_NOTE if res.unsure else ""
         r.inputs_completed = sum(1 for o in res.outcomes.get("new", []) if o.get("k") == "return")
         if res.status == "different":
             r.status = differ.DIFFERENT

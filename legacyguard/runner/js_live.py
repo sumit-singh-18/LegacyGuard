@@ -37,6 +37,7 @@ FLOOR_S = 20.0     # as runner/live.py: what live calls get when the other input
 BUDGET_S = 40.0
 NOTE = {"none": "none of the project's tests load the file", "calls": "the tests tried never called it",
         "failed": "the project's tests could not be run", "form": "its form cannot be recorded (a generator, a constructor of a derived class, or a `var` named like a parameter)",
+        "rewrite": "the code that records calls could not be put into the file",
         "eval": "the code that records calls could not be started: it needs eval, which the place where the project's tests run did not allow",
         "hung": "the project's tests ended on the old code but not on the new code within the time limit"}
 FUNCS = (*T.FUNC_NODES, "method_definition")
@@ -370,13 +371,43 @@ def _anchor(source: bytes, fn, ln: int) -> tuple:
         if p.type in ("if_statement", "for_statement", "for_in_statement", "while_statement", "do_statement", "else_clause") \
                 and node.type.endswith("statement") and node.type != "statement_block":
             return ("wrap_statement", node)
-        if p.type == "ternary_expression" and node.id != p.child_by_field_name("condition").id and node.is_named:
+        if p.type == "ternary_expression" and node.id != p.child_by_field_name("condition").id and node.is_named and node.type != "comment":
             return ("wrap", node)
         if p.type == "binary_expression" and node.id == p.child_by_field_name("right").id \
                 and T.text(p.child_by_field_name("operator")) in ("&&", "||", "??"):
             return ("wrap", node)
         node = p
     return ("start",)
+
+
+def _prefix(source: str) -> str:
+    """The start of every added name: one the file does not use."""
+    lg = "__lg_"
+    while lg in source:
+        lg = "_" + lg
+    return lg
+
+
+def _probe_edits(how: tuple, probe: str, deep: int) -> list[tuple]:
+    """The edits (see `_edited`) that put `probe` at a place `_anchor` gave, all but ("start",)."""
+    if how[0] == "before":
+        return [(how[1].start_byte, 5, f"{probe}; ")]
+    if how[0] == "into":
+        return [(how[1].start_byte + 1, 5, f" {probe}; ")]
+    if how[0] == "after":
+        return [(how[1], 5, f" {probe}; ")]
+    if how[0] == "wrap_statement":
+        return [(how[1].start_byte, 4, f"{{ {probe}; "), (how[1].end_byte, -4 - deep, " }")]
+    return [(how[1].start_byte, 6, f"({probe}, "), (how[1].end_byte, -6 - deep, ")")]
+
+
+def _edited(data: bytes, edits: list[tuple]) -> str:
+    """The text with each (byte, order at that byte, text to put there, bytes replaced) applied."""
+    out, at = [], 0
+    for pos, _, text, *cut in sorted(edits, key=lambda e: (e[0], e[1])):
+        out += [data[at:pos], text.encode()]
+        at = pos + sum(cut)
+    return b"".join([*out, data[at:]]).decode()
 
 
 def _tail() -> str:
@@ -397,9 +428,7 @@ def instrument(source: str, dialect: str, watched: list[tuple]) -> str | None:
     `arguments` inside the added arrow function (there TypeScript's ES5 output means the arrow's own)."""
     data = source.encode()
     edits: list[tuple] = []  # (byte, order at that byte, text, bytes replaced)
-    lg = "__lg_"
-    while lg in source:
-        lg = "_" + lg
+    lg = _prefix(source)
     for name, units, names, fresh in watched:
         for place, u in units.items():
             fn, body = u.node, u.node.child_by_field_name("body")
@@ -413,16 +442,8 @@ def instrument(source: str, dialect: str, watched: list[tuple]) -> str | None:
                 probe = f"{lg}r$({json.dumps(f'{ln}|{place}')}{values})"
                 if how[0] == "start":
                     head_probes += probe + ", "
-                elif how[0] == "before":
-                    edits.append((how[1].start_byte, 5, f"{probe}; "))
-                elif how[0] == "into":
-                    edits.append((how[1].start_byte + 1, 5, f" {probe}; "))
-                elif how[0] == "after":
-                    edits.append((how[1], 5, f" {probe}; "))
-                elif how[0] == "wrap_statement":
-                    edits += [(how[1].start_byte, 4, f"{{ {probe}; "), (how[1].end_byte, -4 - deep, " }")]
                 else:
-                    edits += [(how[1].start_byte, 6, f"({probe}, "), (how[1].end_byte, -6 - deep, ")")]
+                    edits += _probe_edits(how, probe, deep)
             is_async = "async " if any(c.type == "async" for c in fn.children) else ""
             ctor = fn.type == "method_definition" and T.text(fn.child_by_field_name("name")) == "constructor"
             args = "arguments" if names[place] is None else "[" + ", ".join(names[place]) + "]"
@@ -435,19 +456,18 @@ def instrument(source: str, dialect: str, watched: list[tuple]) -> str | None:
                 uses = _own_arguments(body) if kind == "renamed" else []
                 kept = f"{';' if at > body.start_byte + 1 else ''}{f' var {lg}a$ = arguments;' if uses or kind == 'variable' else ''}"
                 start = (f" var arguments = {lg}a$;" if kind == "variable" else "") + start
-                edits.append((at, 1, f"{kept} {'' if ctor else 'return '}{call}{{{start}"))
-                edits.append((body.end_byte - 1, -1 - deep, f"}}{after}); "))
+                opening, closing = f"{kept} {'' if ctor else 'return '}{call}{{{start}", f"}}{after}); "
+                if at == body.end_byte - 1:  # an empty body: both go to one byte, where closing comes first
+                    edits.append((at, 1, opening + closing))
+                else:
+                    edits += [(at, 1, opening), (body.end_byte - 1, -1 - deep, closing)]
                 for x in uses:
                     key = "arguments: " if x.type == "shorthand_property_identifier" else ""
                     edits.append((x.start_byte, 9, f"{key}{lg}a$", x.end_byte - x.start_byte))
             else:
                 edits.append((body.start_byte, 1, f"{call}({head_probes}"))
                 edits.append((body.end_byte, -1 - deep, "))"))
-    out, at = [], 0
-    for pos, _, text, *cut in sorted(edits, key=lambda e: (e[0], e[1])):
-        out += [data[at:pos], text.encode()]
-        at = pos + sum(cut)
-    code = b"".join([*out, data[at:]]).decode()
+    code = _edited(data, edits)
     if T.has_errors(code, dialect) and not T.has_errors(source, dialect):
         return None
     tail = _tail().replace("__lg_", lg)
@@ -679,7 +699,7 @@ def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
     # Here, not in the threads below: they would share one parser.
     texts = instrument(old_src, dialect, sides[0]), instrument(new_src, dialect, sides[1])
     if None in texts:
-        return note("failed")
+        return note("rewrite")
     with js_tests.copies(cfg) as held_a, js_tests.copies(cfg) as held_b, js_tests.copies(cfg) as held_n, \
             tempfile.TemporaryDirectory(prefix="lg-js-live-") as tmp, cf.ThreadPoolExecutor(3) as pool:
         tmp = os.path.realpath(tmp)

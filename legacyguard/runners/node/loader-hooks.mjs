@@ -23,6 +23,7 @@ let EXTRA = []; // class names of the target file used as arguments ({"t": "new"
 let ALIASES = []; // tsconfig paths and baseUrl, read by runner/ts_config.py (same matching rule as its candidates())
 let GATE_URL = null; // a caller's run: the edited function's file, loaded so its line offsets match the runner's
 let GATE_TRANSFORMED = null;
+let GATE_SOURCE = null; // the edited function's file with its changed lines reporting (runner/js_reach.py)
 let TRANSFORMED = null; // the target already transformed to JS by the runner (TS that strip mode refuses)
 const EXTS = ["", ".ts", ".mts", ".js", ".mjs", ".cts", ".cjs", "/index.ts", "/index.js"];
 
@@ -35,6 +36,7 @@ export async function initialize(data) {
   TRANSFORMED = data.transformed ?? null;
   GATE_URL = data.gateUrl ?? null;
   GATE_TRANSFORMED = data.gateTransformed ?? null;
+  GATE_SOURCE = data.gateSource ?? null;
   EXTRA = (data.extraNames ?? []).filter((n) => /^[A-Za-z_$][\w$]*$/.test(n));
 }
 
@@ -168,9 +170,11 @@ export async function load(url, context, next) {
   if (url !== TARGET_URL) {
     if (!url.startsWith("file:") || url.includes("/node_modules/")) return next(url, context);
     const path = fileURLToPath(url);
-    if (!isTs(path)) return next(url, context);
-    const raw = readFileSync(path, "utf8");
+    const given = url === GATE_URL ? GATE_SOURCE : null;
+    if (!isTs(path) && given === null) return next(url, context);
+    const raw = given ?? readFileSync(path, "utf8");
     const cjs = isCommonJs(path, raw);
+    if (!isTs(path)) return { format: cjs ? "commonjs" : "module", source: cjs ? raw : wholePackages(raw, path), shortCircuit: true };
     const done = url === GATE_URL && GATE_TRANSFORMED !== null;
     const js = done ? (cjs ? GATE_TRANSFORMED : elideTypeImports(GATE_TRANSFORMED) + typeExports(raw, GATE_TRANSFORMED)) : toJs(raw, url, cjs);
     const source = cjs ? js : wholePackages(js, path);

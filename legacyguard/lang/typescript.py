@@ -188,7 +188,7 @@ def has_errors(source: str | bytes, dialect: str = "typescript") -> bool:
 
 _TYPE_NODES = {"type_annotation", "type_parameters", "type_arguments", "asserts_annotation", "type_predicate_annotation",
                "implements_clause", "type_alias_declaration", "interface_declaration", "abstract_method_signature",
-               "method_signature", "function_signature", "override_modifier"}
+               "method_signature", "function_signature"}
 _PARAMS = ("required_parameter", "optional_parameter")
 
 
@@ -201,6 +201,8 @@ def _is_type(n) -> bool:
         return False
     if n.type in ("accessibility_modifier", "readonly"):
         return p.type not in _PARAMS  # `constructor(private x)` assigns a field
+    if n.type == "override_modifier":  # so does `constructor(override x)`
+        return p.type not in _PARAMS or any(c.type in ("accessibility_modifier", "readonly") for c in p.children)
     if n.type in ("?", "!"):
         return p.type in ("optional_parameter", "public_field_definition", "variable_declarator", "non_null_expression")
     if p.type in ("as_expression", "satisfies_expression"):
@@ -264,33 +266,85 @@ def _node_at(source: str, line: int, dialect: str):
 
 def same_code(before: str, after: str, b: Symbol, a: Symbol, dialect: str) -> bool:
     nb, na = _node_at(before, b.line_start, dialect), _node_at(after, a.line_start, dialect)
-    return nb is not None and na is not None and _tokens(nb) == _tokens(na)
+    return nb is not None and na is not None and _shape(nb) == _shape(na)
 
 
-_NOISE_LINE = re.compile(r"^\s*(?:[{}()\[\];,]+\s*)*(?://.*|/\*.*\*/\s*|\*.*|/\*.*)?$")
+def _shape(node) -> list[str]:
+    """The tree as it runs: its named nodes and tokens. Left out: comments, types, what wraps something for the type checker
+    (`x as T`, `x!`, `x?: T`), and the semicolons and trailing commas that only a formatter adds or takes away. Semicolons and
+    commas that mean something stay: in a `for` header, an empty statement, a gap in an array, after a field named like the first
+    word of the next member (`get;` before `x() {}`)."""
+    out = []
+
+    def walk(n):
+        if n.type == "comment" or _is_type(n):
+            return
+        if n.child_count == 0 or n.type in ("string", "template_string"):
+            out.append(text(n))
+            return
+        wrapper = n.type in ("as_expression", "satisfies_expression", "non_null_expression", "type_assertion", "required_parameter", "optional_parameter")
+        out.extend([] if wrapper else ["<" + n.type])
+        kids = [c for c in n.children if c.type != "comment"]
+        for i, c in enumerate(kids):
+            if c.type == ";" and n.type not in ("for_statement", "empty_statement") \
+                    and not (n.type == "class_body" and i and text(kids[i - 1]) in ("static", "get", "set", "accessor")):
+                continue
+            if c.type == "," and 0 < i < len(kids) - 1 and kids[i + 1].type in (")", "]", "}") and kids[i - 1].type not in (",", "["):
+                continue
+            walk(c)
+        out.extend([] if wrapper else [">"])
+    walk(node)
+    return out
 
 
-def _code_line(line: str) -> bool:
-    return bool(line.strip()) and not _NOISE_LINE.match(line)
+def _code_rows(source: str, dialect: str) -> tuple[set[int], dict[int, int]]:
+    """The rows (0-based) with code on them: a token that is neither part of a comment nor a bracket, comma or semicolon. Read from
+    the tree, because a row that begins with `*` or `/*` may be code (`* rate`, `/* why */ n + 1`). Then the blank rows inside a
+    text of several rows, each with the row the text starts on: nothing can say of a blank row that it ran."""
+    out, blank, stack, rows = set(), {}, [parse(source, dialect).root_node], source.split("\n")
+    while stack:
+        n = stack.pop()
+        if n.type in ("comment", "html_comment"):
+            continue
+        if n.child_count and n.type != "template_string":
+            stack.extend(n.children)
+        elif n.end_byte > n.start_byte and n.type not in _BRACKETS:
+            for row in range(n.start_point[0], n.end_point[0] + 1):
+                if rows[row].strip():
+                    out.add(row)
+                else:
+                    blank[row] = n.start_point[0]
+    return out, blank
+
+
+_BRACKETS = set("{}()[];,")
 
 
 def changed_lines(b: Symbol, a: Symbol, before: str, after: str, dialect: str) -> tuple[list[int], list[int]]:
     """(old lines, new lines) that a line diff of the function's text marks as changed, code lines only. Types are left
-    out: a line whose types alone changed runs the same."""
+    out: a line whose types alone changed runs the same. For two functions whose code differs there is always a line: an edit without
+    one would not be checked, and nobody would be told."""
     def lines(source, sym):
-        whole, bare = source.split("\n"), erase_types(source, dialect).split("\n")
+        text = erase_types(source, dialect)
+        whole, bare = source.split("\n"), text.split("\n")
         span = slice(sym.line_start - 1, sym.line_end)
         return bare[span], [x.strip() if x == w else re.sub(r"\s*([^\w\s])\s*", r"\1", x.strip())
-                            for x, w in zip(bare[span], whole[span])]
-    (old, old_keys), (new, new_keys) = lines(before, b), lines(after, a)
-    o_out, n_out = [], []
-    sm = difflib.SequenceMatcher(None, old_keys, new_keys, autojunk=False)
-    for tag, i1, i2, j1, j2 in sm.get_opcodes():
-        if tag == "equal":
-            continue
-        o_out += [b.line_start + i for i in range(i1, i2) if _code_line(old[i])]
-        n_out += [a.line_start + j for j in range(j1, j2) if _code_line(new[j])]
-    return o_out, n_out
+                            for x, w in zip(bare[span], whole[span])], _code_rows(text, dialect)
+    (old, old_keys, (old_code, old_blank)), (new, new_keys, (new_code, new_blank)) = lines(before, b), lines(after, a)
+
+    def differing(left, right, old_row, new_row):
+        """The changed rows, each as the row that `old_row` or `new_row` gives for it (None: left out)."""
+        o_out, n_out = set(), set()
+        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, left, right, autojunk=False).get_opcodes():
+            if tag != "equal":
+                o_out |= {old_row(b.line_start - 1 + i) for i in range(i1, i2)}
+                n_out |= {new_row(a.line_start - 1 + j) for j in range(j1, j2)}
+        return tuple([row + 1 for row in sorted(x - {None})] for x in (o_out, n_out))
+    found = differing(old_keys, new_keys, lambda i: i if i in old_code else None, lambda j: j if j in new_code else None)
+    if not any(found):   # a bracket or a comma alone, or a blank row inside a text: there the row the text starts on
+        found = differing(old_keys, new_keys, lambda i: i if old[i - b.line_start + 1].strip() else old_blank.get(i),
+                          lambda j: j if new[j - a.line_start + 1].strip() else new_blank.get(j))
+    return found if any(found) else differing(old, new, lambda i: i, lambda j: j)
 
 
 def targetable(qualname: str, kind: str, by_name: dict) -> bool:

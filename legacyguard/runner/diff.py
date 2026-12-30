@@ -169,6 +169,7 @@ class Result:
     live_noisy: int = 0
     live_reached: int = 0
     live_note: str = ""
+    reach_note: str = ""  # TS/JS: how sure "reached" is, when it is not
     overlooked: dict = field(default_factory=dict)  # TS/JS (runner/js_shape.py): {what follows from the edit's own form: calls}
     private: list = field(default_factory=list)     # TS/JS: private fields that differed in calls that were otherwise the same
     private_calls: int = 0                          # ... those calls, which show neither a change nor its absence
@@ -1197,7 +1198,7 @@ def reached_text(r: Result) -> str:
     if r.route_deleted:
         ran = "the old handler ran" if r.statements_reached else "the old handler never ran"
         return f"{ran} ({r.requests_reached} of {r.inputs_compared} requests ran it)" if r.inputs_compared else ran
-    text = f"reached {r.statements_reached} of {r.statements_total} changed statements"
+    text = f"reached {r.statements_reached} of {r.statements_total} changed statements" + (f" ({r.reach_note})" if r.reach_note else "")
     if r.route and r.inputs_compared:
         text += f" ({r.requests_reached} of {r.inputs_compared} requests reached them)"
     return text

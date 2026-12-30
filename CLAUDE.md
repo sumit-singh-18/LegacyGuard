@@ -1134,8 +1134,14 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   every `Map` was recorded empty. Eval refused: not recorded, with the reason. What `instrument` puts into the functions is still compiled, so no
   spread, for-of or `arguments` in the added arrow function: `_arguments_kind` decides how the name `arguments` moves with the body (renamed, left alone, or a
   `var`), and a wrong decision there hides changes. Check a change to it with random functions, original against recorded, not with hand-written cases only.
-  **Open faults:** (a) in the ordinary Node check, changed lines behind an early throw count as run when every input throws; (b) an empty nested
-  function (`() => {}`) in a watched function makes `instrument` give None: live replay is skipped for that file, with a wrong note.
+- **Lines that really ran (2026-12-29, `runner/js_reach.py`, `node_diff._really_ran`):** V8 has no counter after a call that throws, nor for parts that may be
+  left out (arguments of `x?.f(...)`, the right side of `a ??= b`, defaults), so such lines counted as run: wrong passes. A pass now needs one more run in
+  each tree on a text whose changed lines report themselves. "every changed line counts as run, but some of these lines could not be followed exactly" (also in
+  the note and the ledger, `reach_note`) = V8 alone, or a loose line. A difference never depends on it. A line stands for the first code on it. Check a change to
+  `mark` with random functions (behaviour with and without the reports; a line that begins with a traced call and never ran). `typescript.same_code` compares
+  shapes of the tree: a formatter's commas and semicolons are no edit.
+  **Open:** live replay places its own reports (`js_live.instrument`) when the statement starts, so there the same lines still count as run; one-line
+  forms (`y ??= 1;`) count with their statement.
 - `tests/test_undefined_names.py` finds names nobody defined in the guard's code: hooks fail open, so a missing import only made a check do less.
 - `tools/ts_replay.py --jobs` uses processes: `ts_inputs` keeps the current target in module variables, so threads mixed them up.
 - Tests: `tests/test_js_tests.py` (real tools when `LEGACYGUARD_TEST_JS` names a folder with vitest and jest; CI installs them),

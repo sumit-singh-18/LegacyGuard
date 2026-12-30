@@ -484,8 +484,9 @@ until the reviewer passes it. Newest entries at the bottom.
 - **ES5 fault fixed:** recording code of live replay as a string, run in the test's realm; `Map` was recorded empty too. Five review rounds: the way the
   name `arguments` moves with a function's body gave wrong passes in rare sloppy-mode forms. Last random run by the reviewer: of 2000 functions 3 behave
   differently when recorded (411 before), all 3 also before. CI now compiles with the real `typescript` and `ts-jest`.
-- **Found by it, open:** a wrong pass in the ordinary Node check when every input throws before the changed line; live replay skipped for a file whose
-  function holds an empty nested function.
+- **Found by it, fixed the same day (`runner/js_reach.py`):** a wrong pass in the ordinary Node check when the changed line never ran (every input throws before it, or
+  the line is in a part that was skipped); live replay skipped for a file whose function holds an empty nested function. Three review rounds. On 62 used commits no
+  status changed. **Still open:** the same lines in live replay.
 - **Alarms from private state:** one rule in place of a list of forms (`runner/js_shape.py`). On the used projects: htmlparser2 harmless alarms 25 -> 0
   functions, finds 31 -> 18 of 58; express-validator finds 33 -> 30 of 57. The lost finds are reported as not checked, with the fields named. Two review rounds.
 - **Found by the reviews, open on main (TypeScript, wrong passes):** `1` changed to `true`; a `Map` against an object; an error's own fields; items past the

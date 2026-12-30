@@ -5,6 +5,7 @@
 //
 // Usage: node runner.mjs <spec.json>   spec: {root, file, qualname, out, timeout_ms?, source?, items: [...]}
 //   source: the target file's text to run instead of the file (a planted bug); line numbers must stay the same.
+//   gate_source: the same for gate_file. Text made by runner/js_reach.py reports the changed lines it runs: outcome "ran".
 //   item: {id, args: [...]}                         plain inputs (lgcanon.decode form)
 //         {id, harness: "/abs/h.ts", seed: N, log?}  a harness recipe (generate(rng)); log replays a recipe
 //         {id, harness: "/abs/h.ts", example: i}     the i-th record of the harness's examples()
@@ -65,7 +66,7 @@ const { gen: GEN, map: LINE_MAP } = prepare(TARGET_PATH, TARGET_URL, RAW);
 const GATE_PATH = spec.gate_file ? `${ROOT}/${spec.gate_file}` : TARGET_PATH;
 const GATE_URL = pathToFileURL(GATE_PATH).href;
 const GATE = GATE_PATH === TARGET_PATH ? { gen: GEN, map: LINE_MAP }
-  : (() => { try { return prepare(GATE_PATH, GATE_URL, readFileSync(GATE_PATH, "utf8")); } catch { return { gen: "", map: null }; } })();
+  : (() => { try { return prepare(GATE_PATH, GATE_URL, spec.gate_source ?? readFileSync(GATE_PATH, "utf8")); } catch { return { gen: "", map: null }; } })();
 
 function decodeMap(code) {
   const m = /\/\/# sourceMappingURL=data:application\/json[^,]*base64,([A-Za-z0-9+/=]+)\s*$/.exec(code);
@@ -115,7 +116,8 @@ const EXTRA_NAMES = [...new Set(NEW_TAGS.filter(([f]) => f === spec.file).map(([
 register(new URL("./loader-hooks.mjs", import.meta.url), {
   data: { root: ROOT, aliases: spec.aliases ?? [], targetUrl: TARGET_URL, targetName: OWNER, sourceOverride: spec.source ?? null,
           transformed: LINE_MAP ? GEN : null, extraNames: EXTRA_NAMES,
-          gateUrl: GATE_URL !== TARGET_URL ? GATE_URL : null, gateTransformed: GATE_URL !== TARGET_URL && GATE.map ? GATE.gen : null },
+          gateUrl: GATE_URL !== TARGET_URL ? GATE_URL : null, gateTransformed: GATE_URL !== TARGET_URL && GATE.map ? GATE.gen : null,
+          gateSource: GATE_URL !== TARGET_URL ? spec.gate_source ?? null : null },
 });
 
 // ---------------------------------------------------------------- blocks (only while a compared call runs)
@@ -356,6 +358,7 @@ for (const [position, item] of spec.items.entries()) {
   out.args_canon = receiver === undefined || !METHOD || METHOD === "constructor" ? canon(args) : canon({ args, self: receiver });
   reset();
   linesRun(); // drop the counts of building the input
+  const ran = globalThis[Symbol.for("legacyguard.ran")] = new Set();
   const deadline = perfNow() + LIMIT;
   CALLING = true;
   useFakeTimers(true);
@@ -380,6 +383,7 @@ for (const [position, item] of spec.items.entries()) {
   }
   if (BLOCKS.length) { out.k = "blocked"; out.blocks = [...new Set(BLOCKS)]; }
   out.lines = linesRun();
+  if (globalThis[Symbol.for("legacyguard.marked")]) out.ran = [...ran];
   out.state = { args: canon(args), self: receiver === undefined || !METHOD || METHOD === "constructor" ? null : canon(receiver) };
   out.ms = Math.round(perfNow() - began);
   write(out);
