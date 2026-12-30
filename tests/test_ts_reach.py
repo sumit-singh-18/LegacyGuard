@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -12,6 +13,7 @@ from conftest import write_tree  # noqa: E402
 from guardlib import ledger  # noqa: E402
 from runner import js_live, js_reach, node_diff  # noqa: E402
 
+COMPILER = Path(os.environ.get("LEGACYGUARD_TEST_JS") or "/nonexistent") / "node_modules" / "typescript"
 pytestmark = pytest.mark.skipif(node_diff.typescript_support() not in ("strip", "transform"), reason="needs Node with type stripping")
 
 
@@ -71,13 +73,13 @@ SKIPPED = {
     "a text of two lines": (H + "  return x?.at(`1\n    2`);\n}\n", 3, "2`", "3`", [[None]], "ab"),
     "a later argument, after a bracket": (H + "  return x?.concat([\n    1\n  ], y ?? 1 + 2)?.length;\n}\n", 4, "1 + 2", "2 + 1", [[None]], [[]]),
     "a later link": (H + "  return x\n    ?.trim()\n    .slice(1);\n}\n", 4, "1", "+1", [[None]], "ab"),
-    "a later link without arguments": (H + "  return x\n    ?.trim()\n    .at();\n}\n", 4, "at()", "at( )", [[None]], "ab"),
+    "a later link without arguments": (H + "  return x\n    ?.trim()\n    .at();\n}\n", 4, "at()", "at(undefined)", [[None]], "ab"),
     "an optional call on its own line": (H + "  return x?.at\n    ?.(1);\n}\n", 3, "1", "+1", [[None]], "ab"),
     **{f"the right side of {op}": (H + f"  let z = x;\n  z {op} {{\n    a: () => 1,\n  }};\n  return typeof z;\n}}\n", 4, "() => 1", "() => 2", *seen)
-       for op, seen in (("??=", ([1], None)), ("||=", ([1], None)), ("&&=", ([[None]], 1)))},
+       for op, seen in (("??=", ([[1]], None)), ("||=", ([[1]], None)), ("&&=", ([[None]], 1)))},
     "a text on the right side of ??=": (H + "  let z = x;\n  z ??= `1\n    2`;\n  return z.length;\n}\n", 4, "2`", "3`", [["a"]], None),
     "a function on the right side of ??=": (H + "  let z = x;\n  z ??=\n    class { static a = 1; };\n  return z.name;\n}\n", 4, "1", "2", [[1]], None),
-    "a default in an array pattern": (H + "  const [\n    a =\n      -1,\n  ] = x;\n  return a;\n}\n", 4, "-1", "- 1", [[[5]]], []),
+    "a default in an array pattern": (H + "  const [\n    a =\n      -1,\n  ] = x;\n  return a;\n}\n", 4, "-1", "-1.0", [[[5]]], []),
     "a default in an object pattern": (H + "  const {\n    length =\n      Number(1),\n  } = x;\n  return length;\n}\n", 4, "1", "+1", [["ab"]], 7),
     "a name with its default": (H + "  const {\n    length = 1,\n  } = x;\n  return length;\n}\n", 3, "1", "+1", [["ab"]], 7),
     "a renamed one": (H + "  const {\n    length: n = 1,\n  } = x;\n  return n;\n}\n", 3, "1", "+1", [["ab"]], 7),
@@ -86,6 +88,8 @@ SKIPPED = {
     "the same in a call": ("export function f(x: any, y = Math.max(\n  2,\n)) {\n  return y;\n}\n", 2, "2", "+2", [[1, 2]], 1),
     "a parameter with its default": ("export function f(x: any,\n  y: any = 1,\n) {\n  return y;\n}\n", 2, "1", "+1", [[1, 2]], 1),
     "a function as the default": ("export function f(x: any,\n  y: any = () => 1,\n) {\n  return y.name;\n}\n", 2, "=> 1", "=> 2", [[1, 2]], 1),
+    "a method behind && and before a type assertion": (H + "  const o = { v: 5, m(k: any) { return this.v + k; } };\n  return x &&\n    o.m!(1);\n}\n", 4, "1", "+1", [[0]], 1),
+    "an operator at the start of a line of an arrow function": (H + "  const g = (a: any) =>\n    a\n    || 1 + 2;\n  return g(x);\n}\n", 4, "1 + 2", "2 + 1", [[5]], 0),
     "a clause that is only fallen into": (H + "  switch (x) {\n    case 1:\n    case 2: return 5;\n  }\n  return 6;\n}\n", 4, "2", "+2", [[1]], 2),
 }
 
@@ -359,6 +363,13 @@ module.exports = { f }
 """
 
 
+def test_a_name_of_a_const_enum_on_its_own_line_is_not_computed():
+    text = "const enum E { B }\nexport function f(x: any) {\n  const a = E\n    .B;\n  x\n    .b();\n  x\n    .c = a;\n  return y && x\n    .m!(E\n    .B.toFixed());\n}\n"
+    code = js_reach.mark(text, "typescript", [4, 6, 8, 10, 11])[0]
+    assert "(__lg_r$(4), E\n    .B)" in code and '[(__lg_r$(6), "b")]()' in code and '[(__lg_r$(8), "c")] = a' in code, code
+    assert "y && (__lg_r$(10), x)\n    .m!(" in code and "(__lg_r$(11), E\n    .B).toFixed()" in code, code
+
+
 def test_a_marked_file_behaves_the_same_and_says_which_lines_ran(tmp_path):
     lines = FORMS.split("\n")
     text, marked, loose = js_reach.mark(FORMS, "javascript", list(range(1, len(lines) + 1)))
@@ -399,6 +410,277 @@ def test_live_replay_leaves_the_same_forms_as_they_are(tmp_path):
     env = {**{k: v for k, v in os.environ.items() if not k.startswith("NODE_")}, "LG_LIVE_OUT": str(tmp_path / "out")}
     got = [subprocess.run([node_diff.node(), "-e", calls, str(tmp_path / n)], capture_output=True, text=True, timeout=30, env=env) for n in ("old.cjs", "new.cjs")]
     assert got[0].stdout == got[1].stdout and '"elseif"' in got[0].stdout, got[1].stderr or got[1].stdout
+
+
+# ---------------------------------------------------------------- live replay: the same lines, on the project's own calls
+
+CAUGHT = "  let n = 0;\n  try {\n    n = Math.max(\n      x.size(),\n      1 + 2,\n    );\n  } catch {}\n  return n;\n}\n"
+OWN = "js:{ size: () => 1, a: () => 1 }"
+ONLY_LIVE = {
+    "a throw before the line": (H + CAUGHT, 6, "1 + 2", "2 + 1", [[1]], OWN),
+    "a call without arguments that is left out": (H + "  return x?.a\n    ?.() || undefined;\n}\n", 3, "undefined", "void 0", [[None]], OWN),
+    "a call without arguments of what may be missing": (H + "  return x.a\n    ?.() || undefined;\n}\n", 3, "undefined", "void 0", [["ab"]], OWN),
+    "a name with its default beside another": ("export function f(x: any, {\n  a = 1,\n  b = 2,\n}: any = {}) {\n  return a + b;\n}\n", 3, "2", "+2",
+                                               [[1, {"b": 1}]], 1),
+}
+# A function that starts on the changed line has to be called itself, and these calls do not do that.
+NOT_CALLED = {k for k in SKIPPED if "() =>" in SKIPPED[k][0].split("\n")[SKIPPED[k][1] - 1]}
+
+
+def together(cases, calls):
+    """The cases as functions f0, f1, ... of one file: (old text, new text, [a call of each with its arguments])."""
+    olds, news, made = [], [], []
+    for i, (old, line, a, b, skip, enter) in enumerate(cases.values()):
+        old = old.replace("function f(", f"function f{i}(")
+        rows = old.split("\n")
+        assert a in rows[line - 1]
+        rows[line - 1] = b.join(rows[line - 1].rsplit(a, 1))
+        olds.append(old)
+        news.append("\n".join(rows))
+        made += [f"m.f{i}({', '.join(x[3:] if str(x).startswith('js:') else json.dumps(x) for x in args)})"
+                 for args in ([*skip, *skip] if calls == "skip" else [*skip, [enter]])]
+    return "".join(olds), "".join(news), made
+
+
+def live_only(tmp_path, make_cfg, monkeypatch, old, new, calls):
+    """The results of live replay alone; the project's one test makes `calls`."""
+    from test_js_live import check as whole
+    monkeypatch.setattr(node_diff, "check", lambda *a, **k: node_diff.NodeResult("untested"))
+    monkeypatch.setattr("runner.diff.MAX_FUNCTIONS", 99)
+    body = "\n".join(f"try {{ {c}; }} catch {{}}" for c in calls)
+    tests = f'import test from "node:test";\nimport * as m from "../src/m.ts";\ntest("calls", async () => {{\n{body}\n}});\n'
+    return whole(tmp_path, make_cfg, old, new, tests, live={"timeout_s": 60}, timeout_s=90)
+
+
+def judged(got, status):
+    from runner import diff
+    assert not {k: r.live_note or r.reason for k, r in got.items() if not r.live_compared}
+    return {k: (r.status, r.reason) for k, r in got.items() if r.status != status} if status == diff.UNTESTED else \
+        {k: (r.status, r.reason, r.reach_note) for k, r in got.items() if r.status != status or r.reach_note}
+
+
+def test_live_replay_counts_a_part_that_was_left_out_only_when_it_was_entered(tmp_path, make_cfg, monkeypatch):
+    from runner import diff
+    cases = {**SKIPPED, **ONLY_LIVE}
+    got = live_only(tmp_path / "skip", make_cfg, monkeypatch, *together(cases, "skip"))
+    got = {k: got[f"f{i}"] for i, k in enumerate(cases)}
+    assert judged(got, diff.UNTESTED) == {} and all("never ran" in r.reason for r in got.values())
+    cases = {k: v for k, v in cases.items() if k not in NOT_CALLED}
+    got = live_only(tmp_path / "enter", make_cfg, monkeypatch, *together(cases, "enter"))
+    assert judged({k: got[f"f{i}"] for i, k in enumerate(cases)}, diff.DONE) == {}
+
+
+@pytest.mark.skipif(not COMPILER.is_dir(), reason="no typescript package in LEGACYGUARD_TEST_JS")
+def test_the_reports_mean_the_same_whatever_target_the_compiler_has(tmp_path):
+    from test_js_live import _node, _recorded
+    cases = {**SKIPPED, **ONLY_LIVE}
+    old, _, _ = together(cases, "skip")
+    calls = {how: together(cases, how)[2] for how in ("skip", "enter")}
+    names = [f"f{i}" for i in range(len(cases))]
+    (tmp_path / "old.ts").write_text(old)
+    (tmp_path / "new.ts").write_text(_recorded(old, "typescript", names).replace(js_live.ROOT_MARK, json.dumps(str(tmp_path))))
+    starts = [i for i, s in enumerate(old.split("\n")) if s.startswith("export function f")]
+    seen = {}
+    for target in ("ES5", "ES2015", "ESNext"):
+        for how, made in calls.items():
+            out = tmp_path / f"{target}-{how}.jsonl"
+            tries = ", ".join(f"() => {c}" for c in made)
+            got = json.loads(_node(f"""import ts from "{(COMPILER / 'lib/typescript.js').as_uri()}"; import fs from "node:fs"; import {{ createRequire }} from "node:module";
+                const compilerOptions = {{ target: ts.ScriptTarget.{target}, module: ts.ModuleKind.CommonJS }}, all = [];
+                for (const n of ["old", "new"]) {{
+                  fs.writeFileSync(`{tmp_path}/{target}-${{n}}.cjs`, ts.transpileModule(fs.readFileSync(`{tmp_path}/${{n}}.ts`, "utf8"), {{ compilerOptions }}).outputText);
+                  const m = createRequire("{tmp_path}/x.js")(`./{target}-${{n}}.cjs`);
+                  all.push([{tries}].map((f) => {{ try {{ const v = f(); return typeof v + JSON.stringify(v) + v?.name; }} catch (e) {{ return e.name; }} }}));
+                }}
+                console.log(JSON.stringify(all));""", out=out))
+            assert got[0] == got[1], (target, how)
+            ran = js_live._records(str(out), [], str(tmp_path))
+            seen[target, how] = {n: sorted({int(k.split("|")[0]) - at for r in ran[f"{n}|"].values() for k in r["lines"]}) for n, at in zip(names, starts)}
+    assert seen["ES5", "skip"] == seen["ES2015", "skip"] == seen["ESNext", "skip"] and seen["ES5", "enter"] == seen["ES2015", "enter"] == seen["ESNext", "enter"]
+    assert [k for (k, c), n in zip(cases.items(), names) if c[1] in seen["ES5", "skip"][n] and k not in NOT_CALLED] == []
+    assert [k for (k, c), n in zip(cases.items(), names) if c[1] not in seen["ES5", "enter"][n] and k not in NOT_CALLED] == []
+
+
+def test_a_name_the_changed_lines_newly_read_is_read_only_where_it_has_a_value(tmp_path, make_cfg, monkeypatch):
+    from runner import diff
+    old = """export function f(x: any, y: any = {
+  n: 3,
+}, o: any = 2, k: any = 1) {
+  const c =
+    x.a;
+  for (const k of
+    [x.b]) c.push(k);
+  return c;
+}
+"""
+    new = old.replace("n: 3", "n: +3").replace("    x.a;", "    o && k && x.a;").replace("[x.b]", "[(x).b]")
+    units, _ = js_live.read_units(new, "typescript", "f", 1, [2, 5, 7])
+    assert js_live.newly_read(units, new, "typescript", [2, 5, 7], old, "typescript", [2, 5, 7]) == {"o"}
+    r = live_only(tmp_path, make_cfg, monkeypatch, old, new, ["m.f({ a: [1], b: 2 })", "m.f({ a: [], b: 1 }, 1, 3)"])["f"]
+    assert r.status == diff.DONE and r.live_compared == 2 and not r.reach_note, r
+    # Never given a value: the lines ran, but what the edit added did not take part.
+    one = "export const f = (x: any, o?: any) => (y: any) => {\n  return [\n    x,\n  ];\n};\n"
+    r = live_only(tmp_path / "held", make_cfg, monkeypatch, one, one.replace("    x,", "    o?.z ?? x,"), ["m.f(1)(2)"])["f"]
+    assert r.status == diff.UNTESTED and "`o`, which was undefined" in r.reason, r
+
+
+@pytest.mark.parametrize("head", ["export function f(", "export const f = ("])
+def test_a_call_that_ends_in_its_default_values_leaves_no_report_to_the_next(tmp_path, make_cfg, monkeypatch, head):
+    from runner import diff
+    old = head + "x: any, y: any = {\n  n: 3,\n}, z: any = x.q.r)" + (" =>" if "const" in head else "") + " {\n  return [y.n, z];\n}\n"
+    new = old.replace("n: 3", "n: +3")
+    r = live_only(tmp_path, make_cfg, monkeypatch, old, new, ["m.f({})", "m.f({ q: { r: 1 } }, { n: 1 })"])["f"]
+    assert r.status == diff.UNTESTED and r.live_compared == 1 and "new line 2" in r.reason, r
+    assert ("const" in head) == (node_diff.LOOSE_NOTE in r.reason), r
+    r = live_only(tmp_path / "safe", make_cfg, monkeypatch, old.replace("x.q.r", "1"), new.replace("x.q.r", "1"), ["m.f({})"])["f"]
+    assert r.status == diff.DONE and not r.reach_note, r
+
+
+DEFAULT = {
+    "a member of an argument": ("(\n  x: any,\n  t: any = x.a,\n) => t", 3, "x.a", "(x).a || x.a", "{ a: 1 }", "{ a: 1 }, 5"),
+    "a call": ("(\n  x: any,\n  t: any = G(),\n) => t", 3, "G()", "G(1)", "1", "1, 5"),
+    "an async function": ("async function (\n  x: any,\n  { t = D.t, u = 1 }: any = {},\n) {\n  return [t, u];\n}", 3, "D.t", "D.t || D.t", "1", None),
+    "an async arrow function": ("async ({\n  a = D.t,\n  b = 2,\n}: any = {}) => a + b", 2, "D.t", "D.t || D.t", "", "{ a: 3 }"),
+    "a pattern with a default from elsewhere": ("({\n  a = D.t,\n  b = 2,\n}: any = D.o) => a + b", 2, "D.t", "D.t || D.t", "", "{ a: 3 }"),
+    "a line inside the value": ("(\n  x: any,\n  t: any = Math.max(\n    2,\n  ),\n) => t", 4, "2", "+2", "1", "1, 5"),
+    "a side of the value": ("(\n  x: any,\n  t: any = x.a\n    ? x.b()\n    : 7,\n) => t", 4, "x.b()", "(x).b(1)", "{ a: 1, b: () => 3 }", "{}"),
+    "a function as the value": ("(\n  x: any,\n  t: any = () => D.t,\n) => t.name", 3, "=> D.t", "=> D.t || 0", None, "1, { name: 't' }"),
+    "a nested arrow function": ("(x: any) => {\n  const h = ({\n    a = x.d,\n    b,\n  }: any) => [a, b];\n  return h(x.o);\n}", 3, "x.d", "x.d || x.d", "{ d: 1, o: {} }", "{ d: 1, o: { a: 2 } }"),
+}
+
+
+def test_a_default_value_of_a_function_without_its_own_arguments_counts_when_it_was_evaluated(tmp_path, make_cfg, monkeypatch):
+    from runner import diff
+    top = "const D: any = { t: 4, o: {} };\nconst G = (n?: number) => 3;\n"
+    texts = []
+    for side in (0, 1):
+        texts.append(top)
+        for i, (text, line, a, b, *_) in enumerate(DEFAULT.values()):
+            rows = text.split("\n")
+            assert a in rows[line - 1]
+            rows[line - 1] = rows[line - 1].replace(a, b) if side else rows[line - 1]
+            texts[side] += f"export const f{i} = " + "\n".join(rows) + ";\n"
+    for column, status in ((4, diff.DONE), (5, diff.UNTESTED)):
+        some = {k: (i, d[column]) for i, (k, d) in enumerate(DEFAULT.items()) if d[column] is not None}
+        got = live_only(tmp_path / str(column), make_cfg, monkeypatch, *texts, [f"await m.f{i}({args})" for i, args in some.values()])
+        assert {k: (r.status, r.reason, r.reach_note) for k, (i, _) in some.items() if (r := got[f"f{i}"]).status != status or r.reach_note or not r.live_compared} == {}
+
+
+@pytest.mark.parametrize("old, a, b, calls", [
+    ("(x: any, y: any = x.a\n  ? x.b()\n  : x.c) => y", "x.b()", "(x).b(1)", ["{ a: 1 }", "{ c: 1 }", "{}, 2"]),
+    ("({\n  a = 1,\n}: any, b: any = b + 1) => a", "1,", "+1,", ["{}", "{ a: 3 }, 2", "{ a: 4 }, 2"])])  # `b` read before it is there
+def test_a_default_value_that_threw_leaves_no_report_to_a_later_one(tmp_path, make_cfg, monkeypatch, old, a, b, calls):
+    from runner import diff
+    old = f"export const f = {old};\n"
+    r = live_only(tmp_path, make_cfg, monkeypatch, old, old.replace(a, b), [f"m.f({c})" for c in calls])["f"]
+    assert r.status == diff.UNTESTED and r.live_compared == 2, r
+
+
+def test_live_replay_says_when_a_line_was_followed_only_roughly(tmp_path, make_cfg, monkeypatch):
+    from runner import diff
+    old = "export function f(x: any) {\n  class Q {\n    a;\n    b = x;\n  }\n  return Object.keys(new Q()).length;\n}\n"
+    r = live_only(tmp_path, make_cfg, monkeypatch, old, old.replace("a;", "c;"), ["m.f(1)"])["f"]
+    assert r.status == diff.DONE and node_diff.LOOSE_NOTE in diff.format_note([r]), r
+
+
+def test_a_file_whose_places_take_too_long_is_replayed_with_every_line_loose(tmp_path, make_cfg, monkeypatch):
+    from runner import diff
+    monkeypatch.setattr(js_reach, "MARK_S", -1)
+    old = "export function f(x: any) {\n  if (!x) return 0;\n  return x\n    .size()\n    .toFixed(1 + 2);\n}\n"
+    new = old.replace("1 + 2", "2 + 1")
+    r = live_only(tmp_path, make_cfg, monkeypatch, old, new, ["m.f(0)", "m.f({})"])["f"]
+    assert r.status == diff.UNTESTED and "never ran" in r.reason and r.live_compared == 2, r
+    r = live_only(tmp_path / "returned", make_cfg, monkeypatch, old, new, ["m.f({ size: () => 2 })"])["f"]
+    assert r.status == diff.DONE and node_diff.LOOSE_NOTE in diff.format_note([r]), r
+
+
+MOVED = {
+    "a method on its own line": ("  return x\n    .size();\n", "  return x.size();\n", "{ size: () => 1 }", "{}"),
+    "a method of a method": ("  return x\n    ?.a\n    .size(1);\n", "  return x?.a.size(1);\n", "{ a: { size: () => 1 } }", "{ a: {} }"),
+    "a message in a result": ("  try {\n    return x\n      .size(\"a\");\n  } catch (e: any) {\n    return e.message;\n  }\n",
+                              "  try {\n    return x.size(\"a\");\n  } catch (e: any) {\n    return e.message;\n  }\n", "{ size: () => 1 }", "{}"),
+    "a value that is unpacked": ("  const [a] =\n    x.a;\n  return a;\n", "  const [a] = x.a;\n  return a;\n", "{ a: [1] }", "{ a: {} }"),
+    "a value that is gone through": ("  for (const a of\n    x.a) return a;\n", "  for (const a of x.a) return a;\n", "{ a: [1] }", "{ a: {} }"),
+}
+
+
+def test_the_engines_errors_do_not_show_where_a_report_stands(tmp_path, make_cfg, monkeypatch):
+    from runner import diff
+    old, new = ("".join(f"export function f{i}(x: any) {{\n  const k = {side};\n{m[side]}}}\n" for i, m in enumerate(MOVED.values())) for side in (0, 1))
+    calls = [f"m.f{i}({m[k]})" for i, m in enumerate(MOVED.values()) for k in (2, 3)]
+    got = live_only(tmp_path, make_cfg, monkeypatch, old, new, calls)
+    assert {k: r.differences for k, r in zip(MOVED, got.values()) if r.status != diff.DONE or r.live_compared != 2} == {}
+    keys = 'Error: x[(__lg_r$(...) , \\"a\\")]?.[(__lg_r$(...) , __lg_r$(...) , \\"b\\")][[(__lg_p$(...) , f(...)[1]),__lg_r$(...)][0]] is odd'
+    assert js_live._unmarked(keys) == "Error: x.a?.b[f(...)[1]] is odd"
+
+
+# Errors two versions word differently: (old text, new text, the calls, the status).
+WORDED = {
+    "a text of the project's own": ("if (x) throw new TypeError('first value is not iterable');", "if (x) throw new TypeError('Expected list: value is not iterable');", "different"),
+    "a template of the project's own": ("if (x) throw new TypeError(`${y} is not iterable`);", "if (x) throw new TypeError(`${y}, that is not iterable`);", "different"),
+    "another method": ("x?._a();", "x?._b();", "different"),
+    "a name like one of the compiler's": ("if (x) throw new TypeError('_a is not a function');", "if (x) throw new TypeError('_b is not a function');", "untested"),
+    "another such name": ("if (x) throw new TypeError('_this is not a function');", "if (x) throw new TypeError('this is not a function');", "untested"),
+}
+
+
+def test_an_error_in_other_words_never_counts_as_the_same(tmp_path, make_cfg, monkeypatch):
+    old, new = ("".join(f"export function f{i}(x: any, y: any) {{\n  {w[side]}\n  return 1;\n}}\n" for i, w in enumerate(WORDED.values())) for side in (0, 1))
+    calls = [c for i in range(len(WORDED)) for c in (f"m.f{i}({{}}, 5)", f"m.f{i}(null, 5)")]
+    got = live_only(tmp_path, make_cfg, monkeypatch, old, new, calls)
+    assert {k: r.status for k, r in zip(WORDED, got.values())} == {k: w[2] for k, w in WORDED.items()}, got
+    assert "in words" in got["f3"].reason
+
+
+@pytest.mark.parametrize("a, b, same", [
+    ("O.a is not a function", "_a.a is not a function", True), ("O.a is not a function", "_a.b is not a function", False),
+    ("y(...) is not a function", "y.apply(...) is not a function", True), ("x.a is not a function", "y.a is not a function", False),
+    ("x.n is not a function", "Cannot read properties of undefined (reading 'apply')", True),
+    ("_a.call(...).n is not a function", "_a.call.apply(...).n is not a function", True),
+    ("x is not iterable", "object is not iterable (cannot read property Symbol(Symbol.iterator))", True), ("x is not iterable", "y is not iterable", False),
+    ("q is not iterable", "q is not a function or its return value is not iterable", True), ("_a", "_b", False)])
+def test_what_only_the_engine_and_the_compiler_word(a, b, same):
+    assert js_live._only_words({"v": [a, 1]}, {"v": [b, 1]}) == js_live._only_words({"v": [b, 1]}, {"v": [a, 1]}) == same
+    assert not js_live._only_words({"v": [a, 1]}, {"v": [b, 2]})
+
+
+def reports_stay_in_messages(monkeypatch):
+    """The recorder no longer gives the project the engine's own text (tests/test_js_messages.py): what the check does with a
+    report that is left in a text."""
+    tail, there = js_live._tail(), "if (!isError?.(e)) return;"
+    assert there in tail
+    monkeypatch.setattr(js_live, "_tail", lambda: tail.replace(there, "return;"))
+
+
+def test_a_message_the_project_cuts_is_no_evidence_and_stops_nothing(tmp_path, make_cfg, monkeypatch):
+    from runner import diff
+    reports_stay_in_messages(monkeypatch)
+    caught = "  try {{\n{}  }} catch (e: any) {{\n    return {};\n  }}\n"
+    unpack = ("    const { q } = x.u;\n    return q;\n", "    const { q } =\n      (x.u);\n    return q;\n")
+    call = ("    return x.foo(1);\n", "    return x\n      .foo((1));\n")
+    forms = [(unpack, "[e.message.slice(0, 53), { a: 1 }]"), (call, "[e.message.slice(0, 14)]"), (call, "e.message.split(' ')"), (call, "e.message.toUpperCase()"),
+             (call, "[e.message.slice(0, 5)]"), (call, "e.message.slice(0, 16)"), (call, "'bad: ' + e.message"), (call, "e.stack.split('\\n')[0]")]
+    old, new = ("".join(f"export function f{i}(x: any) {{\n{caught.format(edit[side], what)}}}\n" for i, (edit, what) in enumerate(forms))
+                + f"export function last(x: any) {{\n  return x + {side + 1};\n}}\n" for side in (0, 1))
+    got = live_only(tmp_path, make_cfg, monkeypatch, old, new, [*(f"m.f{i}({{}})" for i in range(len(forms))), "m.last(1)"])
+    assert got["last"].status == diff.DIFFERENT and got["last"].live_compared == 1, got["last"]
+    assert [got[f"f{i}"].status for i in range(len(forms))] == [diff.UNTESTED] * 6 + [diff.DONE] * 2, got
+    assert "at most in words" in got["f2"].reason
+
+
+# (the cut message, what stands beside it before and after the edit, the status): another call shows no difference and runs every line.
+@pytest.mark.parametrize("cut, values, status", [
+    ("e.message.slice(0, 20)", ("x.k * 2", "x.k * 2"), "untested"), ("e.message.slice(0, 20)", ("x.k * 2", "x.k + 2"), "different"),
+    ("e.message.split(' ')", ("x.k * 2", "x.k + 2"), "different"), ("e.message.toUpperCase()", ("x.k * 2", "x.k * 2"), "untested"),
+    ("e.message.slice(0, 3)", ("x.k * 2", "x.k * 2"), "untested"), ("'a[m$(...)'", ("x.k * 2", "x.k + 2"), "different")])
+def test_a_cut_message_hides_no_other_difference(tmp_path, make_cfg, monkeypatch, cut, values, status):
+    reports_stay_in_messages(monkeypatch)
+    old, new = (f"export function f(x: any) {{\n  let note: any = '';\n  try {{\n    x\n      .{name}(1);\n  }} catch (e: any) {{ note = {cut}; }}\n"
+                f"  return {{ note, total: {value} }};\n}}\n" for name, value in zip(("foo", "bar"), values))
+    got = live_only(tmp_path, make_cfg, monkeypatch, old, new, ["m.f({ k: 2, foo() {}, bar() {} })", "m.f({ k: 3 })"])["f"]
+    assert got.status == status, got
+    if status == "different" and "message" in cut:
+        assert "9" in got.differences[0]["before"] or "6" in got.differences[0]["before"]
 
 
 # ---------------------------------------------------------------- live replay: empty functions, and the note

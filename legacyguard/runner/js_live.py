@@ -40,10 +40,13 @@ NOTE = {"none": "none of the project's tests load the file", "calls": "the tests
         "rewrite": "the code that records calls could not be put into the file",
         "eval": "the code that records calls could not be started: it needs eval, which the place where the project's tests run did not allow",
         "hung": "the project's tests ended on the old code but not on the new code within the time limit"}
+WORDED = ("in {} call{} of the project's tests the two versions differ at most in words of an error that the engine takes from the code or its compiled "
+          "form, which shows neither a change nor sameness; {} others showed no difference")
 FUNCS = (*T.FUNC_NODES, "method_definition")
 ROOT_MARK = "__LG_ROOT__"
 BLOCKED = "blocked"  # in place of a unit id (those hold a "|"): the recorder could not be started
 GENERATORS = ("generator_function_declaration", "generator_function")
+CLOSE = -9  # orders at one byte (see `_edited`): what closes a node has CLOSE - its first byte, so the inner of two closes first
 
 
 # ---------------------------------------------------------------- reading the edited function
@@ -53,7 +56,7 @@ class Unit:
     """A watched function: the edited one (key "") or one nested in it."""
     key: str
     node: object
-    lines: dict = field(default_factory=dict)  # changed line -> the function's probe goes at its start
+    lines: dict = field(default_factory=dict)  # changed line -> its report has an exact place (`instrument` decides; js_reach.py)
 
 
 def _inner(node) -> list:
@@ -66,12 +69,10 @@ def _inner(node) -> list:
     return out
 
 
-def _depth(node) -> int:
-    n = 0
-    while node is not None:
-        n += node.type in FUNCS
+def _root(node):
+    while node.parent is not None:
         node = node.parent
-    return n
+    return node
 
 
 def _place(node, top) -> str:
@@ -142,16 +143,32 @@ def _param_names(fn) -> list[str]:
     return [n for n in (_bound(ps) if ps is not None else []) if n != "this"]
 
 
-def _declared(node, kinds: tuple, into_functions: bool) -> set[str]:
-    """Names that `var` (or let/const) declarations under `node` bind."""
+def _rebound(node) -> set[str]:
+    """Names that code under `node` binds again, parameters left out: read before that place some of them throw."""
+    out: set = set()
+    for c in node.children:
+        if c.type == "variable_declarator" or c.type in T.CLASS_NODES or c.type in FUNCS and c.type != "method_definition":
+            name = c.child_by_field_name("name")
+        elif c.type == "for_in_statement" and c.child_by_field_name("kind") is not None:
+            name = c.child_by_field_name("left")
+        else:
+            name = c.child_by_field_name("parameter") if c.type == "catch_clause" else None
+        out |= set(_bound(name)) if name is not None else set()
+        out |= {T.text(name)} if name is not None and name.type == "type_identifier" else set()
+        out |= _rebound(c)
+    return out
+
+
+def _declared(node, kinds: tuple) -> set[str]:
+    """Names that `var` (or let/const) declarations under `node` bind, those in nested functions left out."""
     out: set = set()
     for c in node.children:
         if c.type in kinds:
             for d in c.named_children:
                 if d.type == "variable_declarator":
                     out |= set(_bound(d.child_by_field_name("name")))
-        if into_functions or c.type not in FUNCS:
-            out |= _declared(c, kinds, into_functions)
+        if c.type not in FUNCS:
+            out |= _declared(c, kinds)
     return out
 
 
@@ -165,6 +182,65 @@ def _prologue_end(body) -> int:
             break
         end = c.end_byte
     return end
+
+
+def _within(node, kind: str) -> list:
+    """The nodes of one kind under `node`, those in nested functions too."""
+    out, todo = [], [node]
+    while todo:
+        n = todo.pop()
+        todo += n.named_children
+        if n.type == kind:
+            out.append(n)
+    return out
+
+
+def _read_errors(node) -> bool:
+    """`node` is in a `try` whose `catch` binds the error, also when a function between them is only made there."""
+    while (p := node.parent) is not None:
+        if p.type == "try_statement" and node.type == "statement_block" and _binds_error(p):
+            return True
+        node = p
+    return False
+
+
+_AROUND = ("parenthesized_expression", "non_null_expression", "as_expression", "satisfies_expression", "type_assertion")
+
+
+def _text_escapes(spot: tuple, fn) -> bool:
+    """V8 words an error of the code at `spot` otherwise once the report is there, and project code may read that before the
+    engine's text is back: the name in "p is not iterable" is lost (`const [a] = p`), and a default value or a class field runs
+    in no recorded call. Such a line gets no report and never counts."""
+    if len(spot) < 2 or not hasattr(spot[1], "parent"):
+        return False
+    from runner import js_reach
+    node = spot[1]
+    while node.parent.type in _AROUND:
+        node = node.parent
+    p, core = node.parent, node
+    while core.type in _AROUND and core.named_children:
+        core = core.named_children[-1 if core.type == "type_assertion" else 0]
+    left = p.child_by_field_name("name") if p.type == "variable_declarator" else p.child_by_field_name("left") if p.type in js_reach.DEFAULTS else None
+    left = p.child_by_field_name("pattern") if p.type in ("required_parameter", "optional_parameter") else left
+    if spot[0] in ("wrap", "got") and core.type in ("identifier", "this") and left is not None and left.type == "array_pattern" and left.id != node.id:
+        return True
+    quoted = spot[0] == "key" or spot[0] in ("wrap", "got") and (
+        p.type in ("member_expression", "subscript_expression", "spread_element") or p.type in ("call_expression", "new_expression") and node.type != "arguments")
+    if not quoted:
+        return False
+    while node.id != fn.id:
+        p = node.parent
+        if p.id == fn.id:
+            return node.id != fn.child_by_field_name("body").id
+        if p.type in ("public_field_definition", "field_definition") and not any(c.type == "static" for c in p.children):
+            return True
+        node = p
+    return False
+
+
+def _binds_error(node) -> bool:
+    handler = node.child_by_field_name("handler")
+    return handler is not None and handler.child_by_field_name("parameter") is not None
 
 
 def _own_arguments(node) -> list:
@@ -261,6 +337,45 @@ def _default_reads_arguments(fn) -> bool:
     return False
 
 
+def _default_around(node, fn):
+    """The default value in the parameters of `fn` that `node` is or stands in, or None."""
+    from runner import js_reach
+    while node.id != fn.id:
+        p = node.parent
+        if p.type in js_reach.DEFAULTS and node == p.child_by_field_name(js_reach.VALUES[p.type]):
+            return node
+        node = p
+    return None
+
+
+def _head_may_throw(fn, value) -> bool:
+    """Between the default value `value` and the body of `fn` runs code with which a call may end."""
+    from runner import js_reach
+    params, before, n = fn.child_by_field_name("parameters"), set(), value
+    while n.id != params.id:  # `x.o` in `({ a = 1 } = x.o) =>` stands behind the 1 and runs before it
+        p = n.parent
+        first = p.child_by_field_name(js_reach.VALUES[p.type]) if p.type in js_reach.DEFAULTS else None
+        before |= {first.id} if first is not None else set()
+        n = p
+    names = {n.id: n for kind in ("identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern") for n in _within(params, kind)}
+    early = {T.text(n) for n in names.values() if n.end_byte <= value.end_byte}
+    late: set = set()  # of a parameter that is bound after `value`, a default value can read the name too soon: `b = b + 1`
+    stack = list(params.children)
+    while stack:
+        n = stack.pop()
+        if n.end_byte <= value.end_byte or n.id in before or n.type in FUNCS or n.type == "type_annotation":
+            continue
+        if n.type in ("call_expression", "new_expression", "member_expression", "subscript_expression", "await_expression", "spread_element",
+                      "template_substitution") or n.type in T.CLASS_NODES or n.type in ("object_pattern", "array_pattern") and n.start_byte >= value.end_byte:
+            return True
+        if n.id in names and T.text(n) not in early:
+            if T.text(n) in late:
+                return True
+            late.add(T.text(n))
+        stack += n.children
+    return False
+
+
 def _by_name(fn) -> str:
     """The parameters as a list expression, for a function whose `arguments` a compiler may have lost."""
     ps = fn.child_by_field_name("parameters")
@@ -274,7 +389,7 @@ def _by_name(fn) -> str:
 def _recordable(fn) -> bool:
     body = fn.child_by_field_name("body")
     # The body moves into an arrow function, where `var a` no longer shares the parameter `a`.
-    if body is not None and _declared(body, ("variable_declaration",), False) & set(_param_names(fn)):
+    if body is not None and _declared(body, ("variable_declaration",)) & set(_param_names(fn)):
         return False
     if body is None or fn.type in GENERATORS or any(c.type == "*" for c in fn.children):
         return False
@@ -287,6 +402,7 @@ def _recordable(fn) -> bool:
 def read_units(source: str, dialect: str, qualname: str, start: int, changed: list[int]) -> tuple | None:
     """({place: Unit}, needs) of an edited function: `needs` gives, for each changed line, the places that must have run it.
     A line on which nested functions start is run only when those have run: the code around them says nothing about them."""
+    from runner import js_reach
     top = _find(source, dialect, qualname, start)
     if top is None:
         return None
@@ -297,14 +413,14 @@ def read_units(source: str, dialect: str, qualname: str, start: int, changed: li
         nested[fn.id] = (f"{place}#{seen[place]}", fn)
     units = {"": Unit("", top)}
     needs: dict = {}
-    text = source.split("\n")
+    data, root = source.encode(), _root(top)
+    count = data.count(b"\n") + 1
     for ln in changed:
-        if not 1 <= ln <= len(text):
+        if not 1 <= ln <= count:
             continue
         starting = [nested[f.id] for f in _inner(top) if f.start_point[0] + 1 == ln]
         if not starting:
-            col = len(text[ln - 1].encode()) - len(text[ln - 1].lstrip().encode())
-            node = top.descendant_for_point_range((ln - 1, col), (ln - 1, col))
+            node = js_reach.first_code(data, root, ln)
             while node is not None and node.id != top.id and node.id not in nested:
                 node = node.parent
             starting = [nested[node.id]] if node is not None and node.id in nested else [("", top)]
@@ -323,7 +439,7 @@ def newly_read(units: dict, source: str, dialect: str, changed: list[int], other
         return {n for n, at in T._names_read(T.parse(src, lang).root_node).items() if at & set(lines)}
     params = {n for u in units.values() for n in _param_names(u.node)}
     # A probe that reads a name declared again further down would throw: such names are left out.
-    params -= _declared(units[""].node, ("variable_declaration", "lexical_declaration"), True)
+    params -= _rebound(units[""].node)
     return (read(source, dialect, changed) - read(other, other_dialect, other_changed)) & params
 
 
@@ -388,23 +504,12 @@ def _prefix(source: str) -> str:
     return lg
 
 
-def _probe_edits(how: tuple, probe: str, deep: int) -> list[tuple]:
-    """The edits (see `_edited`) that put `probe` at a place `_anchor` gave, all but ("start",)."""
-    if how[0] == "before":
-        return [(how[1].start_byte, 5, f"{probe}; ")]
-    if how[0] == "into":
-        return [(how[1].start_byte + 1, 5, f" {probe}; ")]
-    if how[0] == "after":
-        return [(how[1], 5, f" {probe}; ")]
-    if how[0] == "wrap_statement":
-        return [(how[1].start_byte, 4, f"{{ {probe}; "), (how[1].end_byte, -4 - deep, " }")]
-    return [(how[1].start_byte, 6, f"({probe}, "), (how[1].end_byte, -6 - deep, ")")]
-
-
 def _edited(data: bytes, edits: list[tuple]) -> str:
-    """The text with each (byte, order at that byte, text to put there, bytes replaced) applied."""
+    """The text with each (byte, order at that byte, text to put there, bytes replaced) applied, equal ones that replace once."""
     out, at = [], 0
-    for pos, _, text, *cut in sorted(edits, key=lambda e: (e[0], e[1])):
+    once = [*[e for e in edits if len(e) < 4], *{e for e in edits if len(e) == 4}]
+    # Of two around the same node the first opens first and closes last.
+    for _, (pos, _, text, *cut) in sorted(enumerate(once), key=lambda e: (*e[1][:2], e[0] if e[1][1] >= 0 else -e[0])):
         out += [data[at:pos], text.encode()]
         at = pos + sum(cut)
     return b"".join([*out, data[at:]]).decode()
@@ -424,27 +529,77 @@ def instrument(source: str, dialect: str, watched: list[tuple]) -> str | None:
     """The file with the recording code. watched: [(target name, {place: Unit}, {place: parameter names, or None for
     `arguments`}, names the changed lines newly read)]. A
     TypeScript file gets one line on top: type checks are off for the recorded copy. ROOT_MARK stands for the copy's folder.
-    The project's compiler compiles what is put into the functions too, perhaps for ES5: no spread, no for-of, and no
-    `arguments` inside the added arrow function (there TypeScript's ES5 output means the arrow's own)."""
+    The project's compiler compiles what is put into the functions too, perhaps for ES5: no spread of anything but a real array,
+    no for-of, and no `arguments` inside the added arrow function (there TypeScript's ES5 output means the arrow's own).
+    Reports go where js_reach.spot says; `Unit.lines` then tells which of them are exact. When that cannot be written, or not
+    in js_reach.MARK_S, they go to the start of the statement (`_anchor`), and none is exact."""
+    from runner import js_reach
+    code = _with_reports(source, dialect, watched, time.monotonic() + js_reach.MARK_S)
+    if code is None:
+        code = _with_reports(source, dialect, watched, None)
+    if code is None:
+        return None
+    tail = _tail().replace("__lg_", _prefix(source))
+    first, rest = code.split("\n", 1) if code.startswith("#!") and "\n" in code else ("", code)
+    return (first + "\n" if first else "") + ("" if dialect == "javascript" else "// @ts-nocheck\n") + rest + "\n;\n" + tail
+
+
+def _with_reports(source: str, dialect: str, watched: list[tuple], end: float | None) -> str | None:
+    """The file's own code with the reports and the calls of the recorder. end: the time by which exact places must be found;
+    None = every report where its statement starts."""
+    from runner import js_reach
     data = source.encode()
     edits: list[tuple] = []  # (byte, order at that byte, text, bytes replaced)
+    tries: dict = {}  # {first byte: node}, for a nested function's are in the outer one too
     lg = _prefix(source)
     for name, units, names, fresh in watched:
         for place, u in units.items():
             fn, body = u.node, u.node.child_by_field_name("body")
-            deep = 10 * _depth(fn)  # at one byte, what an inner function closes comes first
+            root = _root(fn)
             uid = json.dumps(f"{name}|{place}")
-            head_probes = ""
-            for ln in u.lines:
-                how = _anchor(data, fn, ln)
-                reads = [n for n in sorted(fresh) if _visible(fn, n)]
-                values = ", {" + ", ".join(f"{json.dumps(n)}: {n}" for n in reads) + "}" if reads else ""
-                probe = f"{lg}r$({json.dumps(f'{ln}|{place}')}{values})"
-                if how[0] == "start":
-                    head_probes += probe + ", "
-                else:
-                    edits += _probe_edits(how, probe, deep)
+            reads = [n for n in sorted(fresh) if _visible(fn, n)]
+            values = ", {" + ", ".join(f"{json.dumps(n)}: {n}" for n in reads) + "}" if reads else ""
             is_async = "async " if any(c.type == "async" for c in fn.children) else ""
+            # `arguments` tells one call's default values from another's. An arrow function has none, and a compiler may move an async one's.
+            own = fn.type != "arrow_function" and not is_async and "arguments" not in _param_names(fn)
+            tries.update((n.start_byte, n) for n in _within(body, "try_statement"))
+            head_probes, in_head, followed = "", False, set()
+            for ln in u.lines:
+                spot, u.lines[ln] = ("start",), True
+                if fn.start_point[0] + 1 < ln:
+                    if end is not None and time.monotonic() > end:
+                        return None
+                    found = js_reach.spot(data, root, ln) if end is not None else None
+                    if found is None:
+                        spot, u.lines[ln] = _anchor(data, fn, ln), end is not None
+                    elif found[2].id != fn.id:
+                        spot, u.lines[ln] = _anchor(data, fn, ln), False
+                    else:
+                        spot, u.lines[ln] = found[:2]
+                spot, key = js_reach.off_the_callee(spot), json.dumps(f"{ln}|{place}")
+                if _text_escapes(spot, fn):
+                    u.lines[ln] = False
+                elif spot[0] == "start":
+                    head_probes += f"{lg}r$({key}{values}), "
+                elif getattr(spot[1] if len(spot) > 1 else None, "start_byte", body.start_byte) < body.start_byte:
+                    # A default value: it is evaluated before the recorder is called, which gets the report when the body begins.
+                    if not own:  # a report counts once its default value is there, and has no place when the call may still end after that
+                        value = _default_around(spot[1], fn)
+                        if value is None or _head_may_throw(fn, value):
+                            u.lines[ln] = False
+                            continue
+                        if value.id not in followed:
+                            followed.add(value.id)
+                            named = (js_reach.wrapped(value) or ("wrap", value))[1:]
+                            edits += js_reach.edits_at(("got", *named), f"{lg}m$({uid}, true)") + js_reach.edits_at(("wrap", *named), f"{lg}m$({uid}, false)")
+                    in_head = True
+                    edits += js_reach.edits_at(spot, f"{lg}p$({uid}, {key}, {'arguments' if own else 'undefined'})")
+                elif spot[0] == "args" and js_reach._first(spot[1]) is None and _read_errors(spot[1]):
+                    u.lines[ln] = False  # compiled for ES5 `x.foo?.(...[])` is `x.foo.apply(x, [])`, and V8 says "x.foo.apply is not a function"
+                else:
+                    edits += js_reach.edits_at(spot, f"{lg}r$({key}{values})")
+            if in_head:
+                head_probes += f"{lg}h$({lg}r$, {uid}, {f'{lg}o$' if own else 'undefined'}{values}), "
             ctor = fn.type == "method_definition" and T.text(fn.child_by_field_name("name")) == "constructor"
             args = "arguments" if names[place] is None else "[" + ", ".join(names[place]) + "]"
             call = f"{lg}call$({uid}, {json.dumps(name)}, {'false' if place else 'true'}, {'undefined' if ctor else 'this'}, {args}, {is_async}({lg}r$) => "
@@ -455,27 +610,123 @@ def instrument(source: str, dialect: str, watched: list[tuple]) -> str | None:
                 kind = _arguments_kind(fn) if fn.type != "arrow_function" else ""
                 uses = _own_arguments(body) if kind == "renamed" else []
                 kept = f"{';' if at > body.start_byte + 1 else ''}{f' var {lg}a$ = arguments;' if uses or kind == 'variable' else ''}"
+                kept += f" var {lg}o$ = arguments;" if in_head and own else ""
                 start = (f" var arguments = {lg}a$;" if kind == "variable" else "") + start
                 opening, closing = f"{kept} {'' if ctor else 'return '}{call}{{{start}", f"}}{after}); "
                 if at == body.end_byte - 1:  # an empty body: both go to one byte, where closing comes first
                     edits.append((at, 1, opening + closing))
                 else:
-                    edits += [(at, 1, opening), (body.end_byte - 1, -1 - deep, closing)]
+                    edits += [(at, 1, opening), (body.end_byte - 1, CLOSE - body.start_byte + 0.5, closing)]
                 for x in uses:
                     key = "arguments: " if x.type == "shorthand_property_identifier" else ""
                     edits.append((x.start_byte, 9, f"{key}{lg}a$", x.end_byte - x.start_byte))
             else:
                 edits.append((body.start_byte, 1, f"{call}({head_probes}"))
-                edits.append((body.end_byte, -1 - deep, "))"))
+                edits.append((body.end_byte, CLOSE - body.start_byte + 0.5, "))"))
+    for n in tries.values():
+        block = n.child_by_field_name("body")
+        if _binds_error(n):
+            # Around the `try`, not first in the `catch`: a pattern (`catch ({ message })`) reads the error before that.
+            edits += [(block.start_byte, 0, "{ try "), (block.end_byte, CLOSE - block.start_byte, f" catch ({lg}c$) {{ {lg}e$({lg}c$); throw {lg}c$; }} }}")]
     code = _edited(data, edits)
-    if T.has_errors(code, dialect) and not T.has_errors(source, dialect):
-        return None
-    tail = _tail().replace("__lg_", lg)
-    first, rest = code.split("\n", 1) if code.startswith("#!") and "\n" in code else ("", code)
-    return (first + "\n" if first else "") + ("" if dialect == "javascript" else "// @ts-nocheck\n") + rest + "\n;\n" + tail
+    return None if T.has_errors(code, dialect) and not T.has_errors(source, dialect) else code
 
 
 # ---------------------------------------------------------------- the runs and the comparison
+
+_REPORT = r"_+lg_[rpm]\$(?:\(\.\.\.\))?"  # as V8 writes `__lg_r$("3|")` when it quotes the code an error of its own happened in
+_REPORT_KEY = re.compile(r'(\?\.)?\[\(?(?:' + _REPORT + r' , )*\\*"([^"\\]*)\\*"\)?\]')  # V8 writes x["a"] as x.a
+_REPORT_VALUE = re.compile(r"\(" + _REPORT + " , ")  # (report, value)
+_REPORT_AFTER = re.compile(", ?" + _REPORT + r"\]\[0\]")  # [value, report][0]
+_REST = re.compile(r"__lg_|lg_[rpm]\$|[rpm]\$\(\.\.\.|\(_+(?:lg?)?(?:\\*\"|$)|\[\((?:\\*\"|$)", re.I)  # a report, or what is left of one in a text that was cut
+_WHOLE = re.compile(r"is not (?:a (?:function|constructor)|(?:async )?iterable)|as it is (?:undefined|null)")  # V8's words behind the code it quotes
+_CHECKSUM = re.compile(r"\.\.\. \d+ more \([0-9a-f]+\)")  # lgcanon.mjs cut the text, with the reports in it
+
+
+DAMAGED = "<a text with a part of the check's own code in it>"  # stands for a text whose report could not be taken out
+
+
+def _unmarked(text: str) -> str:
+    """A text without the reports in it: the two versions have them at different places, which is no difference. One whose
+    bracket is not there (the text was cut) stays."""
+    def other(at: int, step: int) -> int:  # the bracket that closes (or opens) what is around the text from `at` on, or -1
+        depth = 1
+        while 0 <= at < len(text):
+            depth += (text[at] in "([{") - (text[at] in ")]}") if step > 0 else (text[at] in ")]}") - (text[at] in "([{")
+            if not depth:
+                return at
+            at += step
+        return -1
+    if not re.search(_REPORT, text):
+        return text
+    while (m := _REPORT_VALUE.search(text)) and (end := other(m.end(), 1)) >= 0:
+        text = text[:m.start()] + text[m.end():end] + text[end + 1:]
+    while (m := _REPORT_AFTER.search(text)) and (begin := other(m.start() - 1, -1)) >= 0:
+        text = text[:begin] + text[begin + 1:m.start()] + text[m.end():]
+    return _REPORT_KEY.sub(lambda m: (m[1] or ".") + m[2], text)
+
+
+def _without_reports(r: dict) -> dict:
+    """A record without the reports in its texts. Where something of a report may be left (the project cut or changed a message
+    of the engine), DAMAGED stands for the text and the record is "damaged". (Not to be seen: a number made from one, such as
+    its length.)"""
+    left = False
+
+    def clean(x):
+        nonlocal left
+        if isinstance(x, list):
+            return [clean(v) for v in x]
+        if isinstance(x, dict):
+            return {k: clean(v) for k, v in x.items()}
+        if not isinstance(x, str) or not _REST.search(x):
+            return x
+        out = _unmarked(x)
+        if _REST.search(out) or out != x and (not _WHOLE.search(out) or _CHECKSUM.search(out)):
+            left, out = True, DAMAGED
+        return out
+    texts = ("args", "args1", "self", "self1", *(("v",) if r.get("k") == "return" else ()))  # JSON; the other fields are values
+    out = {k: json.dumps(clean(json.loads(v))) if k in texts and isinstance(v, str) and _REST.search(v) else v if k in texts else clean(v)
+           for k, v in r.items() if k in (*texts, "v", "own")}
+    return {**r, **out, **({"damaged": True} if left else {})}
+
+
+# What a report or the project's compiler can do to V8's words for the code an error happened in. TypeScript's ES5 output has
+# variables `_a`, `_b`, ..., named after how many there are, and `f.apply(...)`; beside a report V8 names a value's kind.
+_ITERABLE = re.compile(r"is not (?:async )?iterable")
+_KIND = re.compile(r"iterable \(cannot read property |its return value is not ")
+_CALLABLE = re.compile(r"^(.*?)(?:\((?:\.\.\.|intermediate value)\)|\.call|\.apply)* is not a (?:function|constructor)", re.S)
+_APPLY = re.compile(r"\(reading 'apply'\)$|^Function\.prototype\.apply was called on ")
+_HELPER = re.compile(r"(?<![\w$.])_(?:[a-z](?:_\d+)?|this)\b|\.call\b|\.apply\b|'apply'|\(intermediate value\)")
+
+
+def _same_words(a: str, b: str) -> bool:
+    if _ITERABLE.search(a) and _ITERABLE.search(b):
+        return bool(_KIND.search(a) or _KIND.search(b))
+    if not _HELPER.search(a) and not _HELPER.search(b):
+        return False
+    called = []
+    for text in (a, b):
+        m = _CALLABLE.match(text)
+        if not m and not _APPLY.search(text):
+            return False
+        name = re.search(r"\.([\w$]+)$", m[1]) if m else None
+        called.append(name and name[1])
+    return called[0] == called[1] or None in called
+
+
+def _only_words(a, b) -> bool:
+    """Two outcomes are the same but for texts that a report or a compiler may have changed: evidence neither of a change nor
+    of sameness. A list with a DAMAGED text in it may be that text in pieces."""
+    if DAMAGED in (a, b):
+        return isinstance(a, str) and isinstance(b, str)
+    if isinstance(a, list) and isinstance(b, list) and any(x == DAMAGED or isinstance(x, dict) and x.get("v") == DAMAGED for x in a + b):
+        return len(a) != len(b) or all(map(_only_words, a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_only_words(v, b[k]) for k, v in a.items())
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(map(_only_words, a, b))
+    return a == b or isinstance(a, str) and isinstance(b, str) and _same_words(a, b)
+
 
 def _records(path: str, trees: list[str], copy: str) -> dict:
     """{unit id: {(file, test, digest, occurrence): record}}; the first record of a key stays (a file loaded twice).
@@ -491,7 +742,7 @@ def _records(path: str, trees: list[str], copy: str) -> dict:
             if "id" not in r:
                 out[BLOCKED] = {BLOCKED: str(r[BLOCKED])}
                 continue
-            out.setdefault(r["id"], {}).setdefault((r["file"], r["test"], r["in"], r["n"]), r)
+            out.setdefault(r["id"], {}).setdefault((r["file"], r["test"], r["in"], r["n"]), _without_reports(r))
         except (ValueError, KeyError, TypeError):
             continue
     return out
@@ -516,14 +767,15 @@ def _before(r: dict) -> dict:
     return {k: json.loads(r[k]) for k in ("args", "self") if r.get(k)}
 
 
-def compare(a: dict, b: dict, n: dict, shape=None) -> dict:
-    """One watched function's calls in the three runs."""
+def compare(a: dict, b: dict, n: dict, shape=None, loose: tuple = ((), ())) -> dict:
+    """One watched function's calls in the three runs. loose: what `lines` of the old and the new side hold without an exact
+    place for the report; that counts only for calls that returned (as in node_diff._really_ran)."""
     from runner import js_shape
     got = {"overlooked": {}, "private": {}, "private_calls": 0, "differences": [], "compared": 0, "returned": 0, "noisy": 0, "opaque": 0, "lines_old": set(), "lines_new": set(),
-           "opaque_old": set(), "opaque_new": set(), "held": set(), "unread": 0, "partial": 0}
+           "opaque_old": set(), "opaque_new": set(), "held": set(), "unread": 0, "partial": 0, "worded": 0}
     seen: dict = {}
     for r in [*a.values(), *b.values()]:
-        if r["in"] and not r.get("unread"):
+        if r["in"] and not r.get("unread") and not r.get("damaged"):
             seen.setdefault((r["file"], r["test"], r["in"]), []).append(_outcome(r))
     for key, ra in a.items():
         rb, rn = b.get(key), n.get(key)
@@ -533,7 +785,8 @@ def compare(a: dict, b: dict, n: dict, shape=None) -> dict:
             got["unread"] += 1
             continue
         oa, ob, on = _outcome(ra), _outcome(rb), _outcome(rn)
-        if oa != ob or (oa != on and on in seen[key[:3]]):
+        damaged = ra.get("damaged") or rn.get("damaged")
+        if oa != ob or (oa != on and on in seen.get(key[:3], ())):
             got["noisy"] += 1
             continue
         if oa != on:
@@ -543,10 +796,16 @@ def compare(a: dict, b: dict, n: dict, shape=None) -> dict:
                 got["private"].update(dict.fromkeys(settled.private))
                 got["private_calls"] += 1
                 continue
-            if settled:
+            if settled and not damaged:
                 for what in settled.notes:
                     got["overlooked"][what] = got["overlooked"].get(what, 0) + 1
                 on = oa
+            elif settled or _only_words(oa, on):  # `settled` and damaged
+                got["worded"] += 1
+                continue
+        if oa == on and damaged:  # the lost text may have named what changed
+            got["worded"] += 1
+            continue
         if oa == on and (ra.get("cut") or rn.get("cut")):  # something of it could not be read
             got["unread"] += 1
             continue
@@ -558,8 +817,8 @@ def compare(a: dict, b: dict, n: dict, shape=None) -> dict:
         got["compared"] += 1
         got["partial"] += bool(ra.get("partial") or rn.get("partial"))
         got["returned"] += oa["k"] == "return"
-        got["lines_old"] |= set(ra["lines"])
-        got["lines_new"] |= set(rn["lines"])
+        for side, r, rough in (("lines_old", ra, loose[0]), ("lines_new", rn, loose[1])):
+            got[side] |= set(r["lines"]) - (set(rough) if r["k"] != "return" else set())
         got["held"] |= {*ra.get("held", ()), *rn.get("held", ())}
         if oa != on:
             got["differences"].append({"record": ra, "old": oa, "new": on})
@@ -616,28 +875,36 @@ def _merge(t, r, total: dict, needs: tuple, fresh: set) -> list | None:
         r.inputs_compared += total["compared"]
         r.status, r.reason = diff.UNTESTED, js_shape.private_reason(r.private, r.private_calls, r.inputs_compared)
         return None
+    if total["worded"]:
+        r.inputs_compared += total["compared"]
+        r.status, r.reason = diff.UNTESTED, WORDED.format(total["worded"], "s" if total["worded"] != 1 else "", total["compared"])
+        return None
     never = sorted(fresh - total["held"])
     factory = total["nested"] and not r.reached_lines.get("new")
     if r.status != diff.UNTESTED or not total["returned"]:
         if r.status == diff.UNTESTED and total["noisy"] and not total["compared"] and not r.inputs_completed:
             r.reason = f"non-deterministic: the old code disagreed with itself on all {total['noisy']} calls the project's tests made"
         return None
-    hit, missed, open_lines = 0, [], []
+    hit, missed, open_lines, rough, doubt, noted = 0, [], [], False, False, bool(r.reach_note)
     for side, need in (("old", needs[0]), ("new", needs[1])):
         ran = total[f"lines_{side}"]
         for ln, places in need.items():
             # The other inputs' reach counts only for a line that no nested function starts on: they stop at the returned function.
             # Nor when some of those inputs never ran: then these calls have to show it alone.
             earlier = r.inputs_completed and not r.cut_off and places == [""] and ln in (r.reached_lines or {}).get(side, ())
-            if earlier or all(f"{ln}|{p}" in ran for p in places):
+            keys = {f"{ln}|{p}" for p in places}
+            if earlier or keys <= ran:
                 hit += 1
+                rough |= not (keys <= ran and not keys & total["loose"][side]) and (noted or not earlier)
             else:
+                doubt |= bool(keys & total["loose"][side])
                 missed.append(f"{side} line {ln}")
                 open_lines.append((side, ln) if places == [""] else None)
     r.inputs_compared += total["compared"]
     r.inputs_completed += total["returned"]
     r.live_reached = hit
     r.statements_total, r.statements_reached = hit + len(missed), hit
+    r.reach_note = node_diff.LOOSE_NOTE if rough else ""  # about the lines that count
     if total["noisy"] >= total["compared"]:
         r.reason = f"non-deterministic: old code disagreed with itself on {total['noisy']} of {total['noisy'] + total['compared']} calls the tests made"
     elif never and factory:
@@ -647,7 +914,7 @@ def _merge(t, r, total: dict, needs: tuple, fresh: set) -> list | None:
     elif missed:
         if not r.cut_off:
             r.reason = (f"inputs reached {hit} of {hit + len(missed)} changed lines, calls from the project's own tests included; "
-                        f"{', '.join(missed[:4])} never ran" + node_diff.unread_note(total["unread"]))
+                        f"{', '.join(missed[:4])} never ran" + (f" ({node_diff.LOOSE_NOTE})" if doubt else "") + node_diff.unread_note(total["unread"]))
         r.unreached_chains = []
         return open_lines
     else:
@@ -736,15 +1003,18 @@ def _one_file(cfg, baseline_root, work_root, file, mine, results, end) -> None:
         r = results[(t.file, t.qualname)]
         shape = node_diff.shape_of(baseline_root, work_root, t)
         total = {"overlooked": {}, "private": {}, "private_calls": 0, "hidden": shape.unseen(), "differences": [], "compared": 0, "returned": 0, "noisy": 0, "opaque": 0, "lines_old": set(), "lines_new": set(),
-                 "opaque_old": set(), "opaque_new": set(), "nested": 0, "held": set(), "unread": 0, "partial": 0}
+                 "opaque_old": set(), "opaque_new": set(), "nested": 0, "held": set(), "unread": 0, "partial": 0, "worded": 0}
+        total["loose"] = {side: {f"{ln}|{p}" for p, u in units.items() for ln, exact in u.lines.items() if not exact}
+                          for side, units in (("old", old[0]), ("new", new[0]))}
         for place in old[0].keys() & new[0].keys():
             uid = f"{t.qualname}|{place}"
-            got = compare(a.get(uid, {}), b.get(uid, {}), n.get(uid, {}), replace(shape, owner="") if place else shape)
+            got = compare(a.get(uid, {}), b.get(uid, {}), n.get(uid, {}), replace(shape, owner="") if place else shape,
+                          (total["loose"]["old"], total["loose"]["new"]))
             for what, k in got["overlooked"].items():
                 total["overlooked"][what] = total["overlooked"].get(what, 0) + k
             total["private"].update(got["private"])
             r.live_calls += len(a.get(uid, {}))
-            for k in ("compared", "returned", "noisy", "opaque", "private_calls", "unread", "partial"):
+            for k in ("compared", "returned", "noisy", "opaque", "private_calls", "unread", "partial", "worded"):
                 total[k] += got[k]
             for k in ("lines_old", "lines_new", "opaque_old", "opaque_new", "held"):
                 total[k] |= got[k]
@@ -928,6 +1198,7 @@ def _vary(cfg, baseline_root, work_root, t, r, shape, records: list[dict], misse
         left = [m for m in missed if m is None or m not in ran]
         r.statements_reached += len(missed) - len(left)
         r.live_reached = r.statements_reached
+        r.reach_note = node_diff.LOOSE_NOTE if res.unsure else r.reach_note
         if not left:
             r.status, r.reason, r.unreached_ranges = diff.DONE, "", []
         else:

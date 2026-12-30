@@ -49,8 +49,41 @@ function generated(args) {
     return Boolean(s && Array.isArray(s.trys) && Array.isArray(s.ops) && typeof s.sent === "function" && typeof s.label === "number");
   } catch { return false; }
 }
+// V8 quotes the code an error of its own happened in, reports of changed lines too: `x[(__lg_r$(...) , "foo")] is not a function`.
+// The project may read that (`/foo is not a function/.test(e.message)`) and take another way, so it gets the engine's own text back:
+// before a `catch` of a recorded function begins, and when an error leaves a recorded call. `unmarked` is `_unmarked` of js_live.py,
+// which stays for the texts of the records. The project may have replaced the built-ins by the time an error comes.
+const { apply, defineProperty, getOwnPropertyDescriptor } = Reflect, { exec } = RegExp.prototype, { slice } = String.prototype;
+const isError = typeof process === "object" ? process?.getBuiltinModule?.("util").types.isNativeError : undefined; // no proxy is asked anything
+const REPORT = "_+lg_[rpm]\\$(?:\\(\\.\\.\\.\\))?";
+const [ANY, KEY, VALUE, AFTER] = [REPORT, `(\\?\\.)?\\[\\(?(?:${REPORT} , )*\\\\*"([^"\\\\]*)\\\\*"\\)?\\]`, `\\(${REPORT} , `, `, ?${REPORT}\\]\\[0\\]`].map((r) => new RegExp(r));
+function unmarked(text) {
+  const find = (re, t) => apply(exec, re, [t]), cut = (from, to) => apply(slice, text, [from, to]);
+  const other = (at, step) => { // the bracket that closes (or opens) what is around the text from `at` on, or -1
+    const deeper = step > 0 ? /[([{]/ : /[)\]}]/, back = step > 0 ? /[)\]}]/ : /[([{]/;
+    for (let depth = 1; at >= 0 && at < text.length; at += step) {
+      if (find(deeper, text[at])) depth++;
+      else if (find(back, text[at]) && !--depth) return at;
+    }
+    return -1;
+  };
+  for (let m, end; (m = find(VALUE, text)) && (end = other(m.index + m[0].length, 1)) >= 0;) text = cut(0, m.index) + cut(m.index + m[0].length, end) + cut(end + 1);
+  for (let m, begin; (m = find(AFTER, text)) && (begin = other(m.index - 1, -1)) >= 0;) text = cut(0, begin) + cut(begin + 1, m.index) + cut(m.index + m[0].length);
+  let out = "";
+  for (let m; (m = find(KEY, text)); text = cut(m.index + m[0].length)) out += cut(0, m.index) + (m[1] ?? ".") + m[2];
+  return out + text;
+}
+// Only the `message` of a real error, when it is a text of its own: no getter runs, a frozen one stays. Node writes `stack` from
+// `message` when it is first read, which nobody did before this: reading it here would fix its first line for good.
+function plain(e) {
+  try {
+    if (!isError?.(e)) return;
+    const text = getOwnPropertyDescriptor(e, "message")?.value;
+    if (typeof text === "string" && apply(exec, ANY, [text])) defineProperty(e, "message", { value: unmarked(text) });
+  } catch { /* no stack left: the error stays as it is */ }
+}
 // owner: the edited function this one belongs to; own: this is the edited function itself, not one nested in it
-return function call(id, owner, own, self, args, body, made, named) {
+function call(id, owner, own, self, args, body, made, named) {
   const S = state();
   const none = () => {};
   if (!S.on || S.busy) return body(none);
@@ -122,9 +155,10 @@ return function call(id, owner, own, self, args, body, made, named) {
     } catch { /* a result that cannot be written is not recorded */ }
   };
   let result;
-  try { result = body(ran); } catch (e) { end("raise", e); throw e; }
-  if (isPromise(result)) result.then((v) => end("return", v), (e) => end("raise", e));
+  try { result = body(ran); } catch (e) { plain(e); end("raise", e); throw e; }
+  if (isPromise(result)) result.then((v) => end("return", v), (e) => { plain(e); end("raise", e); });
   else end("return", result);
   return result;
-};
+}
+return Object.assign(call, { plain });
 })

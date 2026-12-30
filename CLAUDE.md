@@ -1163,8 +1163,16 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   the note and the ledger, `reach_note`) = V8 alone, or a loose line. A difference never depends on it. A line stands for the first code on it. Check a change to
   `mark` with random functions (behaviour with and without the reports; a line that begins with a traced call and never ran). `typescript.same_code` compares
   shapes of the tree: a formatter's commas and semicolons are no edit.
-  **Open:** live replay places its own reports (`js_live.instrument`) when the statement starts, so there the same lines still count as run; one-line
-  forms (`y ??= 1;`) count with their statement.
+  Live replay (`js_live.instrument`) puts its reports at the same places (`js_reach.spot`). **Open:** one-line forms (`y ??= 1;`) count with their statement.
+- **Messages of the engine in live replay (2026-12-30, `live-recorder.js` `plain`, `tests/test_js_messages.py`):** V8 quotes the source in its TypeErrors, reports
+  too (`x[(__lg_r$(...) , "foo")] is not a function`), and a project that read this in a `catch` took another way: a wrong pass and a false alarm. The recorder now
+  gives the engine's text back: before every `catch` with a name or a pattern in a recorded function (`{ try {...} catch (c) { e$(c); throw c; } }` around the block
+  of the `try`), and when an error leaves a recorded call, thrown or as a rejected promise. Only the own `message` of a real error changes; `stack` is not read, Node writes
+  it from `message` later. `unmarked` there and `js_live._unmarked` are the same rule in two languages: change both. `_unmarked`, DAMAGED and `worded` stay
+  as the net below. A line that begins with `?.()` in such a `try` gets no report (ES5 output says `x.foo.apply is not a function`): it never counts.
+  Nor does one whose error meets no recorded call on its way (a `.foo` line in a default value or a class field) or loses the name V8 would say (`const [a] =`, `p` on the next line):
+  `_text_escapes`. Limits: compiled for ES5 or ES2015
+  the compiler's own names (`_a.foo is not a function`) can differ between two versions. Check a change with random functions whose `catch` reads the message.
 - `tests/test_undefined_names.py` finds names nobody defined in the guard's code: hooks fail open, so a missing import only made a check do less.
 - `tools/ts_replay.py --jobs` uses processes: `ts_inputs` keeps the current target in module variables, so threads mixed them up.
 - Tests: `tests/test_js_tests.py` (real tools when `LEGACYGUARD_TEST_JS` names a folder with vitest and jest; CI installs them),

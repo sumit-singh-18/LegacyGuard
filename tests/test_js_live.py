@@ -346,7 +346,8 @@ def _recorded(source, dialect, names):
 ES3 = {"program", "function_declaration", "function_expression", "identifier", "formal_parameters", "statement_block", "if_statement", "unary_expression",
        "parenthesized_expression", "expression_statement", "assignment_expression", "call_expression", "arguments", "return_statement", "variable_declaration",
        "variable_declarator", "try_statement", "catch_clause", "sequence_expression", "number", "string", "string_fragment", "escape_sequence",
-       "binary_expression", "member_expression", "property_identifier", "object", "pair", "comment", "empty_statement", "undefined"}
+       "binary_expression", "member_expression", "property_identifier", "object", "pair", "comment", "empty_statement", "undefined",
+       "array", "subscript_expression", "for_statement", "update_expression", "else_clause", "ternary_expression", "true", "false"}
 
 
 def test_only_a_string_literal_holds_code_that_needs_more_than_es5():
