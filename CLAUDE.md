@@ -112,6 +112,12 @@ by a re-run under the full limit; never a detection, never fails CI, waivable). 
 - **declare_change (D1):** `guardlib/intent.py` plus the MCP tool. Declarations live in `session.json`
   "declarations"; their examples run as inputs with `expect`, checked against the new code only.
   `engine.record` marks differences "intended" while the examples hold (callers too); a failing example wakes.
+  Optional `scope` (Python only): one expression over the parameters saying for which calls the change is meant. `runner/lg_scope.py`
+  checks it when declared and judges it where the function runs, before the call. Judging runs no project code apart from a metaclass's
+  own type lookups, and works only on exact built-in types; no answer counts as outside. A difference outside the scope is still reported, a slowdown outside
+  it is its own finding. Storing a scoped declaration reopens the function's `intended` findings until a check judges them. A caller's
+  difference is accepted through its callee's declaration without applying the scope; the evidence says so. Known: a function put back
+  to its original and then declared with a scope leaves one open finding until it is edited again.
 - **CI (E1):** `guardlib/ci.py`, `scripts/lg_ci.py`, root `action.yml` (composite). The base worktree goes in
   the session baseline dir so engine functions work unchanged. This repo dogfoods it in tests.yml (`guard` job,
   PRs only, fail-on none).

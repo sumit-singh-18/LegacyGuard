@@ -474,7 +474,7 @@ model, a paper for people.
 | C1 | the agent writes an input generator, not tests | built for both languages; measured with a real model on 17 Python bugs only |
 | C2 | a pass says how sure it is, and that rating predicts misses | ratings built for Python only; whether they predict misses was never tested. The data for Python exists |
 | C3 | the same design in several languages | Python and TypeScript; no Go |
-| C4 | an intended change can be limited by a scope | **not built**: `declare_change` takes examples, no scope |
+| C4 | an intended change can be limited by a scope | built for Python (2026-12-29); TypeScript has no declared changes yet; not compared with a model's judgement (RQ5) |
 | C5 | a public benchmark | Python: 158 bugs, 43 harmless edits (goal 60). TypeScript: 161 held-out commits that change behaviour, 190 that show none. No single manifest, no harmless edits made by tools for TypeScript |
 
 **The open question for the paper:** most of the recent gains came from live replay, which runs the project's own tests on both versions. The plan lists that idea

@@ -477,3 +477,7 @@ until the reviewer passes it. Newest entries at the bottom.
 
 - **Plan reviewed against the record:** `docs/ROADMAP.md` section 3f. M0 to M5 done, M6 to M9 not started. Found while reading: confidence ratings exist for
   Python only, `declare_change` has no scope (contribution C4), and live replay is close to what the plan calls a baseline.
+- **Scope for `declare_change` (C4, Python):** `runner/lg_scope.py`, `tests/test_intent_scope.py`. Reviewed in two rounds; the first found that judging a scope
+  could use up an argument and so hide a difference. Random test by the reviewer: 60,000 scopes, no project code run. Not tried on a real project.
+- **Fresh TypeScript projects prepared, guard not run on them:** io-ts, diff2html, tempo; 428 commits with working tests, 173 change behaviour by
+  their own tests. `tools/ts_oracle_envs.py`, run on the cluster.

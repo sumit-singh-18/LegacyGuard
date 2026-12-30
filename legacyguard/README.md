@@ -66,7 +66,7 @@ With `contracts.proto` set and [buf](https://buf.build/docs/cli/installation/) (
 | `/legacyguard:pin <id>` | Developer | Write a regression test from a counterexample |
 | `/legacyguard:characterize <file[::qualname]> [force]` | Developer | Write characterization tests that pin the current behaviour of a file or one function (not proof it is correct) |
 | `/legacyguard:mode <mode>` | Developer | advisory, guarded or strict |
-| `declare_change` (MCP tool) | Claude | State an intended change with examples; the guard checks them and records the change as intended |
+| `declare_change` (MCP tool) | Claude | State an intended change with examples and, for Python, a `scope` such as `days == 5`; the guard checks the examples, records the change as intended and still reports differences outside the scope |
 
 ## Session report
 
