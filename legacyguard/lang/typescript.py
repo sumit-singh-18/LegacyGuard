@@ -408,9 +408,74 @@ def changed_constants(before: str, after: str, dialect: str) -> set[str]:
         changed |= more
 
 
+_BLOCKS = ("statement_block", "for_statement", "for_in_statement", "switch_body", "catch_clause", "class_static_block")
+
+
+def _bound(node) -> list:
+    """The names a parameter or the left side of a declaration binds."""
+    if node is None:
+        return []
+    if node.type in ("identifier", "shorthand_property_identifier_pattern"):
+        return [text(node)]
+    if node.type in ("required_parameter", "optional_parameter"):
+        return _bound(node.child_by_field_name("pattern"))
+    if node.type in ("assignment_pattern", "object_assignment_pattern"):
+        return _bound(node.child_by_field_name("left"))
+    if node.type == "pair_pattern":
+        return _bound(node.child_by_field_name("value"))
+    return [x for n in node.named_children for x in _bound(n)] if node.type in ("object_pattern", "array_pattern", "rest_pattern", "formal_parameters") else []
+
+
+def _shadowed(root, names: set[str]) -> dict:
+    """{name: [(start, end) in bytes]}: where a local declaration of the same name hides the module's. A `var` does not hide it
+    from the function's own default values, nor a parameter from a computed name (`[K](K) {}`): both are read outside."""
+    out: dict = {}
+
+    def scope(node, kinds) -> object:
+        while node.parent is not None and node.type not in kinds:
+            node = node.parent
+        return node
+
+    def add(found, where, part=None) -> None:
+        for name in found:
+            if name in names and where.parent is not None:
+                out.setdefault(name, []).append(((part and where.child_by_field_name(part) or where).start_byte, where.end_byte))
+    stack = [root]
+    while stack:
+        n = stack.pop()
+        stack.extend(n.named_children)
+        if n.type in FUNC_NODES or n.type == "method_definition":
+            add(_bound(n.child_by_field_name("parameters")) + _bound(n.child_by_field_name("parameter")), n, "parameters")
+        if n.type in ("function_expression", "generator_function", "class") and n.child_by_field_name("name") is not None:
+            add([text(n.child_by_field_name("name"))], n)
+        elif n.type in ("function_declaration", "generator_function_declaration", "class_declaration", "abstract_class_declaration", "enum_declaration"):
+            add([text(n.child_by_field_name("name"))], scope(n.parent, _BLOCKS))
+        elif n.type == "variable_declarator" and n.parent is not None:
+            var = n.parent.type == "variable_declaration"
+            add(_bound(n.child_by_field_name("name")), scope(n.parent, (*FUNC_NODES, "method_definition", "class_static_block") if var else _BLOCKS), "body" if var else None)
+        elif n.type == "for_in_statement" and n.child_by_field_name("kind") is not None:
+            var = text(n.child_by_field_name("kind")) == "var"
+            add(_bound(n.child_by_field_name("left")), scope(n, (*FUNC_NODES, "method_definition", "class_static_block")) if var else n, "body" if var else None)
+        elif n.type == "catch_clause":
+            add(_bound(n.child_by_field_name("parameter")), n)
+    return out
+
+
 def _lines_reading(source: str, dialect: str, sym: Symbol, names: set[str]) -> set[int]:
-    read = _names_read(parse(source, dialect).root_node) if names else {}
-    return {ln for k in names for ln in read.get(k, ()) if sym.line_start <= ln <= sym.line_end}
+    """The lines of `sym` that read one of these module constants, not a parameter or a local of the same name."""
+    if not names:
+        return set()
+    root = parse(source, dialect).root_node
+    hidden, out, stack = _shadowed(root, names), set(), [root]
+    while stack:
+        n = stack.pop()
+        if n.end_point[0] + 1 < sym.line_start or n.start_point[0] + 1 > sym.line_end or _is_type(n):
+            continue
+        if n.type in ("identifier", "shorthand_property_identifier") and sym.line_start <= n.start_point[0] + 1 <= sym.line_end and text(n) in names \
+                and not any(a <= n.start_byte < b for a, b in hidden.get(text(n), ())):
+            out.add(n.start_point[0] + 1)
+        stack.extend(n.children)
+    return out
 
 
 def changed_targets(rel: str, before: str | None, after: str | None, dialect: str) -> list:

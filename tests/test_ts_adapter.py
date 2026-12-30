@@ -207,3 +207,44 @@ def test_readers_of_a_changed_constant_are_targets():
     assert [(t.qualname, t.old_gate, t.new_gate) for t in got] == [("f", [[6, 6]], [[6, 6]]), ("g", [[9, 9]], [[9, 9]])]
     assert got[0].code_hash != T.changed_targets("a.ts", old, old.replace("/^a/", "/^b/"), "typescript")[0].code_hash
     assert T.changed_targets("a.ts", old, old.replace("/^a/;", "/^a/ as RegExp; // note"), "typescript") == []
+
+
+SHADOWED = """var K = 5;
+var B = (function () {
+  function B(n) { this.n = n; }
+  B.prototype.go = function (x) { return x + this.n; };
+  return B;
+}());
+%s
+"""
+
+
+@pytest.mark.parametrize("code, reads", [
+    ("function f() { return K; }", True),
+    ("function f() { return { K }; }", True),
+    ("function f(x = K) { return x; }", True),
+    ("function f() { if (1) { let K = 3; } return K; }", True),
+    ("function f() { const g = (K) => K; return g(K); }", True),
+    ("function f(x = K) { if (x > 100) { var K = 2; g(K); } return x; }", True),
+    ("function f({ a = K } = {}) { var K = 2; return a; }", True),
+    ("function f(g = () => K) { for (var K of [1]) g(); return g(); }", True),
+    ("function f() { return { [K](K) { return K; } }; }", True),
+    ("function f() { return { [K]() { var K = 1; return K; } }; }", True),
+    ("function f() { class C { static { for (var K of [1]) g(K); } } return [C, K]; }", True),
+    ("function f(K) { return K + 1; }", False),
+    ("function f(K, x = K) { return x; }", False),
+    ("function f() { class C { static { for (var K of [1]) g(K); } } return C; }", False),
+    ("function f({ a: [K] }) { return K; }", False),
+    ("function f() { if (1) { var K = 2; } return K; }", False),
+    ("function f() { for (const K of [1]) return K; }", False),
+    ("function f() { try { g(); } catch (K) { return K; } }", False),
+    ("function f() { return [1].map(K => K); }", False),
+    ("function f(o) { return o.K + ({ K: 1 }).K; }", False),
+])
+def test_a_local_of_the_same_name_is_no_module_constant(code, reads):
+    before = SHADOWED % code
+    after = before.replace("K = 5", "K = 6").replace("x + this.n", "x - this.n")
+    got = {t.qualname for t in T.changed_targets("a.js", before, after, "javascript")}
+    # The class compiled to a function: its inner function was taken for a reader of the changed variable around it, and
+    # an edit in a method passed when the constructor had run.
+    assert got == ({"f"} if reads else set())

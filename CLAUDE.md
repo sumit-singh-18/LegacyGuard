@@ -1070,6 +1070,9 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   lines that read it); constructors, `URL` and symbol keys compared; inputs aimed at the edit (`edit_strings`,
   `regex_samples`, `named_constants`, `related_rows`, `table_rows`, `edit_values`, `test_strings`), grid up to
   `MAX_GRID`=200. Inputs come from the baseline tree; only the edited lines and their constants from the edit.
+- **Readers of a changed constant (`typescript._lines_reading`, `_shadowed`):** a parameter or local of the same name is no read of the module's constant; checked against the
+  TypeScript compiler's own resolution (16,390 reads in 1,200 library files, none missed; compiled files hardly show the rare forms: a default value or a computed name outside the reach of a
+  `var` or parameter of that name). Not read: a parameter's decorator with the parameter's name. Methods set on a prototype inside a function (a class compiled to ES5) are no targets.
 - **Constants across files:** functions that import a changed constant are run too (`ts_inputs.constant_readers`, at most 4,
   `via` "reads the constant X", gated on their own reading lines). Limits: re-exported constants are not followed.
 - Limits: JSX/TSX not run; no routes for TS; callers by name, receiver types only from the caller's own text; gates are lines; module state persists across inputs within one process (as in the runner's design); Node >= 22.18 needed
