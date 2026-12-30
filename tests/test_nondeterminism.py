@@ -878,8 +878,10 @@ def test_state_kept_between_calls_does_not_hide_an_edit(tmp_path, make_cfg):
 
 
 def test_gc_counts_do_not_depend_on_the_allocator(tmp_path, make_cfg):
+    # Without collections: one sets the count back to 0, and from then on the runs' different start-up counts look like different steps.
     root = write_tree(tmp_path / "p", {"m.py": """
         import gc
+        gc.disable()
         KEPT = []
         def f(x):
             KEPT.append([x])
