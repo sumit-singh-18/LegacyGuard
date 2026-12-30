@@ -1220,7 +1220,8 @@ untested although the project's tests build one. Results: `docs/validation/2026-
   subclasses, nested values (depth 3) and attributes read by name; regexes in the edit (`edit_info["patterns"]`, at most 3) rewrite the
   matched part of live text (`inputs.swapped`, time-limited, 16 characters off the main thread); the own conditions of changed statements
   give boundary values; `value + 1000` neighbours; up to `SPARE_BASES`=7 spare calls replace slow ones; pytest is retried `-n 0`, then
-  `-p no:xdist -o addopts=` on exit 3/4. Regex child floor `REGEX_CHILD_MIN_S` 8 s (a CI flake at 3 s). Mined set 3 (46 bugs, fresh,
+  `-p no:xdist -o addopts=` on exit 3/4. Regex child floor `REGEX_CHILD_MIN_S` 8 s (a CI flake at 3 s); the child builds Hypothesis's character table before
+  `REGEX_DRAW_S` starts (`_build_character_table`; inside the limit a slow machine lost every sample and the edit passed). Mined set 3 (46 bugs, fresh,
   pre-registered): 24 found (previous guard 23), 14 missed, 8 unchecked; false alarms 2 of 139.
 - **Same times in both trees:** `baseline.match_times` gives baseline files with the working tree's bytes its atime/mtime (session
   baseline and `ci.run`; at most 20,000 files / 200 MB read; fails open). Limit: values computed from a tree's path (Flask's ETag holds a

@@ -609,6 +609,18 @@ def _child_main() -> None:
     print(json.dumps({"samples": _regex_samples(req["regexes"], Path(req["state_dir"]))}), flush=True)
 
 
+def _build_character_table(hypothesis, st) -> None:
+    """The first draw from any regex makes Hypothesis build its table of all characters, about 0.8 s when this project
+    has none stored yet. Done here, outside REGEX_DRAW_S: inside it, a slow machine spent the whole limit on the table,
+    every sample was lost and the edit passed (CI, 2026-12-30)."""
+    @hypothesis.given(st.from_regex("a"))
+    @hypothesis.settings(max_examples=1, database=None, derandomize=True, deadline=None, phases=[hypothesis.Phase.generate],
+                         suppress_health_check=list(hypothesis.HealthCheck))
+    def draw(text):
+        pass
+    draw()
+
+
 def _regex_samples(regexes: list[dict], state_dir: Path) -> list[str]:
     """Strings drawn from both versions of each changed regex that the two treat differently, under the re function the
     code calls (match, search, fullmatch, or every match for sub/findall/split). Patterns Hypothesis cannot draw from are
@@ -617,6 +629,7 @@ def _regex_samples(regexes: list[dict], state_dir: Path) -> list[str]:
         return []
     try:
         hypothesis, st = _hypothesis(state_dir)
+        _build_character_table(hypothesis, st)
     except Exception:  # noqa: BLE001
         return []
     out: list[str] = []

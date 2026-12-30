@@ -1,6 +1,11 @@
 """Inputs aimed at a changed module constant (2026-12-16): the functions that read it are the edit's only code."""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 from conftest import write_tree
-from runner import diff
+from runner import diff, inputs
 
 
 def _run(tmp_path, make_cfg, old, new):
@@ -25,6 +30,30 @@ def test_renamed_pattern_constant(tmp_path, make_cfg):
     new = PATTERN.replace("\\x08]", "\\x08\\ufffe]").replace("_BAD", "_INVALID")
     r = _run(tmp_path, make_cfg, PATTERN, new)["clean"]
     assert r.status == diff.DIFFERENT, r.reason
+
+
+def test_the_character_table_is_built_before_the_drawing_limit_starts(tmp_path):
+    # A slow machine spent the whole limit on the table and lost every sample, so the edit passed (CI, 2026-12-30).
+    code = """
+import contextlib, pathlib, sys
+sys.path.insert(0, sys.argv[1])
+from runner import inputs
+store, seen = pathlib.Path(sys.argv[2]), []
+
+@contextlib.contextmanager
+def limit(seconds):
+    if seconds == inputs.REGEX_DRAW_S:
+        seen.append(any(store.rglob("*charmap*")))
+    yield
+
+inputs._time_limit = limit
+got = inputs._regex_samples([{"old": "[0-4]", "new": "[0-5]", "fn": "sub"}], store)
+print(seen, bool(got))
+"""
+    store = tmp_path / "store"
+    done = subprocess.run([sys.executable, "-I", "-c", code, str(Path(inputs.__file__).resolve().parent.parent), str(store)],
+                          capture_output=True, text=True, timeout=120, env={**os.environ, "HYPOTHESIS_STORAGE_DIRECTORY": str(store)})
+    assert done.stdout.strip() == "[True] True", done.stdout + done.stderr
 
 
 def test_changed_words_and_limits(tmp_path, make_cfg):

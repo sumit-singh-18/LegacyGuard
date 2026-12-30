@@ -499,3 +499,5 @@ until the reviewer passes it. Newest entries at the bottom.
 
 - **Changed entries of a table outside the function become inputs (TypeScript):** `lang/ts_tables.py`, four review rounds. The reviewer's 110 generated tables: 71 of 71 real
   changes found (4 before), 0 alarms on the 39 without one, of which 12 are now "not checked". On 62 used commits 3 passes became "not checked" (two were wrong passes), no new alarm.
+- **Wrong pass on a slow machine (Python, changed regex constants):** the first draw from a regex builds Hypothesis's table of all characters (0.8 s here), and it did so
+  inside the 2 s drawing limit; one CI job was slow enough to lose every sample. The table is now built before the limit. Still silent: samples lost for another reason.
