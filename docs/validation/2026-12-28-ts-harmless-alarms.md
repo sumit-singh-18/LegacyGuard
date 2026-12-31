@@ -1,5 +1,9 @@
 # Harmless TypeScript alarms (2026-12-28, not a clean measurement)
 
+> **Remark (2026-12-30) on how this was measured.** `tools/ts_replay.py` then worked on copies of the project without git. The guard listed their files in another order than in a session, so
+> among equally near test files live replay sometimes ran other ones. Measured on 62 used commits with one later version of the guard, the corrected tool changes the status of 4 of 350 functions
+> (one more difference, two more verified, one verified now untested) and the number of recorded calls of 72. The numbers here were not measured again; read them with that in mind.
+
 All four projects here were read before the change, so nothing below says how the check does on a new project.
 
 ## What the alarms were

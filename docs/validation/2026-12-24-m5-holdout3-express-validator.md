@@ -1,5 +1,9 @@
 # The TypeScript check on a third held-out project: express-validator (2026-12-24)
 
+> **Remark (2026-12-30) on how this was measured.** `tools/ts_replay.py` then worked on copies of the project without git. The guard listed their files in another order than in a session, so
+> among equally near test files live replay sometimes ran other ones. Measured on 62 used commits with one later version of the guard, the corrected tool changes the status of 4 of 350 functions
+> (one more difference, two more verified, one verified now untested) and the number of recorded calls of 72. The numbers here were not measured again; read them with that in mind.
+
 **33 of 57 behaviour-changing commits found, 13 passed quietly (2 of them with nothing to check), 11 not checked (and the guard said so).**
 The first clean number for TypeScript with live replay.
 

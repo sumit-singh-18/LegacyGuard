@@ -1,5 +1,9 @@
 # Live replay for TypeScript, wider inputs and loading: results (2026-12-23)
 
+> **Remark (2026-12-30) on how this was measured.** `tools/ts_replay.py` then worked on copies of the project without git. The guard listed their files in another order than in a session, so
+> among equally near test files live replay sometimes ran other ones. Measured on 62 used commits with one later version of the guard, the corrected tool changes the status of 4 of 350 functions
+> (one more difference, two more verified, one verified now untested) and the number of recorded calls of 72. The numbers here were not measured again; read them with that in mind.
+
 **On class-validator the check now finds 14 of 26 behaviour-changing commits (4 before), 7 are not checked (20 before), none is
 wrongly called broken (1 before). Wrongly quiet went up from 1 to 5.** These changes were made after reading that project's results,
 so this is **not** a clean number. The clean ones stay 9 of 20 (tinycolor) and 4 of 26 (class-validator).

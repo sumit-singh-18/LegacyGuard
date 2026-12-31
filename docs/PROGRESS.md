@@ -432,7 +432,7 @@ until the reviewer passes it. Newest entries at the bottom.
 ## 2026-12-23
 
 - **vitest and jest (M5 Tier 1):** the project's own tests that load an edited TypeScript/JavaScript file run on the baseline and
-  on the edited code (`runner/js_tests.py`). Two real projects, 19 commits: 88 of 88 broken tests reported, none extra, no false
+  on the edited code (`runner/js_tests.py`). Two real projects, 19 commits: 88 of 88 broken tests reported (corrected 2026-12-30: 84 of 88 in a session), none extra, no false
   alarm on comment-only edits. jest on a fixture only. `docs/validation/2026-12-23-ts-own-tests.md`.
 - **Review found and fixed older bugs:** selection stopped at index files; a break made again after a fix was silent; a failing test
   stayed open after an undo; a reported test failure was repeated; failures beyond two were not mentioned; `os_sandbox: off` was
@@ -516,3 +516,5 @@ until the reviewer passes it. Newest entries at the bottom.
   another function its result, then the wake. Bugs are now planted last of all, within the time a check could take before. On 21 used commits 29 passes are weak, 6 moderate, none strong
   (these projects have no stored harness, and strong needs one).
 - **A lost result (TypeScript):** a call whose arguments or result held U+2028, U+2029 or U+0085 was dropped from both versions, so a real change could pass. Found by a reviewer; fixed.
+- **Two measuring tools were wrong, published numbers corrected:** the project's own tests catch 84 of 88 broken tests in a session, not 88 (an edit that only removes a function runs no test);
+  the replay tool worked without git and so picked other test files (4 of 350 statuses change). Remarks stand in the five reports. The corrected tools wait for review with the session baseline.

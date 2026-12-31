@@ -1,5 +1,11 @@
 # The project's own vitest and jest tests (M5 Tier 1): results (2026-12-23)
 
+> **Correction (2026-12-30): in a session it is 84 of 88, not 88 of 88** (ufo 12 of 15, tinycolor 72 of 73; still none extra). The tool that made the
+> numbers below chose the test files itself, without the names of the changed functions and also for files in which no function had changed. The edit hook
+> does neither: when an edit only removes an exported function or a method, it finds no changed function and runs no test. The four missed tests are
+> of that kind (ufo 3c4b43d, tinycolor 5961a65). The hook does say that the function is gone and that nothing is known about that part of the edit. Measured again with the
+> hook's own selection, and separately through the real hooks on all 19 commits. What follows is the report as first written.
+
 **On 19 real commits of two TypeScript projects, the guard reported the 88 tests that a plain vitest run says break, and
 no others. An edit that only adds a comment gave no report on any of them.**
 

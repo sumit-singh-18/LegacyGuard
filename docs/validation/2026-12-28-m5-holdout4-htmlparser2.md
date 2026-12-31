@@ -1,5 +1,9 @@
 # The TypeScript check on a fourth held-out project: htmlparser2 (2026-12-28)
 
+> **Remark (2026-12-30) on how this was measured.** `tools/ts_replay.py` then worked on copies of the project without git. The guard listed their files in another order than in a session, so
+> among equally near test files live replay sometimes ran other ones. Measured on 62 used commits with one later version of the guard, the corrected tool changes the status of 4 of 350 functions
+> (one more difference, two more verified, one verified now untested) and the number of recorded calls of 72. The numbers here were not measured again; read them with that in mind.
+
 Rules, commits and scoring were written and pushed before the run ([pre-registration](2026-12-28-m5-holdout4-preregistration.md), cd90942).
 Guard: `legacyguard/` as of c4d8887, one run over all 124 commits, no errors of the tool. The project is spent now.
 
