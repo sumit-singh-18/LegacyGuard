@@ -184,8 +184,12 @@ def _recheck(cfg, file: str, qualname: str):
         if not any((t.file, t.qualname) == (file, qualname) for t in targets):
             return None
         base = str(baseline.baseline_dir(cfg))
+        why = ""
+        if not file.endswith(".py"):
+            from guardlib import node_base
+            why = node_base.refresh(cfg)  # packages may have been installed since the last check
         with scratch.for_trees(cfg, base, cfg.root, session_cache=True):
-            results = diff.run(cfg, base, cfg.root, targets)
+            results = node_base.untested(targets, why) if why else diff.run(cfg, base, cfg.root, targets)
         r = next(r for r in results if (r.file, r.qualname) == (file, qualname))
         with ledger.locked(cfg.state_dir) as data:
             if path.read_text(errors="replace") != text or (declaration_for(data, file, qualname) or {}).get("scope") != r.scope:

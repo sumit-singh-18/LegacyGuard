@@ -1,5 +1,7 @@
 name: LegacyGuard
 description: Run old and new code on the same inputs for every function a pull request changes, and report what behaves differently.
+# TypeScript and JavaScript: needs Node 22.18 or later on PATH (actions/setup-node) and the project's packages installed
+# (npm ci) by steps before this one; otherwise those functions are reported as not checked.
 branding:
   icon: shield
   color: green
@@ -9,7 +11,7 @@ inputs:
     required: false
     default: ""
   python:
-    description: The project's Python, with the project's dependencies installed. Default is the python on PATH.
+    description: The project's Python, with the project's dependencies installed. Default is the python on PATH. Not used for TypeScript and JavaScript, which run with the node on PATH.
     required: false
     default: ""
   fail-on:

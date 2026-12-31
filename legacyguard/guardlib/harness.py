@@ -334,7 +334,11 @@ def submit(cfg, target: str, code: str) -> str:
 
 def validate_node(cfg, t, code: str) -> dict:
     """M5: the same rules for a TS/JS harness, through the Node runner (runner.node_diff.validate_harness)."""
+    from guardlib import node_base
     from runner import node_diff
+    why = node_base.refresh(cfg)  # packages may have been installed since the last check
+    if why:
+        raise HarnessError(f"{why}. This does not count as a submission; send the harness again")
     tmp = Path(cfg.state_dir) / "harnesses" / "ts" / f"_candidate_{key(t.file, t.qualname)}.ts"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     tmp.write_text(code)

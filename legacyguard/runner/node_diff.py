@@ -1038,6 +1038,8 @@ def run_targets(cfg, baseline_root: str, work_root: str, targets: list) -> list:
         except Exception as exc:  # noqa: BLE001 - the other inputs' results stand
             for r in out:
                 r.live_note = r.live_note or f"replaying them failed ({type(exc).__name__})"
+    from runner import js_load
+    js_load.settle(out, runs, baseline_root, work_root)  # what only comes from this check having no bundler, browser, package or build
     for r in out:
         if r.status == differ.DONE and r.unended:  # calls replayed from the project's tests say nothing about these inputs
             r.status, r.reason = differ.UNTESTED, r.unended

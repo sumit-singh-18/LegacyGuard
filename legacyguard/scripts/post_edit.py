@@ -61,6 +61,10 @@ def handle(event: dict):
     # Task 7.4: one throwaway working folder per tree for the drift check, the diff and the affected tests together;
     # the baseline's folder is the session's cached one (Part B), so only the working tree is cloned per check.
     with scratch.for_trees(cfg, str(baseline.baseline_dir(cfg)), root, session_cache=True):
+        stale = ""
+        if not py_edit:
+            from guardlib import node_base
+            stale = node_base.refresh(cfg)  # packages may have been installed since the last check
         if drift_wanted:
             # Sprint 7.6: Django model drift runs project code, so here and not in PreToolUse; never under the ledger
             # lock. It gives a context note only (D2): the Stop audit turns drift still there into a finding.
@@ -83,7 +87,7 @@ def handle(event: dict):
                 log_error(root, f"app openapi: {type(exc).__name__}: {exc}")
                 oas = None
         if targets:
-            results = differ.run(cfg, str(baseline.baseline_dir(cfg)), root, targets)
+            results = node_base.untested(targets, stale) if stale else differ.run(cfg, str(baseline.baseline_dir(cfg)), root, targets)
         if virtual.read_current(file_path) != text:
             # A newer edit landed while this ran; its own check covers the current code. The spec cache file may already
             # be written but its session.json summary is not: the next check sees no summary and rebuilds the baseline
@@ -107,6 +111,8 @@ def handle(event: dict):
                 data.setdefault("app_openapi_seen", []).extend(oas_wake)
                 oas_text = "\n".join(x for x in [app_openapi.context_text(oas, oas_wake)] + shown if x) or None
             if targets:
+                if not py_edit:
+                    node_base.forget_untested(data, targets)
                 wake = engine.record(cfg, data, results)
                 engine.record_isolation(data)
                 try:  # M2 (D2): ask once per target per edit for a generator harness
@@ -124,7 +130,7 @@ def handle(event: dict):
             texts = [differ.format_wake(r, f["id"]) for f, r in wake[:2]]
             # The project's own tests that reach the changed code, baseline against now (roadmap C4).
             try:
-                failing = engine.affected_tests(cfg, rel, targets, file_hash)
+                failing = [] if stale else engine.affected_tests(cfg, rel, targets, file_hash)
                 texts += failing[:2]
                 if len(failing) > 2:
                     texts.append(f"{len(failing) - 2} more of the project's tests passed on the session baseline and fail after this edit; "
@@ -132,12 +138,13 @@ def handle(event: dict):
             except Exception as exc:  # noqa: BLE001 - a test run that cannot start must not hide the diff's result
                 from _common import log_error
                 log_error(root, f"affected tests: {type(exc).__name__}: {exc}")
-    skipped_text = "\n".join(x for x in (engine.skipped_note(skipped), removed_text) if x)
+    skipped_text = "\n".join(x for x in (engine.skipped_note(skipped), removed_text,
+                                         stale and f"The project's own tests were not run for this edit: {stale}.") if x)
     if oas_wake:  # Sprint 7.6 Part B (D3): a new breaking change in the generated spec wakes, with or without targets
         raise Wake("\n\n".join(texts + [app_openapi.wake_text(oas, oas_wake)]
                                 + [x for x in (harness_text, oas_text, drift_text, skipped_text) if x]))
     if not targets:
-        context = "\n".join(x for x in (oas_text, drift_text) if x)
+        context = "\n".join(x for x in (oas_text, drift_text, stale and skipped_text) if x)
         return hook_output("PostToolUse", context=context) if context else None
     if texts or harness_wake:  # the drift text never wakes by itself (D2); it rides along with a wake
         raise Wake("\n\n".join(texts + [x for x in (harness_text, oas_text, drift_text, skipped_text) if x]))

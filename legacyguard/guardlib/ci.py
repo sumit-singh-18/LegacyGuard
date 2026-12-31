@@ -2,11 +2,14 @@
 
 OLD is a git worktree at the base (the merge base with the default branch, or --base). NEW is the checked-out tree.
 Every changed Python file gets the same checks a session gives an edit: contract and test-integrity checks, the
-behavioral diff of changed functions, their callers and the routes they serve. The result is a Markdown report
-(also written to the GitHub step summary), GitHub annotations on the changed lines, and an exit code.
+behavioral diff of changed functions, their callers and the routes they serve. Changed TypeScript and JavaScript files get
+the behavioral diff of changed functions, callers and readers of changed constants (guardlib/ci_ts.py). The result is a Markdown
+report (also written to the GitHub step summary), GitHub annotations on the changed lines, and an exit code.
 
 This guards changes from people and from any coding agent, not only Claude Code sessions. There is nobody to wake,
 so differences are reported; waivers committed in .legacyguard/waivers.json are honored.
+
+Limit: a changed Python file whose name git quotes (an accent, a tab) is in the list of files, but its functions are not checked.
 """
 from __future__ import annotations
 
@@ -16,19 +19,20 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from guardlib import baseline, checks, config as cfgmod, contracts_parse as cp, engine, paths, symbols, waivers
+from guardlib import baseline, checks, ci_ts, config as cfgmod, contracts_parse as cp, engine, paths, symbols, waivers
 from runner import diff
 
 
 @dataclass
 class Outcome:
     base: str
-    files: list[str] = field(default_factory=list)
+    files: list[str] = field(default_factory=list)    # changed files whose code was checked: Python, then TS/JS
     results: list = field(default_factory=list)       # diff.Result
     breaks: list = field(default_factory=list)        # (file, checks.Break)
     lines: dict = field(default_factory=dict)         # "file::qualname" -> line in the new file
     skipped: list = field(default_factory=list)       # callers (and routes, kind "route") left out, with reasons (engine.skipped_note)
     notes: list = field(default_factory=list)         # contract-tool notes (Sprint 7.6): oasdiff fallbacks, model drift
+    node_notes: list = field(default_factory=list)    # TS/JS: what kept the check, or a part of it, from running (ci_ts)
 
     def failing(self, cfg) -> list:
         """Differences that fail the check. One found only on a placeholder instance (Task 6.8c) is not among them: it is
@@ -148,7 +152,11 @@ def run(root: str, base: str | None = None, python: str | None = None, index: bo
             pass
     _baseline_routes(cfg, str(base_dir), index)
     changed = [f for f in _git(root, "diff", "--name-only", base, "--", "*.py").splitlines() if f]
-    out = Outcome(base=base, files=changed)
+    node_files = ci_ts.changed_files(cfg, base)
+    out = Outcome(base=base, files=changed + node_files)
+    out.node_notes = [n for n in (ci_ts.no_grammars(cfg, base),) if n]
+    if node_files:
+        out.node_notes += ci_ts.prepare(cfg, base_dir, base)
     http_rel = cfg.contract_path("http")
     http = {}
     if http_rel and (base_dir / http_rel).exists():
@@ -167,7 +175,7 @@ def run(root: str, base: str | None = None, python: str | None = None, index: bo
         for rel in changed + contract_files:
             before = baseline.read_baseline(cfg, rel)
             after_path = Path(root) / rel
-            after = after_path.read_text(errors="replace") if after_path.exists() else ""
+            after = after_path.read_text(errors="replace") if after_path.is_file() else ""  # a submodule, or a folder in a link's place, is none
             for b in checks.run_checks(cfg, rel, before, after, http, trees=(str(base_dir), root), notes=tool_notes,
                                        tool_timeout=tool_timeout, tool_state=tool_state):
                 if not waivers.is_waived(cfg, "contract_break", rel, b.item, symbols.sha(after)):
@@ -196,6 +204,8 @@ def run(root: str, base: str | None = None, python: str | None = None, index: bo
                 text = (Path(root) / t.file).read_text(errors="replace") if (Path(root) / t.file).exists() else ""
                 sym = next((s for s in symbols.extract(text)[0] if s.qualname == t.qualname), None)
                 out.lines[f"{t.file}::{t.qualname}"] = sym.line_start if sym else 1
+        if node_files:
+            ci_ts.check(cfg, out, str(base_dir), root, node_files)
         _drift(cfg, out, str(base_dir), root, changed + contract_files)
         _buf(cfg, out, str(base_dir), root, changed + contract_files)
         _app_openapi(cfg, out, str(base_dir), root, changed)
@@ -289,7 +299,7 @@ def _esc(text: str) -> str:
 def annotations(cfg, out: Outcome) -> list[str]:
     lines = []
     for r in out.failing(cfg):
-        d = r.differences[0] if r.differences else None
+        d = ci_ts.shown(r, r.differences[0]) if r.differences else None
         msg = f"{d['call']}  before {d['before']}  after {d['after']}" if d else r.reason
         if r.via:
             msg = f"Not edited, but it {r.via} (edited in {r.via_file}). " + msg
@@ -344,7 +354,7 @@ def report(cfg, out: Outcome) -> str:
         for r in failing:
             where = f" (not edited; it {r.via}, edited in `{r.via_file}`)" if r.via else ""
             lines.append(f"- **`{r.file}::{r.qualname}`**{where}")
-            for d in r.differences[:3]:
+            for d in (ci_ts.shown(r, x) for x in r.differences[:3]):
                 lines.append(f"  - `{d['call']}` before `{d['before']}` after `{d['after']}`")
             for d in r.declared_failures[:3]:
                 lines.append(f"  - `{d['call']}` declared {d['expected']}, got {d['got']}")
@@ -352,6 +362,7 @@ def report(cfg, out: Outcome) -> str:
                 lines.append(f"  - {r.reason}")
             if r.placeholder_note:
                 lines.append(f"  - {r.placeholder_note}.")
+            lines += [f"  - {n}." for n in ci_ts.notes(r)]
         lines += ["", "If a difference is intended, record it in `.legacyguard/waivers.json` with `/legacyguard:waive` and commit the file.", ""]
     if on_placeholder:
         lines += ["### Differs only on a placeholder instance (does not fail the check)", ""]
@@ -366,6 +377,8 @@ def report(cfg, out: Outcome) -> str:
         lines += ["### Contract and test changes", ""] + [f"- `{rel}`: {b.text()}" for rel, b in out.breaks] + [""]
     if out.notes:
         lines += ["<details><summary>Contract tool notes</summary>", ""] + [f"- {n}" for n in out.notes] + ["", "</details>", ""]
+    if out.node_notes:
+        lines += ["### TypeScript and JavaScript", ""] + [f"- {n}." for n in out.node_notes] + [""]
     if verified:
         lines += ["<details><summary>Agree on the inputs tried</summary>", ""]
         for r in verified:
@@ -374,7 +387,7 @@ def report(cfg, out: Outcome) -> str:
             strength = diff.assurance_text(r)
             lines.append(f"- `{r.file}::{r.qualname}`: {r.inputs_compared} inputs" + (f"; {conf}" if conf else "")
                          + (f"; {strength}" if strength else "") + (f"; {ph}" if ph else "")
-                         + (f"; {diff.overlooked_text(r)}" if r.overlooked else ""))
+                         + (f"; {diff.overlooked_text(r)}" if r.overlooked else "") + "".join(f"; {n}" for n in ci_ts.notes(r)))
         lines += ["", "</details>", ""]
     if slower:
         lines += ["<details><summary>Slower in the new code (not counted as a difference)</summary>", ""]
@@ -383,7 +396,7 @@ def report(cfg, out: Outcome) -> str:
         lines += ["", "</details>", ""]
     if untested:
         lines += ["<details><summary>Could not be checked</summary>", ""]
-        lines += [f"- `{r.file}::{r.qualname}`: {r.reason}" for r in untested] + ["", "</details>", ""]
+        lines += ["; ".join([f"- `{r.file}::{r.qualname}`: {r.reason}", *ci_ts.notes(r)]) for r in untested] + ["", "</details>", ""]
     left = not_run(out)
     skipped_text = engine.skipped_note(left)
     if skipped_text:

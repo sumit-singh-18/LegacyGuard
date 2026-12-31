@@ -32,6 +32,12 @@ def relative_to_root(path: str, root: str) -> str | None:
     return p[len(prefix):] if p.startswith(prefix) else None
 
 
+def stays_inside(tree, path, own_link: str = "") -> bool:
+    """Writing this path stays in the tree: no folder on the way is a link that leads out of it, except one into `own_link`."""
+    real, top = os.path.realpath(os.path.dirname(path)), os.path.realpath(tree)
+    return (real + os.sep).startswith(top + os.sep) or bool(own_link) and (real + os.sep).startswith(os.path.realpath(own_link) + os.sep)
+
+
 def in_scope(rel: str | None, scope: str) -> bool:
     if rel is None:
         return False

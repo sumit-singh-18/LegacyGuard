@@ -1,5 +1,8 @@
 """Replay a TypeScript project's own commits through the guard (M5 validation): the parent commit is the baseline and
-the commit is the edit. Reads a local clone only; every tree is a `git archive` copy in a temp folder.
+the commit is the edit. Reads a local clone only. Each commit gets a repository of its own in a temp folder, whose session
+baseline is made by guardlib.baseline.create, and its files go through the calls the edit hook makes (scripts/post_edit.py), all
+written before the first is checked. Until 2026-12-30 the trees were `git archive` copies without git: the guard then lists files in
+the order of the folder, not of git, so among equally near test files live replay ran other ones than in a session.
 
     python tools/ts_replay.py <clone> --src 'src/*.ts' --out results.json [--limit N] [--commits a,b] [--own-tests] [--jobs N]
 
@@ -26,8 +29,8 @@ from pathlib import Path
 PLUGIN = Path(__file__).resolve().parents[1] / "legacyguard"
 sys.path.insert(0, str(PLUGIN))
 
-from guardlib import config as cfgmod, engine  # noqa: E402
-from runner import affected_tests, node_diff, node_tests  # noqa: E402
+from guardlib import baseline, config as cfgmod, engine, node_base  # noqa: E402
+from runner import affected_tests, diff as differ, node_diff, node_tests, scratch  # noqa: E402, F401 - node_diff: scripts ask it which tree runs
 
 
 def git(repo: str, *args: str) -> bytes:
@@ -46,27 +49,38 @@ def is_test(path: str) -> bool:
     return any(path.endswith(f".{kind}.{ext}") for kind in ("spec", "test") for ext in ("ts", "tsx", "js", "mjs", "cjs"))
 
 
-def project(repo: str, commit: str, root: Path) -> cfgmod.Config:
-    """The commit as a project with its parent as the session baseline."""
-    export(repo, commit, root)
+def checkout(repo: str, commit: str, root: Path) -> None:
+    """A repository of its own at this commit, with the packages installed in `repo`."""
+    commit = git(repo, "rev-parse", "--verify", f"{commit}^{{commit}}").decode().strip()
+    subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", str(Path(repo).resolve()), str(root)], check=True, capture_output=True)
+    git(str(root), "checkout", "-q", "--detach", commit)
     mods = Path(repo).resolve() / "node_modules"
     if mods.is_dir() and not (root / "node_modules").exists():
         (root / "node_modules").symlink_to(mods)
-    return cfgmod.Config(root=str(root), raw=copy.deepcopy(cfgmod.DEFAULTS))
 
 
-def session_tree(repo: str, commit: str, src: str, root: Path) -> cfgmod.Config:
-    """The parent with the commit's source files: what a session's edit leaves while the tests are still the old ones."""
-    cfg = project(repo, f"{commit}~1", root)
-    for line in git(repo, "diff", "--name-status", "--no-renames", f"{commit}~1", commit, "--", src).decode().splitlines():
+def project(repo: str, commit: str, src: str | None, root: Path, untyped: bool = False) -> cfgmod.Config:
+    """A repository at the commit's parent, with a session begun there, then the commit on top. src: only the source files under
+    it, which is what a session's edit leaves while the tests are still the old ones; None: all of the commit."""
+    commit = git(repo, "rev-parse", "--verify", f"{commit}^{{commit}}").decode().strip()
+    checkout(repo, f"{commit}~1", root)
+    if untyped:
+        no_type_checks(root)
+    cfg = cfgmod.Config(root=str(root), raw=copy.deepcopy(cfgmod.DEFAULTS))
+    baseline.create(cfg)
+    for line in git(repo, "diff", "--name-status", "--no-renames", f"{commit}~1", commit, "--", *([src] if src else [])).decode().splitlines():
         kind, path = line.split("\t", 1)
-        if is_test(path):
+        if src and is_test(path):
             continue
         if kind == "D":
             (root / path).unlink()
         else:
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_bytes(git(repo, "show", f"{commit}:{path}"))
+    if untyped and not src:
+        no_type_checks(root)
+    if why := node_base.refresh(cfg):
+        raise RuntimeError(why)
     return cfg
 
 
@@ -101,18 +115,16 @@ def replay(repo: str, commit: str, src: str, tests: bool = False, untyped: bool 
     row = {"commit": commit, "subject": subject, "files": files, "results": []}
     with tempfile.TemporaryDirectory(prefix="lg-replay-") as tmp:
         root = Path(tmp) / "p"
-        cfg = session_tree(repo, commit, src, root) if tests or session else project(repo, commit, root)
+        cfg = project(repo, commit, src if tests or session else None, root, untyped)
         cfg.raw["behavioral_diff"].setdefault("live", {})["enabled"] = live
         names: dict = {}
-        base = Path(cfg.state_dir) / "baseline"
-        export(repo, f"{commit}~1", base)
-        for tree in (root, base) if untyped else ():
-            no_type_checks(tree)
+        base = baseline.baseline_dir(cfg)
         for f in files:
             began = time.monotonic()
             targets = engine.targets_for(cfg, f, {"findings": []})
             names[f] = [t.qualname for t in targets if not t.via]
-            results = node_diff.run_targets(cfg, str(base), str(root), targets)
+            with scratch.for_trees(cfg, str(base), str(root)):
+                results = differ.run(cfg, str(base), str(root), targets) if targets else []
             spent = round(time.monotonic() - began, 2)
             for t, r in zip(targets, results):
                 first = next(iter(r.differences), {})

@@ -88,7 +88,7 @@ Everything under `.legacyguard/` is ignored by git, so the guard adds nothing to
 
 ## Limits
 
-- Python only. One service per repo.
+- Python, and functions and methods in TypeScript and JavaScript (not JSX/TSX, and no routes there). One service per repo.
 - The diff compares return values, exceptions, and what a call leaves in its mutable arguments and in `self`. It does not compare writes to a database, files or the network: those are blocked.
 - Code under test runs with a fixed random seed and a frozen clock, in an OS sandbox where available (sandbox-exec on macOS, bubblewrap on Linux) plus in-process blocks. Without an OS sandbox, the in-process blocks are best effort only.
 - Database and HTTP calls (sqlite3, psycopg, pymysql, requests, httpx, urllib) are answered by stand-ins that return no rows and HTTP 200 with an empty body, the same for old and new code; what is compared is the calls each version makes. ORM sessions and objects it can't build are reported `Untested`. `behavioral_diff.io: block` restores blocking.

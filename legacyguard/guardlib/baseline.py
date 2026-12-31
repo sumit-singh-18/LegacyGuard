@@ -84,7 +84,7 @@ def _dirty_entries(root: str) -> list[tuple[str, str]]:
 GENERATED_MAX_FILES = 5_000
 GENERATED_MAX_BYTES = 100 * 1024 * 1024
 _NOT_GENERATED_DIRS = {"__pycache__", "node_modules", "build", "dist", "htmlcov", "site-packages"}
-_NOT_GENERATED_SUFFIXES = (".pyc", ".pyo", ".log", ".tmp", ".swp", ".orig", ".bak", ".db", ".sqlite", ".sqlite3", ".pid", "~")
+NOT_GENERATED_SUFFIXES = (".pyc", ".pyo", ".log", ".tmp", ".swp", ".orig", ".bak", ".db", ".sqlite", ".sqlite3", ".pid", "~")
 
 
 def _packages(target: Path) -> list[str]:
@@ -110,10 +110,11 @@ def copy_generated(cfg, target: Path) -> int:
         chosen, size = [], 0
         for rel in res.stdout.split("\0"):
             parts = rel.split("/")
-            if not rel or any(p.startswith(".") or p in _NOT_GENERATED_DIRS for p in parts) or rel.endswith(_NOT_GENERATED_SUFFIXES):
+            if not rel or any(p.startswith(".") or p in _NOT_GENERATED_DIRS for p in parts) or rel.endswith(NOT_GENERATED_SUFFIXES):
                 continue
             src = Path(cfg.root) / rel
-            if not paths.in_scope(rel, cfg.scope) or src.is_symlink() or not src.is_file() or (target / rel).exists():
+            if not paths.in_scope(rel, cfg.scope) or src.is_symlink() or not src.is_file() or (target / rel).exists() \
+                    or not paths.stays_inside(target, target / rel):
                 continue
             chosen.append(rel)
             size += src.stat().st_size
@@ -165,7 +166,8 @@ def match_times(cfg, target: Path) -> int:
 
 
 def create(cfg) -> dict:
-    """Recreate the baseline. Returns {commit, dirty_files}. Raises BaselineError for a non-git repo or no commits."""
+    """Recreate the baseline. Returns {commit, dirty_files, node_failed, node_left_out} (the last two: guardlib/node_base.prepare).
+    Raises BaselineError for a non-git repo or no commits."""
     root = cfg.root
     ensure_state_dir(cfg)
     if _git(root, "rev-parse", "--is-inside-work-tree", check=False).returncode:
@@ -183,13 +185,28 @@ def create(cfg) -> dict:
         src, dst = Path(root) / rel, target / rel
         if status == "D":
             dst.unlink(missing_ok=True)
-        elif src.is_file():
+        elif src.is_file() and paths.stays_inside(target, dst):
             dst.parent.mkdir(parents=True, exist_ok=True)
+            if dst.is_symlink():
+                dst.unlink()  # never copy through a link
             shutil.copy2(src, dst)
         dirty.append(rel)
     copy_generated(cfg, target)
+    try:
+        from guardlib import node_base
+        failed, left_out = node_base.prepare_session(cfg, target)  # TS/JS: packages and generated files of the old version
+    except Exception as exc:  # noqa: BLE001 - the baseline stands without them
+        failed, left_out = [f"{type(exc).__name__}: {exc}"], []
     match_times(cfg, target)
-    return {"commit": head.stdout.strip(), "dirty_files": sorted(set(dirty))}
+    return {"commit": head.stdout.strip(), "dirty_files": sorted(set(dirty)), "node_failed": failed, "node_left_out": left_out}
+
+
+def _names(root: str) -> list[str]:
+    """Tracked and new files, as they are named: git's -z, also for a name that is no UTF-8."""
+    res = subprocess.run(["git", "-C", root, "ls-files", "-co", "--exclude-standard", "-z"], capture_output=True, timeout=60)
+    if res.returncode:
+        raise BaselineError(os.fsdecode(res.stderr).strip() or "git ls-files failed")
+    return os.fsdecode(res.stdout).split("\0")
 
 
 def changed_files(cfg) -> list[str]:
@@ -197,10 +214,10 @@ def changed_files(cfg) -> list[str]:
     target = baseline_dir(cfg)
     if not target.exists():
         return []
-    res = _git(cfg.root, "ls-files", "-co", "--exclude-standard")
-    now = {f for f in res.stdout.splitlines() if not f.startswith(".legacyguard/") and paths.in_scope(f, cfg.scope)}
-    res = _git(str(target), "ls-files", "-co", "--exclude-standard")
-    then = {f for f in res.stdout.splitlines() if not f.startswith(".legacyguard/") and paths.in_scope(f, cfg.scope)}
+    res = _names(cfg.root)
+    now = {f for f in res if f and not f.startswith(".legacyguard/") and paths.in_scope(f, cfg.scope)}
+    res = _names(str(target))
+    then = {f for f in res if f and not f.startswith(".legacyguard/") and paths.in_scope(f, cfg.scope)}
     out = []
     for rel in sorted(now | then):
         a, b = target / rel, Path(cfg.root) / rel

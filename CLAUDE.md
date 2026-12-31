@@ -1189,8 +1189,21 @@ Plan: docs/research/2026-12-13-m5-plan.md (user decisions D1-D7 all (a), 2026-12
   Nor does one whose error meets no recorded call on its way (a `.foo` line in a default value or a class field) or loses the name V8 would say (`const [a] =`, `p` on the next line):
   `_text_escapes`. Limits: compiled for ES5 or ES2015
   the compiler's own names (`_a.foo is not a function`) can differ between two versions. Check a change with random functions whose `catch` reads the message.
+- **What the old version runs with, in sessions and CI (2026-12-30, `guardlib/node_base.py`, `guardlib/ci_ts.py`, `runner/js_load.py`, `runner/js_source.py`):** the baseline lies inside
+  the project, so Node's search for packages reached the edited workspace packages and never a `node_modules` further down: wrong passes and false differences. `node_base` is the one
+  place that decides which package, generated file and build output the old version gets, for hooks, the project's own tests (`js_tests.link_modules`), harness validation and CI. `refresh()`
+  runs before every TS/JS check, under a lock; when it fails, every TS/JS result of that check is untested, differences too. Build output is used only while nothing it may have been
+  built from has changed (`Unchanged`, `NO_INPUT`: what is not in that list counts). Never let old code fall back to a package of the new version: that reads as a pass.
+  - **CI for TS/JS:** the same functions, statuses and reasons as in a session (compared on real commits: 82 of 82 functions). Needs Node 22.18 and the project's packages installed.
+  - **A file that no longer loads** is broken only when it is the change's fault. `js_load` decides by Node's error codes and by what the old version of the text had (`_removed`);
+    what only a browser, a bundler or a compiler can load is untested. Its docstring lists both kinds of limits: keep it true. Check a change to it with harmless forms (type import
+    made a value import, page scripts, bundler constants) as well as with real faults: each rule for one side broke the other side once.
+  - Not covered: a third-party package that imports a workspace package; a build that reads Markdown or an undeclared other package; package upgrades (both versions run with
+    what is installed now); a changed file whose name is not UTF-8 (not checked at Stop). CI misses changed Python files whose names git quotes. No real monorepo has been run.
 - `tests/test_undefined_names.py` finds names nobody defined in the guard's code: hooks fail open, so a missing import only made a check do less.
-- `tools/ts_replay.py --jobs` uses processes: `ts_inputs` keeps the current target in module variables, so threads mixed them up.
+- `tools/ts_replay.py --jobs` uses processes: `ts_inputs` keeps the current target in module variables, so threads mixed them up. It replays a commit in a repository with a real session baseline
+  (its results equal those of the hooks on 105 functions); before 2026-12-30 it used folders without git and live replay picked other test files. It writes all files of a commit before the first
+  check, a session checks after each edit. `tools/ts_tests_replay.py` picks tests as the hook does: 84 of 88 broken tests, since an edit that leaves no changed function runs none.
 - Tests: `tests/test_js_tests.py` (real tools when `LEGACYGUARD_TEST_JS` names a folder with vitest and jest; CI installs them),
   `tests/test_js_shape.py` (20), `tests/test_js_live.py` (17), `tests/test_lgrand_node.py` (4), `tests/test_node_runner.py` (9), `tests/test_node_diff.py` (25),
   `tests/test_ts_adapter.py` (15), `tests/test_ts_check.py` (15), `tests/test_ts_project.py` (7); Node tests skip without Node's type stripping. CI sets

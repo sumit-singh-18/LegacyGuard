@@ -144,6 +144,22 @@ The job summary lists what behaves differently, with the input and both results,
 changed line. To accept an intended difference, run `/legacyguard:waive` locally and commit
 `.legacyguard/waivers.json` (`git add -f`). Locally: `python legacyguard/scripts/lg_ci.py --base main`.
 
+For TypeScript and JavaScript, add these steps before LegacyGuard's: it needs Node 22.18 or later and the project's
+installed packages. Without them the functions concerned are reported as "could not be checked" and the job does not fail.
+Workspace packages that are used through their build output need `npm run build` as well. The old code runs on such output only
+when nothing it was built from has changed; otherwise the function is reported as "could not be checked".
+
+```yaml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci                   # or your package manager's install
+```
+
+Old and new code both run with the packages installed for the new code, and with the same generated files that git ignores (data,
+TypeScript written by a generator), so what a package upgrade or a changed input of a generator changes is not compared. Code that only
+a bundler or a browser can load is reported as "could not be checked".
+
 ## Update
 
 ```bash

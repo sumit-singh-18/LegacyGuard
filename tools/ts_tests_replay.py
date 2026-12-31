@@ -3,6 +3,8 @@
 For each of the newest commits that change both source and tests: the baseline is the commit, the edit puts the commit's
 source files back to its parent (the bug returns). Truth is a plain run of the whole suite on both trees, outside the
 guard. A second edit only adds a comment to each file: anything reported there is a false alarm. Local clones only.
+Until 2026-12-30 both trees were `git archive` copies without git, and the test files were picked without the names of the changed
+functions, also for a file with no changed function: other files ran than in a session, whose hook runs none for such a file.
 
     python tools/ts_tests_replay.py <clone> --src src/ --tests test/ --limit 6 --out results.json
 """
@@ -22,9 +24,9 @@ from pathlib import Path
 PLUGIN = Path(__file__).resolve().parents[1] / "legacyguard"
 sys.path[:0] = [str(PLUGIN), str(Path(__file__).resolve().parent)]
 
-from guardlib import config as cfgmod  # noqa: E402
+from guardlib import baseline, config as cfgmod, engine, node_base  # noqa: E402
 from runner import js_tests, node_diff, node_tests  # noqa: E402
-from ts_replay import export, git  # noqa: E402
+from ts_replay import checkout, git  # noqa: E402
 
 
 def commits(repo: str, src: str, tests: str, limit: int) -> list[tuple[str, list[str]]]:
@@ -62,16 +64,33 @@ def plain(root: Path, runner: str) -> dict[str, str]:
     return out
 
 
+def pick(cfg, files: list[str]) -> list[str]:
+    """The test files the edit hook runs (engine.affected_tests): by the names of the changed functions, none for a file without one."""
+    out: list = []
+    for f in files:
+        names = [t.qualname for t in engine.targets_for(cfg, f, {"findings": []})]
+        out += node_tests.select(str(cfg.root), f, names) if names else []
+    return list(dict.fromkeys(out))
+
+
+def fresh(cfg) -> None:
+    if why := node_base.refresh(cfg):  # as the hook does before each check
+        raise RuntimeError(why)
+
+
 def one(repo: str, commit: str, files: list[str]) -> dict:
     row = {"commit": commit, "files": files}
     with tempfile.TemporaryDirectory(prefix="lg-tests-replay-") as tmp:
         root = Path(tmp) / "p"
-        export(repo, commit, root)
-        (root / "node_modules").symlink_to(Path(repo).resolve() / "node_modules")
+        checkout(repo, commit, root)
         cfg = cfgmod.Config(root=str(root), raw=copy.deepcopy(cfgmod.DEFAULTS))
-        base = Path(cfg.state_dir) / "baseline"
-        export(repo, commit, base)
-        picked = list(dict.fromkeys(t for f in files for t in node_tests.select(str(root), f)))
+        baseline.create(cfg)
+        base = baseline.baseline_dir(cfg)
+        for f in files:
+            (root / f).write_bytes(git(repo, "show", f"{commit}~1:{f}"))
+        picked = pick(cfg, files)
+        for f in files:
+            (root / f).write_bytes(git(repo, "show", f"{commit}:{f}"))
         runner = js_tests._declared(root) or "vitest"
         if js_tests._entry_script(str(root), ".", runner) is None:
             return {**row, "skipped": f"{runner} is not installed in this clone"}
@@ -79,10 +98,12 @@ def one(repo: str, commit: str, files: list[str]) -> dict:
         for f in files:
             (root / f).write_text((root / f).read_text() + "\n// a comment changes nothing\n")
         cache: dict = {}
+        fresh(cfg)
         quiet, cache, seen = node_tests.compare(cfg, str(base), str(root), picked, cache, 90)
         for f in files:
             (root / f).write_bytes(git(repo, "show", f"{commit}~1:{f}"))
         began = time.monotonic()
+        fresh(cfg)
         found, cache, _ = node_tests.compare(cfg, str(base), str(root), picked, cache, 90)
         row["seconds"] = round(time.monotonic() - began, 1)
         buggy = plain(root, runner)

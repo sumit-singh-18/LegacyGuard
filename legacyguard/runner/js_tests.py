@@ -3,7 +3,8 @@
 Both tools write while they run (bundled configs, caches, snapshots) and find their config, plugins and dependencies by
 walking up from the package folder. So each tree gets a private throwaway copy (runner/scratch.py) with its node_modules
 folders rebuilt as links to the project's own. A link that points at a package of the project itself (a workspace) is
-pointed at the copy instead: followed as it is, the baseline's run would load the edited code. Results come from the JSON
+pointed at the copy instead: followed as it is, the baseline's run would load the edited code. Which package the old version
+finds under a name is decided in one place, guardlib/node_base.py, and read from the baseline's links. Results come from the JSON
 report, never from the exit code. The process runs under the OS sandbox: no network, no writes in the project."""
 from __future__ import annotations
 
@@ -91,10 +92,33 @@ def _entry_script(root: str, home: str, runner: str) -> str | None:
     return None
 
 
-def link_modules(project: str, copy: str) -> int:
-    """Rebuild the project's node_modules folders inside the copy, entry by entry; returns how many folders."""
-    project, copy = os.path.realpath(project), os.path.realpath(copy)
+def link_modules(project: str, copy: str, old: str = "") -> int:
+    """Rebuild the project's node_modules folders inside the copy, entry by entry; returns how many folders. old: the baseline, when
+    the copy is one of it."""
+    project, copy, old = os.path.realpath(project), os.path.realpath(copy), old and os.path.realpath(old)
     count = 0
+
+    def in_copy(path: str) -> str:
+        """The copy's own version of a path in the baseline; build output at the top is not copied, so it stays the baseline's."""
+        path = os.path.normpath(path)
+        inside = os.path.relpath(path, old) if (path + os.sep).startswith(old + os.sep) else ""
+        return os.path.join(copy, inside) if inside and os.path.isdir(os.path.join(copy, inside)) else path
+
+    def leads_to(path: str) -> str | None:
+        """What this entry of a node_modules folder of the project is in the copy; None: the old version has no such package."""
+        rel = os.path.relpath(path, project)
+        if old:
+            folder = os.path.join(old, rel[: rel.rindex("node_modules") + len("node_modules")])
+            decided = os.path.join(old, rel)
+            if not os.path.islink(folder) and os.path.lexists(decided):
+                return in_copy(os.path.join(os.path.dirname(decided), os.readlink(decided)) if os.path.islink(decided) else decided)
+        real = os.path.realpath(path)
+        inside = os.path.relpath(real, project) if (real + os.sep).startswith(project + os.sep) else ""  # "." for the project itself
+        if not inside or "node_modules" in inside.split(os.sep):
+            return path
+        if os.path.isdir(os.path.join(copy, inside)):
+            return os.path.join(copy, inside)  # a workspace package: this tree's copy, not the working tree
+        return None if old else path
 
     def link(src: str, dst: str, scope: bool):
         if os.path.islink(dst):
@@ -108,13 +132,8 @@ def link_modules(project: str, copy: str) -> int:
                 if scope and e.name.startswith("@") and e.is_dir(follow_symlinks=False):
                     link(e.path, to, False)
                     continue
-                real = os.path.realpath(e.path)
-                inside = os.path.relpath(real, project) if real.startswith(project + os.sep) else ""
-                if inside and "node_modules" not in inside.split(os.sep):
-                    real = os.path.join(copy, inside)  # a workspace package: this tree's copy, not the working tree
-                else:
-                    real = e.path
-                if not os.path.lexists(to):
+                real = leads_to(e.path)
+                if real and not os.path.lexists(to):
                     os.symlink(real, to)
     for folder, dirs, _ in os.walk(project):
         rel = os.path.relpath(folder, project)
@@ -140,7 +159,7 @@ class Copies:
                 self.made[tree] = cwd
                 if cwd.strategy in scratch.CACHE_STRATEGIES:
                     try:
-                        link_modules(str(self.cfg.root), cwd.folder)
+                        link_modules(str(self.cfg.root), cwd.folder, "" if tree == os.path.realpath(str(self.cfg.root)) else tree)
                     except OSError:
                         cwd.strategy = "off"
             cwd = self.made[tree]

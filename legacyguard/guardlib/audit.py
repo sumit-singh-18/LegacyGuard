@@ -280,7 +280,8 @@ def _drift(cfg, data, changed, log=None):
 
 
 def _behavior_findings(cfg, data, changed):
-    root = cfg.root
+    from guardlib import node_base
+    root, stale = cfg.root, None  # why the old version's packages are not up to date; None: not asked yet
     engine.prune_skipped(data, changed)  # callers skipped for an edit that is no longer in the tree (roadmap 6.5)
     # Task 7.4: one throwaway working folder per tree for the whole audit, prepared only if some check runs; the
     # baseline's folder is the session's cached one (Part B). Sprint 7.6: run() opens the block around the drift
@@ -291,11 +292,16 @@ def _behavior_findings(cfg, data, changed):
                 continue
             targets = engine.targets_for(cfg, rel, data)
             checked = {(f["item"], f["code_hash"]) for f in data["findings"] if f["file"] == rel and f["kind"] in ("verified", "untested", "behavior_difference", "slowdown")
-                       and f["state"] in ("open", "recorded", "waived")}
+                       and f["state"] in ("open", "recorded", "waived") and not node_base.was_stale(f)}
             checked -= {(f["item"], f["code_hash"]) for f in data["findings"] if f["file"] == rel and intent.awaits_scope(data, f)}
             todo = [t for t in targets if (t.qualname, t.code_hash) not in checked]
             if todo:
-                engine.record(cfg, data, differ.run(cfg, str(baseline.baseline_dir(cfg)), root, todo))
+                node = rel.endswith(engine.NODE_EXTS)
+                if node and stale is None:
+                    stale = node_base.refresh(cfg)  # packages may have been installed since the last check
+                node_base.forget_untested(data, todo)
+                engine.record(cfg, data, node_base.untested(todo, stale) if node and stale else
+                              differ.run(cfg, str(baseline.baseline_dir(cfg)), root, todo))
         engine.record_isolation(data)
 
 
@@ -357,7 +363,8 @@ def run(cfg, data: dict, log=None) -> list[dict]:
     log: a callable taking one string, for errors that must not stop the audit."""
     if not data.get("baseline_ok"):
         return []
-    changed = baseline.changed_files(cfg)
+    # A name that is not UTF-8 cannot be written into the ledger or a report: such a file is not checked, and the others are.
+    changed = [f for f in baseline.changed_files(cfg) if f == f.encode(errors="ignore").decode()]
     from guardlib import contract_tools
     contract_tools.refresh(cfg, reset_counters=False)  # keeps the pre-edit timeout counter (Sprint 7.6)
     notes: list = []

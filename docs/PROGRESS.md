@@ -517,4 +517,11 @@ until the reviewer passes it. Newest entries at the bottom.
   (these projects have no stored harness, and strong needs one).
 - **A lost result (TypeScript):** a call whose arguments or result held U+2028, U+2029 or U+0085 was dropped from both versions, so a real change could pass. Found by a reviewer; fixed.
 - **Two measuring tools were wrong, published numbers corrected:** the project's own tests catch 84 of 88 broken tests in a session, not 88 (an edit that only removes a function runs no test);
-  the replay tool worked without git and so picked other test files (4 of 350 statuses change). Remarks stand in the five reports. The corrected tools wait for review with the session baseline.
+  the replay tool worked without git and so picked other test files (4 of 350 statuses change). Remarks stand in the five reports.
+- **TypeScript in CI, and what the old version runs with:** `guardlib/ci_ts.py` checks TypeScript and JavaScript in pull requests as a session does. On the way, faults of live sessions were found
+  and fixed: with linked workspace packages the old side ran the edited package (a wrong pass), and packages in a sub-folder were not found (false differences, or nothing checked). Four review
+  rounds; the fourth found two more faults (harmless pull requests read "no longer loads"; one file name that is not UTF-8 switched off the Stop audit). They were fixed with the
+  reviewer's patch and three additions, and merged without a fifth round by the user's decision, after the suite (2,440 passed, both Pythons), the reviewer's cases and the replay of 62
+  used commits came out clean. The replay's totals with the corrected tool: 246 untested, 74 verified, 30 different.
+- **Open, next:** an edit that only removes a function runs no project tests; a file that no longer loads reads "untested" when no inputs can be built for the function; CI misses changed
+  Python files with unusual names; a file with such a name (not UTF-8) already changed at the session's start leaves the session without a baseline.

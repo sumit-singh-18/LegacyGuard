@@ -281,7 +281,9 @@ try {
   OWNER_VALUE = OWNER === "default" ? (mod.default?.default ?? mod.default) : (mod.__lg_target__ ?? mod.default?.__lg_target__);
   if (OWNER_VALUE === undefined) throw new Error(`${OWNER} was not found in ${spec.file}`);
 } catch (e) {
-  for (const it of spec.items) write({ id: it.id, k: "setup_failed", error: `import: ${e?.name}: ${e?.message}` });
+  const load = { name: String(e?.name), message: String(e?.message), code: e?.code, url: e?.url, from: e?.requireStack?.[0], // for runner/js_load.py
+    at: /(?:file:\/\/)?\/[^\n()]*?:\d+(?::\d+)?(?=\)?$)/m.exec(String(e?.stack))?.[0] };
+  for (const it of spec.items) write({ id: it.id, k: "setup_failed", error: `import: ${e?.name}: ${e?.message}`, load });
   process.exit(0);
 }
 const CLASSES = {};

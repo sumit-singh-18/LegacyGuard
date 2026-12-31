@@ -23,6 +23,8 @@ TypeScript projects are spent; the next clean number needs a new one. Scripts an
 2. **Alarms from private state:** done 2026-12-29 (one general rule; what it costs in finds is in CLAUDE.md). To be checked on new projects, pre-registered.
 3. Passes that say too much (13 of 57, 10 of 58): new entries of a table outside the function as inputs (done 2026-12-30); planted bugs on recorded (done 2026-12-30, with ratings)
    TypeScript calls, as Python has; live calls varied for methods too; what is passed to a stand-in the test supplies.
+   Done 2026-12-30: TypeScript in CI, and the old version no longer runs on edited workspace packages (`guardlib/node_base.py`). In work: scope for `declare_change` in TypeScript.
+   Then the open points at the end of `docs/PROGRESS.md`, then one pre-registered run on three fresh projects (tempo, io-ts, diff2html: do not read them before).
 4. M7: one benchmark manifest over the Python and TypeScript cases that exist, plus harmless edits, at least 60 of each per language.
 5. M8 needs the user: which model runs the experiments (cluster access), a co-author, the method's name.
 6. M6 Go (needs Go installed), JSX/TSX, Express and Fastify routes: after the first preprint, unless the user decides otherwise.

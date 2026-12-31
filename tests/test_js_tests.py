@@ -14,7 +14,7 @@ pytest.importorskip("tree_sitter_javascript")
 
 from conftest import write_tree  # noqa: E402
 from guardlib import engine, ledger  # noqa: E402
-from runner import js_tests, node_diff, node_tests  # noqa: E402
+from runner import js_tests, node_diff, node_tests, scratch  # noqa: E402
 
 pytestmark = pytest.mark.skipif(node_diff.typescript_support() not in ("strip", "transform"), reason="needs Node with type stripping")
 
@@ -88,12 +88,13 @@ def test_regression_unloadable_file_and_cleanup(tmp_path, make_cfg):
     files = {"package.json": '{"type": "module"}', "src/rate.js": RATE, "test/rate.test.js": VITEST}
     root, cfg = project(tmp_path, make_cfg, files, {"src/rate.js": RATE.replace("* 2", "* 3")}, fake_tool())
     assert node_tests.select(str(root), "src/rate.js") == ["test/rate.test.js"]
-    before = set(Path(tempfile.gettempdir()).glob("lg-cwd-*"))
+    mine = f"lg-cwd-{scratch._b36(os.getpid())}-*"  # other checks on this machine use the same temp folder
+    before = set(Path(tempfile.gettempdir()).glob(mine))
     found, cache, new = compare(cfg, root, ["test/rate.test.js"])
     assert [r["nodeid"] for r in found] == ["test/rate.test.js::fee > doubles"]
     assert found[0]["message"] == "AssertionError: got 6 at test/rate.test.js"  # no random folder in what is shown
     assert cache["node:test/rate.test.js"]["cases"]["test/rate.test.js::fee > doubles"]["outcome"] == "passed"
-    assert set(Path(tempfile.gettempdir()).glob("lg-cwd-*")) <= before
+    assert set(Path(tempfile.gettempdir()).glob(mine)) <= before
     assert (root / "node_modules/vitest/cli.mjs").exists()  # deleting the copy does not follow its links
     (root / "src/rate.js").write_text(RATE.replace("fee", "charge"))
     (r,) = compare(cfg, root, ["test/rate.test.js"])[0]

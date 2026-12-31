@@ -131,6 +131,10 @@ def start_session(cfg, event):
     try:
         info = baseline.create(cfg)
         fresh.update(baseline_commit=info["commit"], dirty_files=info["dirty_files"], baseline_ok=True)
+        if info["node_failed"]:
+            notice = f"LegacyGuard: {'; '.join(info['node_failed'])}. TypeScript/JavaScript code that needs them may be reported as not checked."
+        if info["node_failed"] or info["node_left_out"]:
+            log_error(cfg.root, f"session_start: node packages: failed {info['node_failed']}, too large {info['node_left_out'][:20]}")
     except baseline.BaselineError as exc:
         notice = f"LegacyGuard: no baseline ({exc}), so behavioral checks are off this session. Contract checks still run."
     with ledger.locked(cfg.state_dir) as data:
